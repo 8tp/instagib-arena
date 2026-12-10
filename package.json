@@ -38,7 +38,7 @@
     "react-router-dom": "^7.18.4",
     "three": "0.184.0",
     "tsx": "^4.20.5",
-    "ws": "^8.22.0"
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
