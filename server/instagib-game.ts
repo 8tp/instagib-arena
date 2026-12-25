@@ -101,6 +101,8 @@ const STALE_CLIENT_TIMEOUT_MS = 10_000;
 // A dropped in-match player's slot + score are held this long for a reconnect to
 // reclaim (via the resume token) before the record is reaped.
 const RESUME_GRACE_MS = 20_000;
+// For the opponent to load the match, counted from the first arrival. The tests don't wait that long.
+const RANKED_NO_SHOW_MS = Number(process.env.RANKED_NO_SHOW_MS) || 45_000;
 const EMPTY_ROOM_GRACE_MS = 30_000; // post-match grace for a room that HAS been occupied
 const FRESH_ROOM_GRACE_MS = 5 * 60_000; // never-occupied (invite) rooms live longer for slow joins
 const KILL_MAX_RANGE = 220;
@@ -393,6 +395,7 @@ type Room = {
   // duel room machinery (capacity 2, 1v1 maps + spawns) but ends via Elo update +
   // room dissolve instead of rounds/vote. Kept out of the public lobby list.
   isRanked: boolean;
+  pair: readonly string[] | null; // ranked: the two accounts matched here. Nobody else gets a seat
   capacity: number;
   hostId: ClientId | null;
   members: Set<ClientId>;
@@ -877,6 +880,7 @@ export function attachInstagibWs(wss: WebSocketServer) {
     capacity: number;
     hostId: ClientId | null;
     isRanked?: boolean;
+    pair?: readonly string[];
   }): Room => {
     // Duel is locked to 2; ffa/tdm clamp the requested capacity to the mode max.
     const maxCap = modeCapacity(opts.mode);
@@ -887,6 +891,7 @@ export function attachInstagibWs(wss: WebSocketServer) {
       name: opts.name,
       mode: opts.mode,
       isRanked: opts.isRanked === true,
+      pair: opts.pair ?? null,
       // Enforce the mode's map pool server-side: a duel can't be created on a
       // huge FFA map and FFA can't be created on a tight 1v1 arena, regardless
       // of what the client requested.
@@ -1381,6 +1386,29 @@ export function attachInstagibWs(wss: WebSocketServer) {
     if (dup.disconnectedAt > 0 && resumeMatch(record, dup)) return true;
     sendRaw(record.socket, { type: 'join-failed', reason: 'duplicate' });
     return true;
+  };
+
+  // A ranked match is for the two accounts it was made for, and only until it is
+  // over. Watching it is open to all, but a watcher asks for a seat like anybody.
+  const keptOut = (record: ClientRecord, room: Room): boolean => {
+    if (!room.pair) return false;
+    const theirs = room.pair.includes(record.playerId);
+    if (theirs && room.state === 'active') return false;
+    sendRaw(record.socket, { type: 'join-failed', reason: theirs ? 'gone' : 'ranked' });
+    return true;
+  };
+
+  // Somebody waits in a ranked match and the other one isn't coming (leaving ends the
+  // match, so an active one with a single player never began). No result, no rating.
+  const callOffNoShows = (now: number) => {
+    for (const room of rooms.values()) {
+      if (!room.isRanked || room.state !== 'active' || room.members.size !== 1) continue;
+      const c = clients.get([...room.members][0]);
+      if (!c || now - c.mStartedAt < RANKED_NO_SHOW_MS) continue;
+      room.state = 'voting'; // over, as after a result, so nothing is recorded either
+      sendRaw(c.socket, { type: 'join-failed', reason: 'no-show' });
+      leaveRoom(c);
+    }
   };
 
   const leaveRoom = (record: ClientRecord) => {
@@ -2447,6 +2475,7 @@ export function attachInstagibWs(wss: WebSocketServer) {
             sendRaw(socket, { type: 'join-failed', reason: 'gone' });
             break;
           }
+          if (keptOut(record, room)) break;
           if (handleSameAccount(record, room)) break; // reclaimed own slot, or 'duplicate'
           if (room.members.size >= room.capacity && !room.members.has(record.id)) {
             sendRaw(socket, { type: 'join-failed', reason: 'full' });
@@ -2524,6 +2553,7 @@ export function attachInstagibWs(wss: WebSocketServer) {
             sendRaw(socket, { type: 'join-failed', reason: 'gone' });
             break;
           }
+          if (keptOut(record, room)) break;
           if (handleSameAccount(record, room)) break; // reclaimed own slot, or 'duplicate'
           if (room.members.size >= room.capacity && !room.members.has(record.id)) {
             sendRaw(socket, { type: 'join-failed', reason: 'full' });
@@ -2938,6 +2968,7 @@ export function attachInstagibWs(wss: WebSocketServer) {
   // matches. Pairs spawn a private ranked room — both clients are 'matched' in.
   const rankedTimer = setInterval(() => {
     const now = Date.now();
+    callOffNoShows(now);
     // Prune stale entries (socket gone, or the client moved into a match/spectate).
     for (const [id] of rankedQueue) {
       const c = clients.get(id);
@@ -2993,6 +3024,7 @@ export function attachInstagibWs(wss: WebSocketServer) {
           capacity: 2,
           hostId: null,
           isRanked: true,
+          pair: [ca.playerId, cb.playerId],
         });
         sendRaw(ca.socket, { type: 'matched', roomId: room.id, mapId: room.mapId, ranked: true });
         sendRaw(cb.socket, { type: 'matched', roomId: room.id, mapId: room.mapId, ranked: true });

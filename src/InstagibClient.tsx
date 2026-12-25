@@ -582,7 +582,7 @@ function GameView({
   const statsPending = useRef<Promise<ProgressionResp | null> | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
   // Already in this room in another tab: retrying would hit the same refusal.
-  const [joinDuplicate, setJoinDuplicate] = useState(false);
+  const [joinFinal, setJoinFinal] = useState(false);
   // Ranked Duel end-of-match result (rating delta) → full-screen overlay.
   const [rankedResult, setRankedResult] = useState<RankedResult | null>(null);
   // Weekly-challenge end-of-run standing (rank/best) → small result banner.
@@ -653,7 +653,7 @@ function GameView({
     game.setInspectListener((active, kills) => setInspect(active ? { kills } : null));
     game.setNetEventListener((ev: NetMatchEvent) => {
       if (ev.type === 'join-failed') {
-        setJoinDuplicate(ev.reason === 'duplicate');
+        setJoinFinal(['duplicate', 'ranked', 'no-show'].includes(ev.reason));
         setJoinError(
           ev.reason === 'full'
             ? 'That lobby is full.'
@@ -661,6 +661,10 @@ function GameView({
               ? 'You were removed from the match for inactivity.'
               : ev.reason === 'duplicate'
                 ? "You're already in this match in another tab."
+              : ev.reason === 'ranked'
+                ? 'This ranked match is for the two players in it.'
+              : ev.reason === 'no-show'
+                ? "Your opponent didn't show up. Your rating is unchanged."
                 : 'That lobby no longer exists.',
         );
       } else if (ev.type === 'ranked-result') {
@@ -970,7 +974,7 @@ function GameView({
           // Re-attempt the same room (the invite room gets a 5-min grace, so a
           // friend joining a bit late can retry without a fresh link — #17).
           onRetry={
-            config.mode === 'multiplayer' && !joinDuplicate
+            config.mode === 'multiplayer' && !joinFinal
               ? () => {
                   setJoinError(null);
                   onPlayAgain();

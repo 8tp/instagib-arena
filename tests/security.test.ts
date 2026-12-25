@@ -49,7 +49,7 @@ before(async () => {
   const port = (probe.address() as { port: number }).port;
   await new Promise<void>((resolve) => probe.close(() => resolve()));
   url = `http://127.0.0.1:${port}`;
-  server = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', MAX_WS_PER_IP: '5' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  server = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', MAX_WS_PER_IP: '5', RANKED_NO_SHOW_MS: '3000' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let logs = '';
   server.stdout?.on('data', (data) => { logs += data; });
   server.stderr?.on('data', (data) => { logs += data; });
@@ -534,4 +534,51 @@ test('auth attempts share limits even when callers rotate forged forwarding head
   for (let i = 0; i < 14; i++) statuses.push((await request('/auth/login', { username: 'NobodyAudit', password: 'wrong-password' }, undefined, { 'CF-Connecting-IP': `1.2.3.${i}`, 'X-Forwarded-For': `2.3.4.${i}` })).status);
   assert.ok(statuses.includes(401));
   assert.equal(statuses.at(-1), 429);
+});
+
+test('a ranked match is for the two players matched, and is called off if one never comes', async () => {
+  for (const ws of sockets) ws.terminate();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  const answer = async (c: Awaited<ReturnType<typeof socket>>, ask: object) => {
+    c.messages.length = 0;
+    c.ws.send(JSON.stringify(ask));
+    for (let i = 0; i < 200; i++) {
+      const m = c.messages.find((x) => x.type === 'joined' || x.type === 'join-failed');
+      if (m) return m.type === 'joined' ? 'joined' : m.reason;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error('no answer');
+  };
+  const [alice, bob, admin, guest] = [await socket('alice'), await socket('bob'), await socket('admin'), await socket()];
+  const match = async () => {
+    alice.messages.length = 0;
+    for (const c of [alice, bob]) c.ws.send(JSON.stringify({ type: 'ranked-queue' }));
+    for (let i = 0; i < 300 && !alice.messages.some((m) => m.type === 'matched'); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    return alice.messages.find((m) => m.type === 'matched').roomId as string;
+  };
+  const refused = async (roomId: string) => {
+    for (const c of [admin, guest]) {
+      for (const ask of [{ type: 'join', roomId }, { type: 'resume', roomId }, { type: 'resume', roomId, token: 'made-up' }]) assert.equal(await answer(c, ask), 'ranked');
+    }
+  };
+  const roomId = await match();
+  await refused(roomId);
+  assert.equal(await answer(alice, { type: 'join', roomId }), 'joined');
+  await refused(roomId);
+  for (const c of [admin, guest]) { c.ws.send(JSON.stringify({ type: 'spectate', roomId })); await c.wait('spectating'); }
+  await refused(roomId);
+  assert.equal(await answer(bob, { type: 'join', roomId }), 'joined');
+  bob.ws.send(JSON.stringify({ type: 'leave' })); // a loss, as before
+  assert.equal((await alice.wait('ranked-result')).forfeit, true);
+  assert.equal(await answer(bob, { type: 'join', roomId }), 'gone');
+  alice.ws.send(JSON.stringify({ type: 'leave' }));
+  const games = () => sqlite.prepare("SELECT player_id, games, rating FROM instagib_ranked ORDER BY player_id").all();
+  const before = games();
+  const second = await match();
+  assert.equal(await answer(alice, { type: 'join', roomId: second }), 'joined');
+  alice.messages.length = 0;
+  await new Promise((resolve) => setTimeout(resolve, 3_000));
+  assert.equal((await alice.wait('join-failed')).reason, 'no-show');
+  assert.equal(await answer(bob, { type: 'join', roomId: second }), 'gone');
+  assert.deepEqual(games(), before);
 });

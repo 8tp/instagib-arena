@@ -1116,6 +1116,7 @@ export class NetClient {
       return;
     }
     if (msg.type === 'ranked-result') {
+      this.noReconnect = true; // the room is over, there is nothing to come back to
       const won = msg.winnerId === this.clientId;
       this.events.onRankedResult?.({
         won,
