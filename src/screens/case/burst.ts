@@ -46,6 +46,10 @@ export class ColourBurst {
   hide(): void {
     this.size.to = 0;
   }
+  // Before everything that is there: the card the item has just come out of.
+  before(on: boolean): void {
+    this.front.material.depthTest = this.back.material.depthTest = !on;
+  }
 
   update(dt: number, at: THREE.Vector3, cam: THREE.Camera): void {
     const s = this.size.step(dt);

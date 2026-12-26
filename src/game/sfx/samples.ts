@@ -85,8 +85,8 @@ export const SAMPLES = {
   'crate-drop':     crate(2, 0.25, 0.02),
   'crate-rattle':   crate(3, 0.14, 0.04),
   'crate-shot':     crate(1, 0.25, 0),
-  'reel-tick':      menu('case', 4, 0.05, 0.02),
-  'reel-land':      menu('case', 1, 0.17, 0),
+  'reel-tick':      crate(4, 0.05, 0.02),
+  'reel-land':      crate(1, 0.17, 0),
   // One file per tier, Common to Unobtainable, then Anomalous. Asked for by number, never at random.
   'reveal':         crate(8, 0.3, 0),
   'battle-sweep':   { ...crate(1, 0.3, 0), from: 'corner' }, // all of it flies to the winner of a case battle

@@ -5,7 +5,7 @@
 import { HIDDEN, type MapBox } from '../maps/kit';
 import { clearLine } from '../replay-camera';
 import type { AABB, Vec3 } from '../types';
-import { BEAT, burstAt } from './battle-beats';
+import { BEAT, knownAt } from './battle-beats';
 import { ARMS_UP, LETS_GO, SHRUGS, type PairPose } from './pair-poses';
 import type { HubBattleSeen } from './protocol';
 import { BATTLE, wholeView } from './trade-view';
@@ -95,7 +95,7 @@ export class Grounds {
 // Whoever has lost lets their head hang as soon as it is said, shrugs and claps. Whoever has won
 // has both arms up at the moment the first thing arrives. Equal: a shrug from both.
 export function poseOf(startAt: number, rounds: number, clock: number, won: 'me' | 'them' | 'both' | undefined): PairPose {
-  const t = clock - burstAt(startAt, rounds - 1);
+  const t = clock - knownAt(startAt, rounds - 1);
   if (won === undefined || t < BEAT.call) return 'trade';
   if (won === 'me') return t < BEAT.arrives - ARMS_UP ? 'trade' : 'won';
   const since = (t - BEAT.call) / 1000;

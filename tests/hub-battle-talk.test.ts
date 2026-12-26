@@ -9,7 +9,7 @@ testEnv('hub-battle-talk');
 const { HubBattles } = await import('../server/hub-battle');
 const { sqlite } = await import('../server/sqlite');
 const { HubBattle } = await import('../src/game/hub/battle-talk');
-const { BEAT, beatAt, burstAt, cuesOf } = await import('../src/game/hub/battle-beats');
+const { BEAT, beatAt, coversNames, knownAt, spunAt, cuesOf } = await import('../src/game/hub/battle-beats');
 const { APART, BattleStands, groundFor, poseOf } = await import('../src/game/hub/battle-stand');
 const { wholeView } = await import('../src/game/hub/trade-view');
 const { PLAZA } = await import('../src/game/maps/plaza');
@@ -115,8 +115,10 @@ test('the show: what this browser agreed to is kept, and the things come at the 
   assert.equal(a.talk.now.terms, null);
   assert.equal(b.talk.now.fight!.agreed!.first, !first);
   assert.ok(c.talk.now.seen.has(f.battle) && !c.talk.now.fight);
-  wait(burstAt(f.startAt, 0) - now() + 200);
-  assert.equal(c.talk.now.seen.get(f.battle)!.drops.length, 1, 'no more is said than has burst');
+  wait(knownAt(f.startAt, 0) - BEAT.spins - now() - 200);
+  assert.equal(c.talk.now.seen.get(f.battle)!.drops.length, 0, 'nothing is said before its reel begins');
+  wait(400);
+  assert.equal(c.talk.now.seen.get(f.battle)!.drops.length, 1);
   assert.equal(a.talk.now.got, false);
   wait(f.endAt - now() + 300);
   assert.ok(a.talk.now.got && b.talk.now.got && kinds(a).includes('got'));
@@ -140,7 +142,7 @@ test('skipped: by the loser only for themselves; by the winner for all, and noth
   win.talk.skip();
   wait(200);
   assert.ok(win.talk.now.got && lose.talk.now.got);
-  assert.equal(beat(c).burst, 3, 'whoever looks on sees the last ones burst');
+  assert.equal(beat(c).known, 3, 'whoever looks on sees what the last ones were');
   assert.ok(beat(c).t >= 0 && beat(c).t < 400);
   wait(BEAT.takes);
   assert.ok(beat(c).takes);
@@ -163,15 +165,21 @@ test('the beats: in order, and what is to be seen goes with them', () => {
     assert.deepEqual(cues.map((c) => c.at), cues.map((c) => c.at).sort((x, y) => x - y));
     for (const { at, what, round } of cues) {
       const [was, is] = [beatAt(0, rounds, at - 1), beatAt(0, rounds, at)];
-      if (what === 'burst') assert.deepEqual([was.burst, is.burst, is.round, is.t], [round, round + 1, round, 0]);
+      if (what === 'known') assert.deepEqual([was.known, is.known, is.round, is.t], [round, round + 1, round, 0]);
+      if (what === 'spin') assert.deepEqual([spunAt(0, rounds, at - 1), spunAt(0, rounds, at)], [round, round + 1]);
       if (what === 'count') assert.deepEqual([was.counted, is.counted], [round, round + 1]);
       if (what === 'call') assert.deepEqual([was.called, is.called], [false, true]);
       if (what === 'take') assert.deepEqual([was.takes, is.takes], [false, true]);
-      if (what === 'land') assert.ok(is.t < 0 && is.round === round);
+      if (what === 'fall') assert.deepEqual([was.falls, is.falls], [round - 1, round]);
+      if (what === 'spin') assert.ok(is.t < 0 && is.round === round);
     }
   }
-  assert.ok(BEAT.fall < HUB_BATTLE.firstMs && BEAT.fall + BEAT.keeps < HUB_BATTLE.roundMs, 'one round is cleared away before the next one falls');
+  assert.ok(BEAT.fall < HUB_BATTLE.firstMs && BEAT.land + BEAT.keeps <= HUB_BATTLE.roundMs, 'the things of one round are over their heads when the next cases lie there');
   assert.ok(BEAT.takes + 1_000 < HUB_BATTLE.lastMs);
+  // The names: to be read before the first round, between two of them and when it is said who won.
+  const names = (ms: number) => !coversNames(0, 3, knownAt(0, 1) + ms);
+  assert.deepEqual([names(-BEAT.fall), names(-BEAT.land), names(-BEAT.spins + 50), names(-50), names(BEAT.keeps - 50), names(BEAT.keeps + 50)], [false, true, false, false, false, true]);
+  assert.ok(!coversNames(0, 3, 0) && !coversNames(0, 3, knownAt(0, 2) + BEAT.call));
 });
 
 const v = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
@@ -186,8 +194,8 @@ test('the two are drawn apart, facing each other, and let go when they walk off 
   const [a, b] = [step('a', all, 2)!, step('b', all, 2)!];
   assert.ok(Math.abs(b.pos.x - a.pos.x - APART) < 0.02 && Math.abs(a.pos.z) < 1e-6);
   assert.ok(Math.abs(a.yaw + Math.PI / 2) < 0.01 && Math.abs(b.yaw - Math.PI / 2) < 0.01, `${a.yaw} ${b.yaw}`);
-  assert.equal(step('a', all, 0.02, burstAt(0, 0) + 100)!.pose, 'trade', 'nobody cheers before it is said');
-  const poses = (ms: number) => [step('a', all, 0.02, burstAt(0, 0) + ms)!.pose, step('b', all, 0.02, burstAt(0, 0) + ms)!.pose];
+  assert.equal(step('a', all, 0.02, knownAt(0, 0) + 100)!.pose, 'trade', 'nobody cheers before it is said');
+  const poses = (ms: number) => [step('a', all, 0.02, knownAt(0, 0) + ms)!.pose, step('b', all, 0.02, knownAt(0, 0) + ms)!.pose];
   assert.deepEqual(poses(BEAT.call), ['trade', 'lost'], 'whoever has lost knows it at once');
   assert.deepEqual(poses(BEAT.arrives - 200), ['won', 'lost'], 'both arms are up when the first thing arrives');
   assert.deepEqual(poses(BEAT.call + 3_000), ['won', 'claps']);
@@ -195,7 +203,7 @@ test('the two are drawn apart, facing each other, and let go when they walk off 
   at.a = v(-1.5, 0, 0);
   assert.equal(step('a', all, 2), null, 'whoever walks off is drawn where they are');
   assert.equal(step('b', new Map(), 2), null);
-  assert.deepEqual([poseOf(0, 1, burstAt(0, 0) + BEAT.call, 'both'), poseOf(0, 1, 1e6, 'both')], ['even', 'trade']);
+  assert.deepEqual([poseOf(0, 1, knownAt(0, 0) + BEAT.call, 'both'), poseOf(0, 1, 1e6, 'both')], ['even', 'trade']);
 });
 
 test('no room for that: closer together, or somewhere beside it; without a floor they stay', () => {

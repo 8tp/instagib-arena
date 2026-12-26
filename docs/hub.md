@@ -269,7 +269,8 @@ it: leaving, a lost connection, a restart. **The rest is a show**, on the server
 | When | What |
 |---|---|
 | `startAt` | the two face each other, the cases fall |
-| `startAt + firstMs + n * roundMs` | round n (from 0) bursts on both sides, the sums rise |
+| `BEAT.spins` before round n is known | its cases burst, and its two reels turn, in step |
+| `startAt + firstMs + n * roundMs` | round n (from 0) is known: the second of the two has stopped, the sums rise |
 | `endAt` | over: `hub-battle-done {got}`. **Only now are the things in the Locker**, and only now does any page, list or number say anything of it |
 
 `hub-battle-skip {id}`: the winner has seen enough, and it is `endAt` now, for everybody. From the loser it does nothing: their
@@ -277,9 +278,13 @@ browser may close its own window. When it is equal, it takes both. Your coins ar
 `hub-battle-done` comes wherever you are by then, also in a match. Whoever lost the connection finds the things in the Locker.
 
 **Everybody else** sees it: `hub-battles` (`HubBattleSeen`): who, where (`at`, the middle between the two, and `yaw` from a to b), and
-the rounds that have burst, never the ones to come. On arriving all that go on; after that the one that is new or has a round more;
-`won` with the last one; `gone`: take it away. The two get these as well (`id` is the `battle` of their own show). After a skip
+the rounds whose reels have begun, never the ones to come: what is in a round has to be on its cards. On arriving all that go on; after that the one that is new or has a round more;
+`won` when the last one is known; `gone`: take it away. The two get these as well (`id` is the `battle` of their own show). After a skip
 everybody is told how it ended, and `gone` comes `lastMs` later.
+
+**The reels** (`src/game/hub/battle-reel.ts`) are worked out from the number of the battle and the round, so everybody sees the same turn, the
+same cards beside the thing and the same one stop first. They know nothing of what was drawn, and neither do their endings
+(`src/screens/case/spin.ts`, the same for a case opened alone). An older browser bursts both cases when a round is known: that still fits.
 
 **Fair:** `hash` stands on the terms page before either browser has sent its number. `hub-battle-show.fair` has the server's number, both
 of theirs (`yours` = a's, a dash, b's; a is who asked) and the battle's: anybody can work it out again. For each round first a's case,

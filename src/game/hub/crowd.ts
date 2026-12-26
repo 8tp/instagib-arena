@@ -1,16 +1,16 @@
 // Where our own robots in the Plaza are: at their day's work (habits.ts), or, while a case
 // battle goes on nearby, beside it. Up to four walk over and stand in a loose half circle on
-// the far side of it, are glad about a gold or red burst, clap at the end, walk back and go on
+// the far side of it, are glad about a gold or red one, clap at the end, walk back and go on
 // exactly where they left off. Each browser does this for itself: only a picture, no message,
 // and nobody is in anybody's way. No Three.js here.
 import { TIER_META, type Tier } from '../items/types';
 import type { AABB, Vec3 } from '../types';
-import { BEAT, beatAt, burstAt } from './battle-beats';
+import { BEAT, beatAt, knownAt } from './battle-beats';
 import { Day, WATCHING, type Motion, type Now } from './habits';
 import type { Habit, Resident } from './plan';
 
 // A battle as it is seen here. `clock`: ms, the one `startAt` is on; `tiers`: the better one of
-// each round that has burst.
+// each round whose reels have begun.
 export type Show = { id: number; at: Vec3; startAt: number; rounds: number; clock: number; tiers: readonly Tier[] };
 
 const NEAR = 15; // m. From here they come …
@@ -22,7 +22,7 @@ const TURN = 5; // rad/s
 const GLAD = TIER_META.legendary.rank; // gold, red and above
 const GLAD_SEC = 2.3;
 const CLAP_SEC = 3.2;
-const FRESH = 700; // ms: a burst longer ago is no surprise any more
+const FRESH = 700; // ms: what has been known longer is no surprise any more
 const CATCH_UP = 0.12; // s a second: how a day that was held up gets back to everybody else's
 const LEVEL = 0.12;
 const WAY_OFF = 0.35; // s somebody stands badly before they move
@@ -150,7 +150,7 @@ type Errand = Now & {
   react: number; // s: nobody is glad in the same moment
   speed: number;
   badly: number; // s it has stood in the way
-  burst: number; // rounds it has seen
+  known: number; // rounds it has seen
   glad: number; // s left; before that `soon`
   soon: number;
 };
@@ -187,7 +187,7 @@ export class Crowd {
     for (const s of shows) {
       const was = this.known.get(s.id);
       this.known.set(s.id, s);
-      if (!was && s.clock < burstAt(s.startAt, s.rounds - 1)) this.invite(s, sec, eye, people, boxes);
+      if (!was && s.clock < knownAt(s.startAt, s.rounds - 1)) this.invite(s, sec, eye, people, boxes);
     }
     if (this.errands.size === 0) {
       if (shows.length === 0) this.known.clear();
@@ -212,7 +212,7 @@ export class Crowd {
     }).sort((a, b) => a.far - b.far);
     if (!near.length) return;
     const ground = new Ground(show.at, boxes);
-    const left = (burstAt(show.startAt, show.rounds - 1) - show.clock) / 1000;
+    const left = (knownAt(show.startAt, show.rounds - 1) - show.clock) / 1000;
     let come = 0;
     for (const { i, habit, now, far } of near) {
       if (far > (come < LEAST ? FURTHER : NEAR) || come === MOST) break;
@@ -223,7 +223,7 @@ export class Crowd {
       if (!there && (!STANDS.has(habit) || far > NEAR || far < 3 || covers(eye, show.at, now.pos))) continue;
       this.errands.set(i, {
         ...now, show, ground, left: now, at: sec - this.late[i], habit, way: there ? way : [], state: there ? 'go' : 'stand',
-        wait, react: 0.08 + ((i * 7) % 5) * 0.06, speed: 0, badly: 0, burst: beatAt(show.startAt, show.rounds, show.clock).burst, glad: 0, soon: 0,
+        wait, react: 0.08 + ((i * 7) % 5) * 0.06, speed: 0, badly: 0, known: beatAt(show.startAt, show.rounds, show.clock).known, glad: 0, soon: 0,
       });
       if (there) come++;
     }
@@ -248,7 +248,7 @@ export class Crowd {
   // False: it is back at its day.
   private go(i: number, e: Errand, dt: number, eye: Vec3, people: readonly Vec3[]): boolean {
     const { show, ground } = e;
-    const last = burstAt(show.startAt, show.rounds - 1);
+    const last = knownAt(show.startAt, show.rounds - 1);
     const beat = beatAt(show.startAt, show.rounds, show.clock);
     const over = show.clock > last + BEAT.call + CLAP_SEC * 1000 || (!this.shows.some((s) => s.id === show.id) && !beat.called);
     const moves = WATCHING[e.habit]();
@@ -297,10 +297,10 @@ export class Crowd {
       e.state = 'go';
       return true;
     }
-    if (beat.burst > e.burst) {
-      e.burst = beat.burst;
-      const tier = show.tiers[beat.burst - 1];
-      if (tier && TIER_META[tier].rank >= GLAD && show.clock - burstAt(show.startAt, beat.burst - 1) < FRESH) [e.soon, e.glad] = [e.react, GLAD_SEC];
+    if (beat.known > e.known) {
+      e.known = beat.known;
+      const tier = show.tiers[beat.known - 1];
+      if (tier && TIER_META[tier].rank >= GLAD && show.clock - knownAt(show.startAt, beat.known - 1) < FRESH) [e.soon, e.glad] = [e.react, GLAD_SEC];
     }
     if (e.soon > 0) e.soon -= dt;
     else if (e.glad > 0) {

@@ -233,12 +233,12 @@ export default function CaseScreen(p: CaseScreenProps) {
     await s.pics.load(g.card.key);
     if (level() !== 'off') await within(s.pics.film(g.card.key).catch(() => undefined), 700);
     await within(s.warmItem(g.slot, g.look), 700);
-    const ready = deck.current.filter((c) => s.pics.has(c.key));
     streak.current++;
     setGot(r);
     setLeft(r.waiting);
-    const o = s.open(g, ready.length > 5 ? ready : [g.card], {
+    const o = s.open(g, deck.current, {
       fast: streak.current >= FAST_FROM,
+      first: !!p.first,
       landed: () => canvas.current?.parentElement?.style.setProperty('--tier', TIER_META[g.card.tier].color),
       named: () => {
         setPhase('shown');
@@ -265,13 +265,13 @@ export default function CaseScreen(p: CaseScreenProps) {
     const list = await p.openAll();
     if (!list.length) return setPhase('wait');
     const gots = list.map(gotOf);
-    await within(s.pics.loadAll(gots.map((g) => g.card.key)), 4000);
+    await within(s.pics.loadAll([...gots.map((g) => g.card.key), ...deck.current.map((c) => c.key)]), 4000);
     setAll(list);
     setLeft(list[list.length - 1].waiting);
     // What each repeat pays lands on the counter one after another, ending on the server's number.
     const due = list.reduce((a, r) => a + (r.repeat ?? 0), 0);
     let sum = list[list.length - 1].coins - due;
-    const o = s.openAll(caseId, gots, {
+    const o = s.openAll(caseId, gots, deck.current, {
       coins: (i, from) => {
         sum += list[i].repeat ?? 0;
         void counter.current?.earn(list[i].repeat ?? 0, from, sum);

@@ -6,8 +6,10 @@ import { UI_SAMPLES } from './ui-sounds';
 export type CaseCue =
   | 'crateDrop' // both cases land
   | 'crateRattle'
-  | 'crateShot' // both burst
-  | 'reveal' // what was in them. detail: the better one's tier, 0 Common … 6 Unobtainable, 7 Anomalous
+  | 'crateShot' // both burst, and both reels begin to turn
+  | 'reelTick' // a card goes past the mark. detail: 0 fast … 1 nearly still
+  | 'reelLand' // one of them has stopped
+  | 'reveal' // what was in it. detail: its tier, 0 Common … 6 Unobtainable, 7 Anomalous
   | 'battleWon'; // everything flies to the winner
 
 // detail: which car, from carNo.
@@ -23,6 +25,8 @@ export const CASE_CUES: Record<CaseCue, How> = {
   crateDrop: { file: 'crate-drop' },
   crateRattle: { file: 'crate-rattle' },
   crateShot: { file: 'crate-shot' },
+  reelTick: { file: 'reel-tick', level: UI_SAMPLES.reelTick!.vol },
+  reelLand: { file: 'reel-land' },
   reveal: { file: 'reveal', which: reveal!.which, level: reveal!.vol },
   battleWon: { file: 'battle-sweep' },
 };
@@ -38,7 +42,7 @@ export const CAR_CUES: Record<CarCue, How> = {
 };
 
 const SAME = 3; // m: closer together than this it is one battle
-const OVER = 7; // s without a sound (a round is 5): it is over
+const OVER = 7; // s without a sound (a round is 4.5): it is over
 
 /** Lets the nearest few battles be heard. A battle is known by its place. */
 export class NearestBattles {

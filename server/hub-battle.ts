@@ -8,6 +8,7 @@
 import type { Vec3 } from '../src/game/types';
 import { CASES, type CaseId } from '../src/game/items/types';
 import { BATTLE_N } from '../src/game/hub/battle';
+import { knownAt, spunAt } from '../src/game/hub/battle-beats';
 import {
   HUB_BATTLE, type HubBattleEnd, type HubBattleNo, type HubBattles as Seen, type HubBattleRounds, type HubBattleSeen, type HubBattleTerms, type HubBattleWhy, type HubDrop, type HubSeenDrop, type HubServerMessage,
 } from '../src/game/hub/protocol';
@@ -199,12 +200,13 @@ export class HubBattles {
     if (won !== 'both' && won !== (i === 0 ? 'a' : 'b')) return; // not theirs to end
     show.skipped.add(show.sides[i]);
     if (won === 'both' && show.skipped.size < 2) return;
-    if (this.finish(show, now)) this.burst(show, show.drops.length);
+    if (this.finish(show, now)) this.round(show, show.drops.length, true);
   }
-  // As many rounds as have burst, for everybody around. With the last one: who won.
-  private burst(show: Show, n: number): void {
-    if (n <= show.seen.drops.length) return;
-    show.seen = { ...show.seen, drops: show.drops.slice(0, n), ...(n === show.drops.length && { won: show.battle.won }) };
+  // As many rounds as have begun to turn, for everybody around: what is on a round's cards is
+  // told when its reels begin, and not before. When the last one is known: who won.
+  private round(show: Show, n: number, over: boolean): void {
+    if (n <= show.seen.drops.length && over === (show.seen.won !== undefined)) return;
+    show.seen = { ...show.seen, drops: show.drops.slice(0, n), ...(over && { won: show.battle.won }) };
     this.host.all(show.plaza, { type: 'hub-battles', battles: [show.seen] });
   }
   // The things into the Locker. False: the database did not take it, and it is tried again.
@@ -255,7 +257,8 @@ export class HubBattles {
   tick(now: number): void {
     if (this.shows.length === 0) return;
     for (const s of this.shows) {
-      if (!s.over) this.burst(s, Math.min(s.drops.length, Math.floor((now - s.battle.startAt - HUB_BATTLE.firstMs) / HUB_BATTLE.roundMs) + 1));
+      const { startAt } = s.battle;
+      if (!s.over) this.round(s, spunAt(startAt, s.drops.length, now), now >= knownAt(startAt, s.drops.length - 1));
       if (!s.over && now >= s.endAt) this.finish(s, now);
     }
     const gone = this.shows.filter((s) => s.over && now >= s.goneAt);

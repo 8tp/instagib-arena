@@ -1,6 +1,6 @@
 // A made-up case battle for ?uilab=plaza&show=battle…: the terms page answers by itself, and the
 // show is one that was drawn before. (The cases in the room are only in the real place.)
-import { burstAt } from '../../game/hub/battle-beats';
+import { knownAt } from '../../game/hub/battle-beats';
 import type { HubBattle } from '../../game/hub/battle-talk';
 import { HUB_BATTLE, type HubBattleTerms, type HubDrop, type HubServerMessage } from '../../game/hub/protocol';
 import { CASES, TIER_META, type ItemInstanceWire } from '../../game/items/types';
@@ -14,7 +14,7 @@ const drop = (item: ItemInstanceWire): HubDrop => {
 const hats = MANY.filter((i) => i.def.startsWith('hat.'));
 
 // `want`: battle, battle-in (they agreed), battle-no (coins), battle-show, battle-won, battle-lost, battle-even.
-// `still`: ms after a burst, and there the show stops.
+// `still`: ms after a round is known, and there the show stops.
 export function madeUpBattle(want: string, battle: HubBattle, still: number | null): () => void {
   let t: HubBattleTerms = {
     type: 'hub-battle', id: 1, no: 1, with: { id: THEM.id, name: want.includes('long') ? 'the_real_ghost_9' : THEM.name, admin: false, verified: false, friend: false, card: THEM.card },
@@ -32,7 +32,7 @@ export function madeUpBattle(want: string, battle: HubBattle, still: number | nu
     const startAt = begun - into;
     hear({
       type: 'hub-battle-show', id: 1, battle: 9, caseId: t.caseId, rounds, sum, won: sum.you === sum.they ? 'both' : sum.you > sum.they ? 'you' : 'they',
-      startAt, endAt: burstAt(startAt, t.rounds - 1) + HUB_BATTLE.lastMs, coins: 940, fair: { hash: '', secret: '', yours: '', n: 1 },
+      startAt, endAt: knownAt(startAt, t.rounds - 1) + HUB_BATTLE.lastMs, coins: 940, fair: { hash: '', secret: '', yours: '', n: 1 },
     });
   };
   const change = (by: 'you' | 'they', to: Partial<HubBattleTerms>) => {

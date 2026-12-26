@@ -46,6 +46,16 @@ export function newsPage(hallOpen: boolean): { now: NewsEntry; since: readonly N
 
 export const WHATS_NEW: readonly NewsEntry[] = [
   {
+    id: '2.1.2',
+    date: '2026-12-25',
+    title: 'The reel',
+    added: [
+      'Cases spin: everything that could be inside turns past your sight, slows down and stops on yours',
+      hall('Case battles spin too, a reel around each of the two at the same time'),
+      'Open all puts everything you won on one big ring',
+    ],
+  },
+  {
     id: '2.1.1',
     date: '2026-12-25',
     title: 'Free cases',

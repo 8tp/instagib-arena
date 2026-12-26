@@ -1,10 +1,13 @@
 // ?juicelab=case&tier=common..unobtainable&def=<item id>
 //   &waiting=3 (free ones) &all (open all) &repeat=32 &case=hat
+//   &ending=dead,stays,over,back (how the ring stops, one after another)
 import { useEffect, useMemo } from 'react';
 import CaseScreen, { type CaseResult } from '../../screens/case/CaseScreen';
 import { casePoolFor, vaultUnobtainables } from '../../game/items/catalog';
 import { CASES, type CaseId, type ItemInstanceWire, type Tier } from '../../game/items/types';
 import { drawDeck } from '../../screens/case/deck';
+import type { CaseStage } from '../../screens/case/stage';
+import type { Ending } from '../../screens/case/spin';
 import { after } from '../loop';
 import { lab, labLow, labQuery } from './handle';
 
@@ -32,7 +35,9 @@ export default function CaseLab() {
   };
   // Rolled up front, so every picture is there before the clock is touched.
   const items = useMemo(() => Array.from({ length: 12 }, (_, i) => make(i)), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const endings = (labQuery.get('ending') ?? '').split(',').filter(Boolean) as Ending[];
   const roll = (): CaseResult => {
+    if (endings.length && lab.stage) (lab.stage as CaseStage).ending = endings[state.n % endings.length];
     const item = items[state.n++ % items.length];
     if (state.left > 0) state.left--;
     else state.coins -= c.cost;

@@ -55,9 +55,9 @@ export const HUB_BATTLE = {
   holdMs: 1_000, // how long Agree is held (the browser's part)
   asleepMs: 2 * 60_000, // one of the two does nothing on the terms page: it ends
   // The show, on the server's clock, the same for everybody who watches:
-  firstMs: 3_000, // from `startAt` until the first two cases burst
-  roundMs: 5_000, // from one burst to the next
-  lastMs: 4_000, // from the last burst to `endAt`
+  firstMs: 4_500, // from `startAt` until the first round is known
+  roundMs: 4_500, // from there to the next one. Its reels begin BEAT.spins before that
+  lastMs: 4_000, // from the last one to `endAt`
 } as const;
 export type HubBattleRounds = (typeof HUB_BATTLE.rounds)[number];
 
@@ -326,10 +326,10 @@ export type HubBattleSeen = {
   caseId: CaseId;
   rounds: HubBattleRounds;
   startAt: number;
-  drops: { a: HubSeenDrop; b: HubSeenDrop }[]; // the rounds that have burst so far, never more
-  won?: 'a' | 'b' | 'both'; // after the last one
+  drops: { a: HubSeenDrop; b: HubSeenDrop }[]; // the rounds whose reels have begun to turn so far, never more
+  won?: 'a' | 'b' | 'both'; // when the last one is known
 };
-// All that are going on, on arriving; after that each one again when a round has burst or it is over.
+// All that are going on, on arriving; after that each one again when a round begins to turn or it is over.
 export type HubBattles = { type: 'hub-battles'; battles: HubBattleSeen[]; gone?: number[] };
 
 export type HubServerMessage =

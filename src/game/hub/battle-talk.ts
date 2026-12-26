@@ -4,12 +4,13 @@
 // word, all of it at once, before the first case falls. No React and no socket here.
 import { TIER_META, type CaseId, type Tier } from '../items/types';
 import type { BattleAgreed } from './battle-check';
-import { burstAt } from './battle-beats';
+import { knownAt } from './battle-beats';
 import type { Show } from './crowd';
 import { HUB_BATTLE, type HubBattleEnd, type HubBattleNo, type HubBattleRounds, type HubBattleSeen, type HubBattleShow, type HubBattleTerms, type HubClientMessage, type HubServerMessage } from './protocol';
 
 // `agreed`: what this browser said yes to, in its own words, to work it all out again with.
-export type Fight = HubBattleShow & { with: HubBattleTerms['with']; agreed: BattleAgreed | null };
+// `first`: you are the `a` of it.
+export type Fight = HubBattleShow & { with: HubBattleTerms['with']; first: boolean; agreed: BattleAgreed | null };
 export type BattleNow = {
   terms: HubBattleTerms | null;
   fight: Fight | null; // your own show, until you close it
@@ -80,7 +81,7 @@ export class HubBattle {
       case 'hub-battle-show':
         clearTimeout(this.again);
         if (terms?.id !== m.id) return true; // the page is gone: the things come all the same
-        this.set({ terms: null, got: false, jump: 0, fight: { ...m, with: terms.with, agreed: this.yes?.id === m.id ? this.yes.agreed : null } });
+        this.set({ terms: null, got: false, jump: 0, fight: { ...m, with: terms.with, first: terms.first, agreed: this.yes?.id === m.id ? this.yes.agreed : null } });
         this.tell({ kind: 'show' });
         return true;
       case 'hub-battle-done':
@@ -102,12 +103,12 @@ export class HubBattle {
     }
   }
 
-  // The winner had seen enough: for whoever looks on, the last cases burst now.
+  // The winner had seen enough: for whoever looks on, the last round is known now.
   private moved(b: HubBattleSeen): HubBattleSeen {
     if (!b.won) return b;
     const was = this.now.seen.get(b.id);
     if (was?.won) return { ...b, startAt: was.startAt };
-    return { ...b, startAt: Math.min(b.startAt, b.startAt + this.clock() - burstAt(b.startAt, b.rounds - 1)) };
+    return { ...b, startAt: Math.min(b.startAt, b.startAt + this.clock() - knownAt(b.startAt, b.rounds - 1)) };
   }
 
   private terms(m: HubBattleTerms): void {
@@ -170,7 +171,7 @@ export class HubBattle {
   // ── The show ──
   time(): number { return this.clock() + this.now.jump; } // of your own show, on the server's clock
   here(at: number): number { return Date.now() + at - this.time(); } // a moment of it, on this computer's
-  // Enough seen: yours goes on with its last burst. For everybody else it ends when the winner says so,
+  // Enough seen: yours goes on where its last round is known. For everybody else it ends when the winner says so,
   // which is the server's to know: the button is the same for both, so it gives nothing away.
   skip(): void {
     const { fight } = this.now;
@@ -180,7 +181,7 @@ export class HubBattle {
   }
   private toTheEnd(): void {
     const { fight, jump } = this.now;
-    const ms = fight ? burstAt(fight.startAt, fight.rounds.length - 1) - this.time() : 0;
+    const ms = fight ? knownAt(fight.startAt, fight.rounds.length - 1) - this.time() : 0;
     if (ms <= 0) return;
     this.set({ jump: jump + ms });
     this.tell({ kind: 'jump' });

@@ -17,6 +17,7 @@ const { Tally } = await import('../server/day-totals');
 const { flushWrites } = await import('../server/write-buffer');
 const { HubAsks } = await import('../server/hub-asks');
 const { HUB_BATTLE } = await import('../src/game/hub/protocol');
+const { BEAT } = await import('../src/game/hub/battle-beats');
 const { BATTLE_N, battleNumbers, drawBattle } = await import('../src/game/hub/battle');
 const { poolFor } = await import('../src/game/items/roll');
 const { CASES, TIER_META, TIERS, TRADE } = await import('../src/game/items/types');
@@ -228,7 +229,7 @@ test('skip: only the winner ends it, for everybody; when it is equal, both have 
   fair.want('hat', 5, aWins);
   const x = table(undefined, undefined, fair);
   const show = x.fight('hat', 5);
-  x.wait(4_000);
+  x.wait(HUB_BATTLE.firstMs + 100);
   x.say(x.b, 'hub-battle-skip', { id: show.id });
   assert.deepEqual([x.done(x.b), things(x.a)], [undefined, []], 'not the loser');
   assert.equal(x.seen().at(-1)!.battles[0].drops.length, 1);
@@ -250,7 +251,7 @@ test('skip: only the winner ends it, for everybody; when it is equal, both have 
   assert.deepEqual([things(y.a).length, things(y.b).length], [1, 1]);
 });
 
-test('whoever watches hears of a round when it bursts, of the winner with the last one, and never a uid', () => {
+test('whoever watches hears of a round when its reels begin, of the winner when the last one is known, and never a uid', () => {
   const x = table();
   const show = x.fight('hat', 3);
   const at = () => { const b = x.seen().at(-1)!.battles[0]; return b && [b.drops.length, b.won]; };
@@ -258,19 +259,21 @@ test('whoever watches hears of a round when it bursts, of the winner with the la
   const now = x.seen()[0].battles[0];
   assert.deepEqual([now.a.id, now.b.id, now.at, now.rounds, now.caseId], [x.a, x.b, { x: 1, y: 0, z: 0 }, 3, 'hat']);
   assert.deepEqual([-Math.sin(now.yaw), -Math.cos(now.yaw)].map((n) => Math.round(n * 100) / 100 + 0), [1, 0], 'from a to b');
-  x.wait(HUB_BATTLE.firstMs - 100);
+  x.wait(HUB_BATTLE.firstMs - BEAT.spins - 100);
   assert.deepEqual([at(), x.t.seen('plaza-1')?.battles[0].drops.length, x.t.seen('plaza-2')], [[0, undefined], 0, null]);
   x.wait(200);
   assert.deepEqual(at(), [1, undefined]);
   x.wait(HUB_BATTLE.roundMs);
   assert.deepEqual([at(), x.t.seen('plaza-1')?.battles[0].drops.length], [[2, undefined], 2]);
   x.wait(HUB_BATTLE.roundMs);
+  assert.deepEqual(at(), [3, undefined], 'who won is not said before the last reels stand');
+  x.wait(BEAT.spins);
   assert.deepEqual(at(), [3, show.won === 'both' ? 'both' : show.won === 'you' ? 'a' : 'b']);
   const said = JSON.stringify(x.seen());
   for (const uid of uidsOf(show)) assert.ok(!said.includes(uid));
   x.wait(HUB_BATTLE.lastMs);
   assert.deepEqual(x.seen().at(-1), { type: 'hub-battles', battles: [], gone: [show.battle] });
-  assert.equal(x.seen().length, 5, 'and nothing in between');
+  assert.equal(x.seen().length, 6, 'and nothing in between');
 });
 
 test('what a thing counts is what the Salvage button pays for it, whatever its quality', () => {

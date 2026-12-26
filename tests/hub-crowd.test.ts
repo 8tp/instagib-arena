@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { mapById } from '../src/game/arena-map-data';
-import { BEAT, burstAt } from '../src/game/hub/battle-beats';
+import { BEAT, knownAt } from '../src/game/hub/battle-beats';
 import { showsNow } from '../src/game/hub/battle-talk';
 import { covers, Crowd, Ground, type Show } from '../src/game/hub/crowd';
 import { Day, WATCHING } from '../src/game/hub/habits';
@@ -41,7 +41,7 @@ function battle(near: Vec3, sec: number, rounds = 3): Watch | null {
 function step(w: Watch): void {
   w.sec += DT;
   w.clock += DT * 1000;
-  w.gone ||= w.clock > burstAt(0, w.rounds - 1) + 4_000;
+  w.gone ||= w.clock > knownAt(0, w.rounds - 1) + 4_000;
   const show: Show = { id: 1, at: w.at, startAt: 0, rounds: w.rounds, clock: w.clock, tiers: w.tiers.slice(0, Math.max(0, Math.floor((w.clock - 3_000) / 5_000) + 1)) };
   w.crowd.step(DT, w.sec, w.gone ? [] : [show], w.eye, w.people, map.boxes);
 }
@@ -77,7 +77,7 @@ describe('the residents at a case battle', () => {
           } else standing.delete(i);
           was[i] = { ...now };
         }
-        if (there.size && !w.gone && w.clock > burstAt(0, w.rounds - 1)) came = Math.max(came, there.size);
+        if (there.size && !w.gone && w.clock > knownAt(0, w.rounds - 1)) came = Math.max(came, there.size);
       }
       // All of them are back, a little late at most, and that goes away.
       for (let t = 0; t < 660; t += 0.5) w.crowd.step(0.5, (w.sec += 0.5), [], w.eye, [], map.boxes);
@@ -100,11 +100,11 @@ describe('the residents at a case battle', () => {
     const w = beside();
     w.tiers = ['common', 'epic', 'relic'];
     const seen = { early: new Set<string>(), late: new Set<string>() };
-    while (w.clock < burstAt(0, 2) + BEAT.call + 1_200) {
+    while (w.clock < knownAt(0, 2) + BEAT.call + 1_200) {
       step(w);
       for (const i of away(w)) {
         const { motion } = w.crowd.at(i, w.sec), can = WATCHING[residents[i].habit]();
-        for (const what of ['glad', 'clap'] as const) if (motion === can[what]) seen[w.clock < burstAt(0, 2) ? 'early' : 'late'].add(what);
+        for (const what of ['glad', 'clap'] as const) if (motion === can[what]) seen[w.clock < knownAt(0, 2) ? 'early' : 'late'].add(what);
       }
     }
     assert.deepEqual([[...seen.early], [...seen.late].sort()], [[], ['clap', 'glad']]);

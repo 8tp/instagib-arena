@@ -1,11 +1,11 @@
 // The show of your own case battle, over the lot: the sums over both your heads, what came
-// out under it, how many rounds, and who takes it all. The cases and the things themselves are
-// in the room (src/game/hub/battle-show.ts); both go by the same clock.
+// out, how many rounds, and who takes it all. The cases, the reels and the things themselves
+// are in the room, and so are their sounds (src/game/hub/battle-show.ts); both go by the same clock.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
-import { BEAT, beatAt, burstAt, cuesOf, type Beat, type Cue } from '../../game/hub/battle-beats';
+import { beatAt, knownAt, cuesOf, type Beat, type Cue } from '../../game/hub/battle-beats';
 import type { BattleChecked } from '../../game/hub/battle-check';
+import { reelsOf } from '../../game/hub/battle-reel';
 import type { Fight, HubBattle } from '../../game/hub/battle-talk';
-import type { HubDrop } from '../../game/hub/protocol';
 import { TIER_META } from '../../game/items/types';
 import { prepareCaseSounds, sound } from '../../juice/sound';
 import { Ask, focusIn, kitSfx, Slab, Sym } from '../../kit';
@@ -19,25 +19,23 @@ import './meet.css';
 import './battle.css';
 
 const LATE = 400; // ms: later than this a sound says nothing any more
-const STAYS = 7_500; // ms after the last burst: long enough to see what you got
-const ANOMALOUS = 7; // its own sound
+const STAYS = 7_500; // ms after the last round is known: long enough to see what you got
 
-const loudest = (drops: readonly HubDrop[]): number => Math.max(...drops.map((d) => (d.item.quality.includes('unusual') ? ANOMALOUS : TIER_META[d.tier].rank)));
-function play({ what, round }: Cue, { rounds, won }: Fight): void {
-  if (what === 'land') sound('crateDrop');
-  else if (what === 'rattle') sound('crateRattle');
-  else if (what === 'burst') {
-    sound('crateShot');
-    sound('reveal', loudest([rounds[round].you, rounds[round].they]));
-  } else if (what === 'call') sound(won === 'you' ? 'youWon' : 'stamp');
+function play({ what }: Pick<Cue, 'what'>, { won }: Fight): void {
+  if (what === 'call') sound(won === 'you' ? 'youWon' : 'stamp');
   else if (what === 'arrive' && won !== 'both') sound('coinIn', 2);
 }
+
+// When a reel has stopped and its thing is out: the two of a round, a moment apart.
+const outAt = (fight: Fight, round: number, s: 'you' | 'they'): number =>
+  knownAt(fight.startAt, round) + reelsOf(fight.battle, round)[(s === 'you') === fight.first ? 'a' : 'b'].out;
 
 // Where the show is. Renders when something happens, not in between.
 function useBeat(talk: HubBattle, fight: Fight, jump: number): Beat {
   const [, tick] = useState(0);
   useEffect(() => {
-    const cues = cuesOf(fight.startAt, fight.rounds.length);
+    const outs = fight.rounds.flatMap((_, round) => (['you', 'they'] as const).map((s) => ({ at: outAt(fight, round, s), what: 'known' as const, round })));
+    const cues = [...cuesOf(fight.startAt, fight.rounds.length), ...outs].sort((a, b) => a.at - b.at);
     let t = 0;
     const next = () => {
       const now = talk.time();
@@ -85,7 +83,6 @@ export function Show({ talk, who, them, Over }: { talk: HubBattle; who: Who; the
     const of = (s: 'you' | 'they') => rounds.slice(0, beat.counted).reduce((n, r) => n + r[s].value, 0);
     return { you: of('you'), they: of('they') };
   }, [rounds, beat.counted]);
-  const on = beat.t >= 0 && beat.t < BEAT.keeps && !called ? rounds[beat.round] : null;
   const yours = won === 'they' ? [] : rounds.flatMap((r) => (won === 'you' ? [r.you, r.they] : [r.you]));
 
   const end = won === 'you' ? 'You win' : won === 'they' ? `${fight.with.name} wins` : 'Equal';
@@ -115,7 +112,7 @@ export function Show({ talk, who, them, Over }: { talk: HubBattle; who: Who; the
   // It closes by itself, but not while you check it.
   useEffect(() => {
     if (fair) return;
-    const ms = burstAt(fight.startAt, rounds.length - 1) + STAYS - talk.time();
+    const ms = knownAt(fight.startAt, rounds.length - 1) + STAYS - talk.time();
     const t = window.setTimeout(() => talk.leave(), Math.max(1_500, ms));
     return () => window.clearTimeout(t);
   }, [talk, fight, rounds, now.jump, fair]);
@@ -126,7 +123,7 @@ export function Show({ talk, who, them, Over }: { talk: HubBattle; who: Who; the
         <Over key={s} of={s}>{sums[s] > 0 && <span key={sums[s]} className={`bs-sum ${sums[s] > sums[s === 'you' ? 'they' : 'you'] ? 'is-ahead' : ''}`}>{sums[s].toLocaleString('en-US')}</span>}</Over>
       ))}
       {(['you', 'they'] as const).map((s) => {
-        const d = on?.[s];
+        const d = !called && talk.time() >= outAt(fight, beat.round, s) ? rounds[beat.round][s] : null;
         const good = d && goodOf(d.item);
         return (
           <Over key={s} of={`${s}Case`}>
@@ -136,7 +133,7 @@ export function Show({ talk, who, them, Over }: { talk: HubBattle; who: Who; the
       })}
       {called ? <h2 className='k-big' role='status' style={{ '--n': end.length } as CSSProperties}>{end}</h2> : (
         <ol className='bs-pips' aria-label={`Round ${beat.round + 1} of ${rounds.length}`}>
-          {rounds.map((_, i) => <li key={i} className={i < beat.burst ? 'is-done' : i === beat.round ? 'is-on' : ''}><Sym name='crate' /></li>)}
+          {rounds.map((_, i) => <li key={i} className={i < beat.known ? 'is-done' : i === beat.round ? 'is-on' : ''}><Sym name='crate' /></li>)}
         </ol>
       )}
       {called && yours.length > 0 && (

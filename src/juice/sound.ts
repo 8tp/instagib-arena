@@ -14,6 +14,8 @@ export type JuiceSound =
   | 'crateDrop'
   | 'crateRattle'
   | 'crateShot'
+  | 'reelTick' // a card goes past the mark. detail: 0 at full speed .. 1 nearly still
+  | 'reelLand'
   | 'reveal' // detail: 0 Common .. 6 Unobtainable
   | 'equipHat'
   | 'equipGun'

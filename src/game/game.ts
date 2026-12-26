@@ -141,7 +141,7 @@ import { noteSoloDeath, setSoloPlace, soloSpawn, spawnYaw, spawnYaws } from './s
 import { Player } from './player';
 import { coveredNames, type NameSide } from './name-tag';
 import { RemotePlayer } from './remote-player';
-import { beatAt, pushAt } from './hub/battle-beats';
+import { beatAt, coversNames, pushAt } from './hub/battle-beats';
 import type { BattleShows } from './hub/battle-show';
 import { BattleStands, Grounds, OVER_ALL, poseOf } from './hub/battle-stand';
 import { hubBattle, showsNow, type BattleEvent } from './hub/battle-talk';
@@ -1991,7 +1991,7 @@ export class Game {
     void import('./hub/battle-show').then(({ BattleShows }) => {
       if (this.shows !== 'coming') return;
       this.shows = new BattleShows({
-        scene: this.scene, camera: this.camera, low: this.lowSpec, calm: () => this.reducedEffects,
+        scene: this.scene, camera: this.camera, renderer: this.renderer, low: this.lowSpec, calm: () => this.reducedEffects,
         feet: this.feetOf,
         ground: (b) => this.grounds.of(b, this.map.boxes),
         look: this.ownLook,
@@ -2216,7 +2216,7 @@ export class Game {
       body.floor = null;
       body.setPose(pair.pose, 7);
       body.apply(s, dt);
-      body.hidePlate(pair.view.out < 0.5);
+      body.hidePlate(pair.view.out < 0.5 || this.behindCards(pair.id));
       const off = Math.hypot(shot.at.x - pair.me.x, Math.max(0, shot.at.y - pair.me.y - 1.8), shot.at.z - pair.me.z);
       body.setFirstPersonHidden(off < 0.6);
     }
@@ -3781,6 +3781,7 @@ export class Game {
         rp.floor = carriedAt(this.map.boxes, snap.pos);
         const seated = this.sitters.of(id);
         rp.setPose(paired ? this.pair.theirPose : stand ? stand.pose : seated ? seated.pose : hubTalk.now.people.get(id)?.busy ? 'trade' : null, seated ? seated.n * 1.7 : 0);
+        rp.hidePlate(this.behindCards(id));
       }
       const sits = this.sitters.of(id);
       const respawned = rp.apply(paired ? { ...snap, pos: this.pair.them, yaw: this.pair.theirYaw, pitch: 0 } : stand ? { ...snap, ...stand } : sits ? { ...snap, pos: sits.pos, yaw: sits.yaw, pitch: 0 } : snap, dt);
@@ -3806,6 +3807,12 @@ export class Game {
     }
   }
 
+  private behindCards(id: string): boolean {
+    const { fight, seen } = hubBattle.now;
+    if (fight && this.pair.fighting && id === this.pair.id) return coversNames(fight.startAt, fight.rounds.length, hubBattle.time());
+    for (const b of seen.values()) if (b.a.id === id || b.b.id === id) return coversNames(b.startAt, b.rounds, this.net!.estimatedServerNow());
+    return false;
+  }
   private keepFighters(here: ReadonlyMap<string, RemotePlayerSnapshot>) {
     const on = new Set([...hubBattle.now.seen.values()].flatMap((b) => [b.a.id, b.b.id]));
     if (this.pair.fighting) on.add(this.pair.id);

@@ -1,11 +1,13 @@
 // Opening a case, on the street, with your robot beside it. Your robot shoots it
-// with its own beam; things that could have been in it hang in the air; all of
-// them fall except the one you got. Light in the colour of its rarity, then it
-// goes onto your robot, and the robot does something about it.
+// with its own beam; what could have been in it flies out into a ring that turns
+// around the robot, slower and slower, past the sight of its gun. Where it stops,
+// that one is yours: the others are blown away. Light in the colour of its rarity,
+// then it goes onto your robot, and the robot does something about it.
 //
 // The result is known before this starts and nothing here hints at a better one:
-// what hangs in the air is drawn from the published odds before the case is
-// opened (deck.ts), all of it at one size, in any order, and it all falls at once.
+// what turns with it is drawn from the published odds before the case is opened
+// (deck.ts), every card says its own tier and no more, and how the ring turns and
+// how it stops (spin.ts) is drawn without knowing what is on the cards.
 import * as THREE from 'three';
 import { emit, landAll } from '../../juice/canvas';
 import { level } from '../../juice/level';
@@ -21,12 +23,14 @@ import { TIER_META, type CaseId, type ItemSlot, type Look, type Tier } from '../
 import { WornGearCtor, wearLook, type GearLike } from '../../economy/gear';
 import { Character, skinColorFor } from '../../game/character/character';
 import { attachRailgun, disposeRailgun, type AttachedRailgun } from '../../game/character/gun';
-import { railgunFinishById } from '../../game/cosmetics';
+import { railColorById, railgunFinishById } from '../../game/cosmetics';
 import { pause } from '../../game/warm';
 import { ColourBurst } from './burst';
 import { CardMesh, Pictures } from './cards';
-import { Crate, CrateShapes } from './crate';
+import { Crate, CrateShapes, CRATE_COLOR } from './crate';
 import { BIG, paceOf, type Card } from './deck';
+import { Reel, Sheet, Sight, type ReelCard } from './reel';
+import { makeSpin, type Ending, type Spin } from './spin';
 
 export type Got = { card: Card; look: Look; slot: ItemSlot; repeat?: number | null; odd?: boolean }; // odd = Anomalous, which has its own sound
 export type Moments = {
@@ -42,7 +46,7 @@ const SHOWS = Math.PI - 0.45;
 const ROBOT = new THREE.Vector3(1.05, 0, 16.9);
 const AT = new THREE.Vector3(2.85, 0, 17.6); // the case
 const MID = 1.05; // x of the shelf
-const HERO = new THREE.Vector3(2.2, 1.45, 18.2);
+const HERO = new THREE.Vector3(ROBOT.x, 2.34, 18.5); // over the robot's head
 const LOW = 0.56; // a wide picture on the shelf: no wider than its place
 const FILMS: ReadonlySet<ItemSlot> = new Set<ItemSlot>(['intro', 'parting']); // nothing to put on: a picture that moves
 const BESIDE = new THREE.Vector3(2.5, 1.38, 17.8); // where a picture stays
@@ -50,10 +54,30 @@ const BESIDE = new THREE.Vector3(2.5, 1.38, 17.8); // where a picture stays
 // Upright, robot and case stand in the middle and there is nothing at the sides.
 const WAIT: Shot = { pos: [1.4, 1.35, 22.4], look: [1.55, 1.12, 17], fov: 34, tall: { pos: [2.1, 1.5, 22.7], look: [2.02, 0.98, 17], fov: 34 } };
 const SHOT: Shot = { pos: [1.4, 1.42, 22.1], look: [1.55, 1.3, 17], fov: 34, tall: { pos: [2.05, 1.5, 22.5], look: [2, 1.12, 17], fov: 34 } };
-const CLOSE: Shot = { pos: [1.4, 1.46, 22.1], look: [1.4, 1.16, 17], fov: 33, tall: { pos: [1.62, 1.46, 21.8], look: [1.62, 1, 17], fov: 30 } };
-const BIGGEST: Shot = { pos: [1.5, 1.42, 21.8], look: [1.55, 1.3, 17], fov: 32, tall: { pos: [1.7, 1.42, 21.6], look: [1.7, 1.06, 17], fov: 30 } };
+// The ring: all of it, and then closer to the mark, over the robot's head.
+const RING = new THREE.Vector3(ROBOT.x, 2.05, ROBOT.z);
+const TURNS: Shot = { pos: [1.05, 1.28, 23.5], look: [1.05, 1.66, 17], fov: 35, tall: { pos: [1.05, 1.3, 24], look: [1.05, 1.5, 17], fov: 26 } };
+const LEAN: Shot = { pos: [1.05, 1.42, 22.7], look: [1.05, 2.03, 17], fov: 30, tall: { pos: [1.05, 1.42, 23.4], look: [1.05, 1.8, 17], fov: 22 } };
+const BREATH: Shot = { pos: [1.05, 1.5, 22.4], look: [1.05, 2.13, 17], fov: 25, tall: { pos: [1.05, 1.5, 23.2], look: [1.05, 1.9, 17], fov: 20 } };
+// The thing over the robot, and further back for what is big. SIDE: a film beside it.
+const CLOSE: Shot = { pos: [1.05, 1.5, 23], look: [1.05, 1.84, 17], fov: 34, tall: { pos: [1.05, 1.5, 23.4], look: [1.05, 1.5, 17], fov: 25 } };
+const BIGGEST: Shot = { pos: [1.05, 1.42, 23.3], look: [1.05, 1.86, 17], fov: 35, tall: { pos: [1.05, 1.42, 23.6], look: [1.05, 1.55, 17], fov: 26 } };
+const SIDE: Shot = { pos: [1.4, 1.46, 22.1], look: [1.4, 1.16, 17], fov: 33, tall: { pos: [1.62, 1.46, 21.8], look: [1.62, 1, 17], fov: 30 } };
 const DONE: Shot = { pos: [0.5, 1.35, 21.3], look: [0.5, 1.16, 17], fov: 33, tall: { pos: [1.05, 1.35, 21.6], look: [1.05, 0.9, 17], fov: 25 } };
 const SHELF: Shot = { pos: [1.05, 1.62, 23.5], look: [1.05, 0.98, 17.5], fov: 33, tall: { pos: [1.05, 1.75, 25.4], look: [1.05, 0.8, 17.5], fov: 33 } };
+// "Open all": the ring and the shelf under it.
+const GATHER: Shot = { pos: [1.05, 1.55, 24.6], look: [1.05, 1.32, 17.5], fov: 34, tall: { pos: [1.05, 1.6, 26.4], look: [1.05, 1.2, 17.5], fov: 34 } };
+
+// s, from the stop of the ring until the thing comes off its card.
+const REST: Record<Tier, number> = { common: 0.16, uncommon: 0.18, rare: 0.24, epic: 0.32, legendary: 0.46, relic: 0.55, unobtainable: 0.65 };
+
+const OUT = 0.24; // s, out of its card
+const FLIES = 0.42; // s, from the ring to the shelf
+
+// Where the ones of "Open all" are on the ring, from the one at the mark: with others between
+// them as long as there is room in front, and from the left to the right as on the shelf.
+const RINGED = [0, -2, 2, 1, -1, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7];
+const placeInRing = (i: number, n: number): number => RINGED.slice(0, n).sort((a, b) => a - b)[i] ?? 0;
 
 // How much the street gives way to the light.
 const DARK: Record<Tier, number> = { common: 0.12, uncommon: 0.24, rare: 0.45, epic: 0.62, legendary: 0.9, relic: 1, unobtainable: 1 };
@@ -69,7 +93,10 @@ export class CaseStage {
   private readonly hero: CardMesh;
   private readonly burst: ColourBurst;
   private readonly heroBase = { size: 1, roll: 0 };
-  private readonly flyers: CardMesh[] = [];
+  private readonly sheet: Sheet;
+  private readonly reel: Reel;
+  private readonly sight: Sight;
+  ending: Ending | null = null; // for a film or a test: how the ring stops
   private readonly crates = new Set<Crate>();
   private crate: Crate | null = null;
   private readonly shapes = new CrateShapes();
@@ -100,7 +127,9 @@ export class CaseStage {
     this.hero = new CardMesh(host.scene);
     this.hero.mesh.renderOrder = 6;
     this.burst = new ColourBurst(host.scene);
-    for (let i = 0; i < 14; i++) this.flyers.push(new CardMesh(host.scene));
+    this.sheet = new Sheet(host.renderer, 5, host.low ? 128 : 256, host.low);
+    this.reel = new Reel(host.scene, { at: RING, sheet: this.sheet, low: host.low });
+    this.sight = new Sight(host.scene);
   }
 
   // Nothing moves and nothing is drawn until the first frame can be drawn
@@ -131,8 +160,17 @@ export class CaseStage {
     }
     // Only what is ours, never the whole street: something thrown away while
     // its shader is still being built makes three stumble.
-    const ours = [this.spare.root, this.hero.mesh, this.burst.group, this.puffs.mesh, this.paper.mesh, this.mood.sheet, this.me.gun];
+    const ours = [this.spare.root, this.hero.mesh, this.burst.group, this.puffs.mesh, this.paper.mesh, this.mood.sheet, this.me.gun, this.reel.mesh, this.sight.mesh];
+    this.deal(deck, []);
     await Promise.all([this.fx.warm(), this.host.warm(new Bag(ours))]);
+  }
+
+  // The pictures onto the cards.
+  private readonly card = ({ key, tier }: Card): ReelCard => ({ key, tier, tex: this.pics.get(key) });
+  private deal(deck: readonly Card[], won: readonly { card: Card; at: number }[]): void {
+    const [cards, mine] = [deck.map(this.card), won.map((w) => this.card(w.card))];
+    this.sheet.put([...cards, ...mine].map((c, i) => [i, c] as const));
+    this.reel.hand(cards, mine.map((card, i) => ({ at: won[i].at, card, cell: cards.length + i })));
   }
 
   // The same for the thing itself, as the robot will wear it.
@@ -196,7 +234,8 @@ export class CaseStage {
     this.crate = null;
     this.hero.hide();
     this.burst.hide();
-    for (const f of this.flyers) f.hide();
+    this.reel.hide();
+    this.sight.hide(true);
     this.frame = null;
     this.rate.snap(1);
     this.me.emote(null);
@@ -216,12 +255,16 @@ export class CaseStage {
   }
 
   // ── Opening ──────────────────────────────────────────────────────────────
-  open(got: Got, deck: readonly Card[], o: { fast?: boolean } & Moments = {}): Opening {
+  // `first`: somebody's very first one never just stops, whatever is in it.
+  open(got: Got, deck: readonly Card[], o: { fast?: boolean; first?: boolean } & Moments = {}): Opening {
     const tl = new Timeline();
     this.busy = true;
     const crate = this.crate;
-    const t = this.shot(tl, crate, got, deck, !!o.fast);
-    this.ending(tl, t, got, o);
+    const fast = !!o.fast || this.host.low;
+    const ending = this.ending ?? (o.first ? (Math.random() < 0.5 ? 'over' : 'back') : undefined);
+    const spin = makeSpin({ pace: fast ? 'fast' : 'alone', ending }); // (not told what was won)
+    const t = this.shot(tl, crate, got, deck, spin, fast);
+    this.finish(tl, t, got, { ...o, fast });
     tl.play();
     const skip = () => {
       if (tl.finished) return;
@@ -235,26 +278,19 @@ export class CaseStage {
   }
 
   // Returns when the item is on its own.
-  private shot(tl: Timeline, crate: Crate | null, got: Got, deck: readonly Card[], fast: boolean): number {
-    const p = paceOf(got.card.tier, fast);
+  private shot(tl: Timeline, crate: Crate | null, got: Got, deck: readonly Card[], spin: Spin, fast: boolean): number {
+    const { reel, sight } = this;
     const mid = crate?.centre() ?? AT.clone().setY(0.5);
-    const n = fast ? 8 : this.flyers.length;
-    const mine = Math.floor(Math.random() * n); // which one of them it is
-    // Where each goes: spread over the half circle above the case, all the same.
-    // Upright: narrower and higher, over robot and case.
-    const [wide, high, mid0] = this.cam.aspect < 1 ? [0.7, 1.45, -0.75] : [1.5, 0.92, -0.5];
-    const away = Array.from({ length: n }, (_, i) => {
-      const a = Math.PI * (0.06 + 0.88 * ((i + 0.5) / n)) + (Math.random() - 0.5) * 0.16;
-      const r = (0.85 + (i % 3) * 0.42 + Math.random() * 0.16) * 1.05;
-      return { x: -Math.cos(a) * r * wide + mid0, y: 0.25 + Math.sin(a) * r * high, z: 0.5 + ((i * 7) % 5) * 0.22, roll: (Math.random() - 0.5) * 1.1, spin: (Math.random() - 0.5) * 1.3 };
-    });
-    const card = (i: number): Card => (i === mine ? got.card : deck[i % deck.length]);
     const pull = fast ? 0.1 : 0.42;
+    const from = pull + 0.05;
+    const stop = from + spin.stop;
 
     tl.at(0, () => {
       this.me.faceAt(mid);
       this.me.watch(mid);
       this.me.setPitch(-0.3);
+      this.deal(deck, [{ card: got.card, at: 0 }]);
+      reel.paint(CRATE_COLOR[crate?.id ?? 'hat'].body);
       if (!fast) {
         crate?.rattle(1.6); // it knows
         sound('crateRattle');
@@ -270,65 +306,97 @@ export class CaseStage {
       this.puffs.ring(AT, 14, 1.2, 1.2);
       this.rig.nudge(0.7);
       this.sparks(mid, 26, ['#fff3d6', '#ffc71f', '#ffffff'], 1.3);
-      for (let i = 0; i < n; i++) {
-        const c = card(i);
-        this.flyers[i].show(c.key, this.pics.get(c.key));
-      }
       this.rate.hz = 9;
-      this.rate.to = fast ? 0.5 : 0.1;
-      this.rig.to(SHOT, { hz: 0.22 });
-      this.mood.dim(0.35);
+      this.rate.to = 0.35;
+      this.rig.to(TURNS, { hz: fast ? 0.9 : 0.5 });
+      this.mood.dim(0.3);
     });
-    // Out fast, then they hang there and turn.
-    const free = pull + 0.1 + p.slow;
-    let fall = 0;
-    let vy = 0;
+    // The ring: where it stands is read from the spin, a tick for every card that passes.
+    let was = 0;
+    let card = 0;
+    const mark = reel.mark();
+    const muzzle = new THREE.Vector3();
     const draw = (dt: number, world: number) => {
-      const since = tl.time - pull;
-      const out = 1 - Math.exp(-7.5 * Math.max(0, since));
-      if (tl.time >= free) {
-        vy += 11 * world;
-        fall += vy * world;
-      }
-      for (let i = 0; i < n; i++) {
-        const f = this.flyers[i];
-        const w = away[i];
-        if (i === mine && tl.time >= free) continue;
-        const y = mid.y + w.y * out - since * 0.05 - fall * (1 + (i % 4) * 0.12);
-        f.mesh.position.set(mid.x + w.x * out - since * 0.03 * Math.sign(w.x), y, mid.z + w.z * out);
-        f.roll = w.roll * out + w.spin * (since * 0.35 + fall);
-        f.size = 0.62;
-        const k = clamp01(since * 9) * clamp01((y - 0.05) * 3);
-        if (k <= 0.01 && since > 0.2) f.hide();
-        f.face(this.cam, k);
-      }
-      void dt;
+      const t = tl.time - from;
+      const p = spin.at(Math.max(0, t));
+      if (tl.time < stop) {
+        const speed = dt > 0 ? (p - was) / dt : 0;
+        reel.turn(t, dt, p, p - was, mid, ease.inOut(clamp01((t - spin.slow) / 0.7)));
+        const at = Math.round(p);
+        if (at !== card) sound('reelTick', 1 - Math.min(1, Math.abs(speed) / 15) ** 0.55);
+        card = at;
+      } else reel.after(dt, world);
+      was = p;
+      sight.update(dt, this.me.muzzle(muzzle), mark, reel.size, this.cam);
     };
-    tl.at(pull, () => (this.frame = draw));
-    const mineAt = new THREE.Vector3();
-    tl.at(free, () => {
-      this.rate.hz = 5;
+    tl.at(from, () => {
+      reel.begin(spin.land);
+      this.frame = draw;
+    });
+    // The robot turns to the mark and takes it into its sight.
+    tl.at(pull + (fast ? 0.12 : 0.34), () => {
       this.rate.to = 1;
-      const f = this.flyers[mine];
-      const w = away[mine];
-      if (!f.mesh.visible) f.mesh.position.set(mid.x + w.x, mid.y + w.y, mid.z + w.z);
-      mineAt.copy(f.mesh.position);
-      this.heroBase.roll = f.roll;
-      f.hide();
-      this.place(got.card, mineAt, 0.62);
+      this.me.face(Math.PI);
+      this.me.setPitch(0.5);
+      const eye = new THREE.Vector3();
+      this.me.watch(() => reel.nearest(eye));
+      sight.show(this.beam());
+    });
+    // Closer, darker, and nearly still.
+    tl.at(from + Math.max(0.1, spin.slow - 0.5), () => {
+      this.rig.to(LEAN, { hz: fast ? 0.8 : 0.32 });
+      this.mood.dim(0.85);
+    });
+    tl.at(from + spin.edge, () => {
+      if (spin.stop - spin.edge < 0.2) return;
+      this.rig.to(BREATH, { hz: 0.3 });
+      this.mood.dim(1);
+    });
+    tl.at(stop, () => {
+      sound('reelLand');
+      reel.blow(spin.at(spin.stop));
+      sight.hide();
+      this.rig.nudge(0.9);
+      this.me.hit(0.9);
+      this.sparks(mark, 18, ['#fff3d6', '#ffffff'], 1.1);
+    });
+    // It has stopped: from here on what is rare may take its time.
+    const free = stop + (fast ? 0.08 : REST[got.card.tier]);
+    const mineAt = mark.clone();
+    const size = reel.pictureSize(this.card(got.card), this.hero.wide);
+    tl.at(free, () => {
+      reel.release();
+      this.heroBase.roll = 0;
+      this.place(got.card, mineAt, size);
+      this.inFront(true); // its card is behind it, however that turns
       this.me.watch(() => this.hero.mesh.position);
       this.me.face(Math.PI - 0.1);
       this.me.setPitch(-0.22);
     });
-    tl.at(free + 0.75, () => {
+    tl.at(free + 0.9, () => {
       this.frame = null;
-      for (const f of this.flyers) f.hide();
+      reel.hide();
+      sight.hide(true);
       crate?.clear();
+      this.inFront(false);
     });
-    this.lift(tl, free, mineAt, 0.62);
+    // Out of its card, towards whoever looks on, while that takes on the color. Then over the robot.
+    const out = mineAt.clone().setZ(mineAt.z + 0.4);
+    tl.tween(free, OUT, (k) => {
+      this.hero.mesh.position.lerpVectors(mineAt, out, k);
+      this.heroBase.size = size * (1 + 0.08 * k);
+    }, ease.out3);
+    this.lift(tl, free + OUT, out, size * 1.08);
     return free;
   }
 
+  private inFront(on: boolean): void {
+    this.hero.mesh.material.depthTest = !on;
+    this.burst.before(on);
+  }
+  private beam(): THREE.ColorRepresentation {
+    return railColorById(this.me.looks.beam?.d ?? 'rail.cyan').data.helix;
+  }
   private place(card: Card, at: THREE.Vector3, size: number): void {
     this.hero.show(card.key, this.pics.get(card.key));
     this.hero.mesh.position.copy(at);
@@ -339,14 +407,13 @@ export class CaseStage {
   private lift(tl: Timeline, t: number, from: THREE.Vector3, size: number): void {
     tl.tween(t, 0.42, (k) => {
       this.hero.mesh.position.lerpVectors(from, HERO, k);
-      this.hero.mesh.position.y += Math.sin(k * Math.PI) * 0.18;
-      this.heroBase.size = lerp(size, 1.05, k);
+      this.heroBase.size = lerp(size, Math.max(size, 1.05), k);
       this.heroBase.roll *= 1 - k;
     }, ease.out3);
   }
 
   // ── The ending ───────────────────────────────────────────────────────────
-  private ending(tl: Timeline, t: number, got: Got, o: Moments & { fast?: boolean }): void {
+  private finish(tl: Timeline, t: number, got: Got, o: Moments & { fast?: boolean }): void {
     const { tier } = got.card;
     const color = TIER_META[tier].color;
     const rank = TIER_META[tier].rank;
@@ -374,7 +441,7 @@ export class CaseStage {
         this.rig.nudge(0.6);
       });
     }
-    const hop = Math.max(t + 0.42, glow + p.hold);
+    const hop = Math.max(t + 0.62, glow + p.hold);
     if (got.repeat) {
       // Already have it: it comes apart into coins.
       tl.at(hop, () => {
@@ -390,6 +457,7 @@ export class CaseStage {
     }
     const seat = new THREE.Vector3();
     const from = new THREE.Vector3();
+    let big0 = 1;
     if (FILMS.has(got.slot)) {
       // Nothing to put on: it goes on playing beside the robot, which looks on.
       tl.at(hop, () => {
@@ -403,20 +471,21 @@ export class CaseStage {
       }, ease.out3);
       tl.at(hop + 0.5, () => {
         o.worn?.();
-        this.settle(CLOSE);
+        this.settle(SIDE);
       });
       return;
     }
     tl.at(hop, () => {
       this.burst.hide();
       from.copy(this.hero.mesh.position);
+      big0 = this.heroBase.size;
       this.me.face(SHOWS);
     });
     tl.tween(hop, 0.32, (k) => {
       this.me.seat(got.slot, seat);
       this.hero.mesh.position.lerpVectors(from, seat, k);
       this.hero.mesh.position.y += Math.sin(k * Math.PI) * 0.42;
-      this.heroBase.size = lerp(1.05, 0.5, k);
+      this.heroBase.size = lerp(big0, 0.5, k);
       this.heroBase.roll = -k * 0.35;
     }, ease.in);
     tl.at(hop + 0.32, () => {
@@ -442,10 +511,11 @@ export class CaseStage {
   }
 
   // ── All of them ──────────────────────────────────────────────────────────
-  // One after another, quickly, onto one shelf.
+  // One shot for all of them and one ring with everything that is yours on it. When it stops,
+  // the rest is blown away, and what stays goes onto one shelf, one after another.
   readonly shelf: { group: THREE.Group; cards: CardMesh[]; spots: THREE.Vector3[] } = { group: new THREE.Group(), cards: [], spots: [] };
 
-  openAll(id: CaseId, all: readonly Got[], o: { one?: (i: number) => void; coins?: (i: number, from: { x: number; y: number }) => void } = {}): Opening {
+  openAll(id: CaseId, all: readonly Got[], deck: readonly Card[], o: { one?: (i: number) => void; coins?: (i: number, from: { x: number; y: number }) => void } = {}): Opening {
     this.tidy();
     const tl = new Timeline();
     this.busy = true;
@@ -470,50 +540,46 @@ export class CaseStage {
       S.group.add(m);
       return m;
     });
-    this.rig.to(SHELF, { hz: 0.9 });
     this.me.face(Math.PI - 0.5);
     S.group.position.y = -1.4;
     tl.tween(0, 0.4, (k) => (S.group.position.y = -1.4 * (1 - k)), ease.back);
-    const every = n > 6 ? 0.2 : 0.3;
-    const at = new THREE.Vector3(3.3, 0, 17.2);
+    const start = this.ringOfAll(tl, id, all, deck);
+    const every = n > 6 ? 0.13 : 0.2;
+    const from = new THREE.Vector3();
     all.forEach((g, i) => {
-      const t0 = 0.45 + i * every;
-      let c: Crate | null = null;
-      tl.at(Math.max(0, t0 - 0.26), () => {
-        if (hushed()) return;
-        c = new Crate(this.host.scene, id, at, this.shapes, { shadows: false, scale: 0.9, yaw: -0.3 + (i % 3) * 0.2 });
-        this.crates.add(c);
-        c.drop(1.1);
-        this.me.faceAt(at);
-        this.me.watch(at.clone().setY(0.5));
-      });
-      const from = at.clone().setY(0.5);
+      const t0 = start + i * every;
       const card = S.cards[i];
+      const size = this.reel.pictureSize(this.card(g.card), card.wide);
+      const at = placeInRing(i, n);
       tl.at(t0, () => {
-        if (c && !hushed()) {
-          this.me.shoot(from, { past: 6 });
-          c.burst(new THREE.Vector3(0.7, 0, -0.5), 0.9);
-          const gone = c;
-          this.me.after(0.5, () => gone.clear());
-          this.puffs.ring(at, 7, 0.9, 0.8);
-        }
+        this.reel.release(at);
         card.show(g.card.key, this.pics.get(g.card.key));
-        card.size = gap * 0.92;
+        card.size = size;
         card.wide = LOW;
+        card.mesh.position.copy(this.reel.mark(from, at));
       });
-      tl.tween(t0, 0.36, (k) => {
-        card.mesh.position.lerpVectors(from, S.spots[i], k);
-        card.mesh.position.y = lerp(0.5, S.spots[i].y + gap * 0.42 * (FILMS.has(g.slot) ? LOW * 1.1 : 1), k) + Math.sin(k * Math.PI) * 0.75;
-        card.roll = (1 - k) * -2.6;
+      const off = new THREE.Vector3();
+      tl.tween(t0, FLIES, (k) => {
+        this.reel.mark(off, at);
+        card.mesh.position.lerpVectors(off, S.spots[i], ease.inOut(k));
+        card.mesh.position.y = lerp(off.y, S.spots[i].y + gap * 0.42 * (FILMS.has(g.slot) ? LOW * 1.1 : 1), ease.inOut(k)) + Math.sin(k * Math.PI) * 0.3;
+        card.size = lerp(size, gap * 0.92, k);
+        card.roll = Math.sin(k * Math.PI) * -0.3;
       }, ease.linear);
-      tl.at(t0 + 0.36, () => {
+      tl.at(t0 + FLIES, () => {
         plinths[i].visible = true;
         sound(TIER_META[g.card.tier].rank >= 2 ? 'reveal' : 'pip', TIER_META[g.card.tier].rank >= 2 ? TIER_META[g.card.tier].rank : i % 3);
         this.sparks(S.spots[i], 5 + TIER_META[g.card.tier].rank * 4, [TIER_META[g.card.tier].color, '#fff3d6'], 0.7);
         o.one?.(i);
       });
     });
-    const end = 0.45 + n * every + 0.35;
+    const end = start + (n - 1) * every + FLIES + 0.3;
+    tl.at(start + (n - 1) * every, () => this.rig.to(SHELF, { hz: 0.9 }));
+    tl.at(end, () => {
+      this.frame = null;
+      this.reel.hide();
+      this.sight.hide(true);
+    });
     // The ones you had already come apart into coins.
     let paid = 0;
     all.forEach((g, i) => {
@@ -545,6 +611,78 @@ export class CaseStage {
     if (level() === 'off') skip();
     void tl.done.then(() => (this.busy = false));
     return { skip, done: tl.done };
+  }
+  // Returns when the ring has stopped.
+  private ringOfAll(tl: Timeline, id: CaseId, all: readonly Got[], deck: readonly Card[]): number {
+    const { reel, sight } = this;
+    const crates: Crate[] = [];
+    const pile = all.slice(0, 3).map((_, i) => {
+      const at = AT.clone().add(new THREE.Vector3([0, 0.66, 0.2][i], 0, [0, -0.5, 0.62][i]));
+      tl.at(0.05 + i * 0.09, () => {
+        const c = new Crate(this.host.scene, id, at, this.shapes, { shadows: !this.host.low, scale: 0.9, yaw: -0.32 + i * 0.4 });
+        this.crates.add(c);
+        c.drop(1.3, i ? undefined : () => sound('crateDrop'));
+        crates.push(c);
+      });
+      return at;
+    });
+    const mid = pile[0].clone().setY(0.5);
+    const spin = makeSpin({ pace: 'fast', ending: 'dead' }); // (which cards are yours is said at once)
+    const shot = 0.62;
+    const from = shot + 0.04;
+    const stop = from + spin.stop;
+    let was = 0;
+    let card = 0;
+    const mark = reel.mark();
+    const muzzle = new THREE.Vector3();
+    tl.at(0, () => {
+      this.rig.to(TURNS, { hz: 0.9 });
+      this.me.faceAt(mid);
+      this.me.watch(mid);
+      this.me.setPitch(-0.3);
+      this.deal(deck.slice(0, this.sheet.grid ** 2 - all.length), all.map((g, i) => ({ card: g.card, at: placeInRing(i, all.length) })));
+      reel.paint(CRATE_COLOR[id].body);
+    });
+    tl.at(shot, () => {
+      this.me.shoot(mid, { past: 7 });
+      for (const [i, c] of crates.entries()) c.burst(new THREE.Vector3(0.6 - i * 0.3, 0, -0.5), 1);
+      this.fx.fx.spawnHitFlash(this.host.scene as THREE.Scene, mid);
+      this.puffs.ring(AT, 14, 1.2, 1.2);
+      this.rig.nudge(0.7);
+      this.sparks(mid, 26, ['#fff3d6', '#ffc71f', '#ffffff'], 1.3);
+      this.mood.dim(0.5);
+      sight.show(this.beam());
+    });
+    tl.at(from, () => {
+      reel.begin(spin.land);
+      this.me.face(Math.PI);
+      this.me.setPitch(0.5);
+      this.me.watch(mark);
+      this.frame = (dt, world) => {
+        const t = tl.time - from;
+        const p = spin.at(Math.max(0, t));
+        if (tl.time < stop) {
+          reel.turn(t, dt, p, p - was, mid, 0);
+          const at = Math.round(p);
+          if (at !== card) sound('reelTick', 1 - Math.min(1, (dt > 0 ? Math.abs(p - was) / dt : 0) / 15) ** 0.55);
+          card = at;
+        } else reel.after(dt, world);
+        was = p;
+        sight.update(dt, this.me.muzzle(muzzle), mark, reel.size, this.cam);
+      };
+    });
+    tl.at(stop, () => {
+      sound('reelLand');
+      reel.blow(spin.at(spin.stop));
+      sight.hide();
+      this.rig.nudge(0.8);
+      this.me.hit(0.8);
+      this.rig.to(GATHER, { hz: 0.8 });
+      this.me.face(Math.PI - 0.3);
+      this.me.setPitch(-0.22);
+      for (const c of crates) c.clear();
+    });
+    return stop + 0.16;
   }
   clearShelf(): void {
     for (const c of this.shelf.cards) c.hide();
@@ -618,7 +756,9 @@ export class CaseStage {
     }
     this.hero.dispose();
     this.burst.dispose();
-    for (const f of this.flyers) f.dispose();
+    this.reel.dispose();
+    this.sheet.dispose();
+    this.sight.dispose();
     for (const c of this.shelf.cards) c.dispose();
     this.shelf.group.traverse((o) => {
       const m = o as THREE.Mesh;
