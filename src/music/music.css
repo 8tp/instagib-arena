@@ -1,0 +1,27 @@
+/* What is playing. Drawn at 1440x810 like everything else. */
+.u-music { display: flex; align-items: center; gap: calc(8 * var(--u)); pointer-events: auto; }
+.u-music > .k-slab { width: max(38px, calc(44 * var(--u))); min-height: max(34px, calc(38 * var(--u))); padding: 0; }
+.u-music > .k-slab > .k-sym { width: max(15px, calc(19 * var(--u))); height: max(15px, calc(19 * var(--u))); }
+.u-song { display: inline-flex; align-items: center; gap: 0.45em; margin-left: calc(6 * var(--u)); font: var(--k-bold) var(--k-control) / 1 var(--k-font); white-space: nowrap; }
+.u-song > span { animation: u-in 260ms cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+@keyframes u-in { from { opacity: 0; transform: translateX(-0.6em); } }
+
+/* Three bars that dance to nothing in particular. */
+.u-song > i { display: flex; align-items: flex-end; gap: 0.12em; height: 0.78em; }
+.u-song > i > b { width: 0.2em; height: 100%; background: var(--k-yellow); transform: scaleY(0.35); transform-origin: 0 100%; box-shadow: 0 0 0.3em rgba(var(--k-ink-rgb), 0.6); }
+.u-song > i > b:nth-child(2) { transform: scaleY(0.8); }
+.u-song > i > b:nth-child(3) { transform: scaleY(0.55); }
+.u-song[data-on] > i > b { animation: u-bar 620ms ease-in-out infinite alternate; }
+.u-song[data-on] > i > b:nth-child(2) { animation-duration: 470ms; animation-delay: -210ms; }
+.u-song[data-on] > i > b:nth-child(3) { animation-duration: 540ms; animation-delay: -90ms; }
+@keyframes u-bar { from { transform: scaleY(0.25); } to { transform: scaleY(1); } }
+
+/* In a match: bottom left, between the speed and the chat. */
+.u-title { position: absolute; left: calc(36 * var(--u)); bottom: calc(108 * var(--u)); animation: u-gone 300ms linear 2700ms both; }
+.u-title > .u-song { margin-left: 0; text-shadow: var(--hud-hard); }
+@keyframes u-gone { from { opacity: 1; } to { opacity: 0; } }
+
+.u-song:not([data-on]) > span { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .u-song[data-on] > i > b, .u-song > span { animation: none; }
+}

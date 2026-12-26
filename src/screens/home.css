@@ -1,0 +1,109 @@
+/* Home, drawn at 1440x810 and scaled by --u. The bottom row hangs from the
+   bottom edge, the top row from the right. */
+.h-page { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.h-page :is(button, a) { pointer-events: auto; }
+.h-page::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(0deg, rgba(var(--k-shade), 0.5), rgba(var(--k-shade), 0) 26%),
+    radial-gradient(46% 40% at 0 0, rgba(var(--k-shade), 0.4), rgba(var(--k-shade), 0)),
+    radial-gradient(60% 34% at 100% 0, rgba(var(--k-shade), 0.42), rgba(var(--k-shade), 0));
+}
+.h-logo { position: absolute; left: var(--k-edge); top: calc(24 * var(--u)); width: calc(330 * var(--u)); margin: 0; }
+.h-logo img { display: block; width: 100%; height: auto; }
+
+/* The corner under the name: what is playing. */
+.h-music { position: absolute; left: var(--k-edge); top: calc(158 * var(--u)); }
+
+/* Play */
+.h-page .h-play {
+  position: absolute;
+  left: var(--k-edge);
+  bottom: calc(44 * var(--u));
+  display: block;
+  width: calc(380 * var(--u));
+  height: calc(288 * var(--u));
+  padding: 0;
+}
+.h-play > .k-name { position: absolute; inset: 0; }
+.h-word { position: absolute; z-index: 1; left: calc(18 * var(--u)); top: calc(2 * var(--u)); font: var(--k-big-w) var(--k-huge) / 1 var(--k-font-big); letter-spacing: var(--k-track-big); }
+.h-map { position: absolute; left: calc(12 * var(--u)); right: calc(12 * var(--u)); top: calc(112 * var(--u)); width: calc(100% - 24 * var(--u)); height: calc(110 * var(--u)); object-fit: cover; }
+.h-map:not([src]) { background: rgba(36, 22, 48, 0.16); }
+.h-next { position: absolute; left: calc(18 * var(--u)); right: calc(16 * var(--u)); bottom: calc(10 * var(--u)); display: flex; justify-content: space-between; align-items: flex-end; font: var(--k-medium) var(--k-text) / 1.1 var(--k-font); }
+.h-next.is-note { white-space: normal; text-wrap: balance; }
+.h-next b { display: block; margin-top: calc(5 * var(--u)); font: var(--k-bold) var(--k-mid) / 1.05 var(--k-font); }
+/* Pressed, and the server is asked: it stays down with everything on it, and light runs along its edge. */
+.h-page .h-play[aria-busy='true'] { transform: translateY(var(--k-lip)); box-shadow: 0 0 0 var(--l), 0 calc(4 * var(--u)) calc(10 * var(--u)) rgba(30, 14, 42, 0.34); }
+.h-play[aria-busy='true'] > :not(.k-busy) { visibility: visible; }
+.h-play > .k-busy { inset: auto 0 0; display: block; height: calc(8 * var(--u)); border-radius: 0 0 var(--k-round) var(--k-round); overflow: hidden; background: var(--k-yellow-lip); }
+.h-play > .k-busy > i { display: none; }
+.h-play > .k-busy > i:first-child { display: block; width: 36%; height: 100%; background: var(--k-paper); animation: h-run 1.1s cubic-bezier(0.5, 0, 0.5, 1) infinite; }
+@keyframes h-run { from { transform: translateX(-100%); } to { transform: translateX(278%); } }
+@media (prefers-reduced-motion: reduce) { .h-play > .k-busy > i:first-child { width: 100%; animation: none; opacity: 0.6; } }
+/* Nothing known about the next match: only the word. */
+.h-page .h-play.is-short { height: calc(128 * var(--u)); }
+.h-chef { right: calc(14 * var(--u)); bottom: calc(100% - 3 * var(--u)); width: calc(78 * var(--u)); } /* on the card, not in front of it */
+
+/* Bottom row */
+.h-doors { position: absolute; left: calc(var(--k-edge) + 400 * var(--u)); right: var(--k-edge); bottom: calc(44 * var(--u)); display: flex; gap: calc(18 * var(--u)); align-items: flex-end; }
+/* Widths as drawn at 16:9; a wider window shares the rest out. */
+.h-doors > .k-slab { flex: var(--w) 1 calc(var(--w) * var(--u)); height: calc(76 * var(--u)); min-width: max-content; }
+.h-case { --w: 202; }
+.h-locker { --w: 186; }
+.h-weekly { --w: 322; }
+.h-friends { --w: 188; }
+.h-crate { left: calc(50% - 75 * var(--u)); bottom: calc(70 * var(--u)); width: calc(150 * var(--u)); }
+.h-friend { left: calc(50% - 74 * var(--u)); bottom: 100%; width: calc(78 * var(--u)); height: calc(78 * var(--u)); }
+.h-friend.is-second { left: calc(50% - 2 * var(--u)); }
+
+/* Where your robot stands. Upright phones give it a height too. */
+.h-stand { position: absolute; left: 50%; top: 0; width: 1px; height: 0; }
+
+/* Top right */
+body:has(.h-page) .k.k-toasts { top: calc(98 * var(--u)); } /* not over these */
+.h-top { position: absolute; right: var(--k-edge); top: calc(28 * var(--u)); display: flex; gap: var(--k-gap-s); }
+.h-side { position: absolute; right: var(--k-edge); top: calc(98 * var(--u)); display: grid; justify-items: end; gap: calc(16 * var(--u)); }
+.h-signin { min-height: max(34px, calc(40 * var(--u))); margin-left: calc(-8 * var(--u)); padding: 0 calc(12 * var(--u)); gap: calc(9 * var(--u)); font-size: var(--k-control); }
+.h-side:has(.h-signin) { top: calc(94 * var(--u)); }
+.h-mail { min-height: max(34px, calc(40 * var(--u))); padding: 0 calc(11 * var(--u)); }
+.h-mail > .k-sym { width: calc(25 * var(--u)); height: calc(25 * var(--u)); min-width: 20px; min-height: 20px; }
+.h-mail > .k-name { display: contents; }
+.h-live { display: grid; justify-items: end; gap: calc(9 * var(--u)); font: var(--k-medium) var(--k-text) / 1 var(--k-font); }
+.h-live, .h-kill { text-shadow: var(--k-tag); }
+.h-kill { display: flex; align-items: center; gap: calc(10 * var(--u)); font: var(--k-bold) var(--k-control) / 1 var(--k-font); }
+
+/* A phone held upright: Play along the bottom, the four doors over it, the rest
+   in a row you can push sideways. Your robot still stands on Locker. */
+@media (max-width: 700px) and (orientation: portrait) {
+  .h-logo { top: 16px; width: 34vw; }
+  .h-side, .h-side:has(.h-signin) { top: 16px; }
+  .h-side .k-status { gap: 12px; min-height: 34px; }
+  .h-side .k-bar { display: none; } /* logo, level, coins and envelope share one line */
+  .h-side:has(.h-signin) :is(.k-level, .k-level-go) { display: none; }
+  .h-live { display: none; }
+  .h-music { top: calc(84px + 15vw); }
+  .h-top { left: 0; right: 0; top: calc(26px + 15vw); padding: 0 var(--k-edge) 24px; overflow: auto hidden; scrollbar-width: none; pointer-events: auto; }
+  .h-top > .k-slab { flex: none; }
+  .h-page :is(.h-play, .h-play.is-short) { right: var(--k-edge); bottom: 28px; width: auto; height: 104px; }
+  .h-map { display: none; }
+  .h-word { top: 0; bottom: 0; display: grid; align-items: center; font-size: 72px; }
+  .h-next { left: auto; top: 0; bottom: 0; flex-direction: column; justify-content: center; align-items: flex-end; gap: 8px; text-align: right; }
+  .h-next.is-note { left: 52%; }
+  .h-chef { display: none; }
+  .h-doors { left: var(--k-edge); bottom: 186px; display: grid; grid-template-columns: 1fr 1fr; gap: 20px 12px; }
+  .h-doors > .k-slab { height: 62px; min-width: 0; padding: 0 12px; gap: 6px 10px; }
+  .h-doors > .k-slab > .k-name { font-size: 18px; line-height: 1.05; white-space: normal; }
+  .h-doors .p-podium, .h-friend { display: none; }
+  .h-locker { position: static; }
+  .h-locker::before { content: none; } /* it would lie over all four doors */
+  .h-stand { top: auto; bottom: 100%; height: min(38vh, 300px, 100vh - 480px); }
+  .h-crate { width: 104px; left: 6px; }
+  .h-page::before { background: linear-gradient(0deg, rgba(var(--k-shade), 0.94) 20%, rgba(var(--k-shade), 0) 40%), radial-gradient(90% 24% at 50% 0, rgba(var(--k-shade), 0.42), rgba(var(--k-shade), 0)); }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .h-map { height: calc(100 * var(--u)); }
+  /* (The row over it doesn't get any lower than a finger needs.) */
+  .h-side, .h-side:has(.h-signin) { top: calc(28 * var(--u) + 48px); }
+}

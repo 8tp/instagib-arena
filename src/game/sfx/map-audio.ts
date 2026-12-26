@@ -6,9 +6,10 @@
 import type { AC, NoiseBank } from './core';
 import type { RoomProfile } from './mixer';
 import type { SurfaceProfile } from './movement-sfx';
+import type { SampleSet } from './samples';
 
 type LfoSpec = { rate: number; depth: number };
-type AmbLayer =
+export type AmbLayer =
   | {
       k: 'noise';
       color: 'pink' | 'brown' | 'white';
@@ -40,7 +41,10 @@ type AmbLayer =
       level: number;
     };
 
-export type MapAudio = { room: RoomProfile; surface: SurfaceProfile; bed: AmbLayer[] };
+export type MapAudio = {
+  room: RoomProfile; surface: SurfaceProfile; bed: AmbLayer[];
+  samples?: SampleSet; // files only this map needs, fetched as it loads
+};
 
 const DEFAULT_AUDIO: MapAudio = {
   room: { seconds: 1.1, predelay: 0.015, damp: 0.45, wet: 0.22 },
@@ -52,7 +56,7 @@ const DEFAULT_AUDIO: MapAudio = {
 };
 
 export const MAP_AUDIO: Record<string, MapAudio> = {
-  // Void (Longest Yard homage): vast, dark, open — moaning void wind, a low
+  // Void: vast, dark, open — moaning void wind, a low
   // eerie fifth underneath, and a thin whistle riding the gusts.
   causeway: {
     room: { seconds: 2.0, predelay: 0.03, damp: 0.6, wet: 0.2 },
@@ -76,7 +80,7 @@ export const MAP_AUDIO: Record<string, MapAudio> = {
       { k: 'tone', type: 'sine', f: [3150], level: 0.0015 },
     ],
   },
-  // Giant-scale lounge (Ratz homage): warm, close room tone and a fridge hum.
+  // Giant-scale lounge: warm, close room tone and a fridge hum.
   lounge: {
     room: { seconds: 1.0, predelay: 0.012, damp: 0.8, wet: 0.24 },
     surface: { thump: 80, body: 700, click: 1900, grit: 0.3, ring: 420, ringQ: 5, ringAmt: 0.05 },
@@ -108,7 +112,31 @@ export const MAP_AUDIO: Record<string, MapAudio> = {
       { k: 'noise', color: 'pink', type: 'bandpass', f: 500, q: 0.7, level: 0.04, gust: { rate: 0.07, depth: 0.5 } },
     ],
   },
-  // Rust at dusk: gusting industrial wind, a resonant whistle off the steel
+  // Indoor pool: a long, bright, wet hall. Water lapping at the walls, the
+  // ventilation high up, a pump two rooms away. (The tide's own sounds come from
+  // water/sfx.ts.)
+  deepend: {
+    samples: 'water',
+    room: { seconds: 2.4, predelay: 0.022, damp: 0.35, wet: 0.36 },
+    surface: { thump: 82, body: 1500, click: 4600, grit: 0.35, ring: 2600, ringQ: 9, ringAmt: 0.04 },
+    bed: [
+      { k: 'noise', color: 'pink', type: 'bandpass', f: 620, q: 1.1, level: 0.055, gust: { rate: 0.31, depth: 0.8 }, sweep: { rate: 0.23, depth: 240 } },
+      { k: 'noise', color: 'pink', type: 'bandpass', f: 1700, q: 2.2, level: 0.02, gust: { rate: 0.47, depth: 0.9 }, sweep: { rate: 0.37, depth: 600 } },
+      { k: 'noise', color: 'brown', type: 'lowpass', f: 240, level: 0.07 },
+      { k: 'tone', type: 'sine', f: [50, 100], amps: [1, 0.35], level: 0.006, throb: { rate: 0.13, depth: 0.3 } },
+    ],
+  },
+  // A library: a big quiet room with a glass roof, air in the stacks, the street
+  // a long way off, nothing that covers a step. (Floors: floor-ears.ts.)
+  library: {
+    room: { seconds: 1.9, predelay: 0.02, damp: 0.5, wet: 0.28 },
+    surface: { thump: 92, body: 1750, click: 4200, grit: 0.6, ring: 2100, ringQ: 7, ringAmt: 0.025 },
+    bed: [
+      { k: 'noise', color: 'pink', type: 'lowpass', f: 620, level: 0.045, gust: { rate: 0.06, depth: 0.3 } },
+      { k: 'noise', color: 'brown', type: 'lowpass', f: 150, level: 0.07, gust: { rate: 0.09, depth: 0.5 } },
+    ],
+  },
+  // Dusk oil yard: gusting industrial wind, a resonant whistle off the steel
   // structure, and a low rumble.
   derrick: {
     room: { seconds: 1.4, predelay: 0.022, damp: 0.45, wet: 0.24 },
@@ -119,14 +147,14 @@ export const MAP_AUDIO: Record<string, MapAudio> = {
       { k: 'noise', color: 'brown', type: 'lowpass', f: 90, level: 0.11 },
     ],
   },
-  // Lab: clean HVAC air, a faint mains hum, and a barely-there electronic whine.
+  // Test yard in the open: rubber underfoot, wind over the walls, a machine hall far off.
   training: {
-    room: { seconds: 0.85, predelay: 0.01, damp: 0.35, wet: 0.2 },
-    surface: { thump: 90, body: 900, click: 2600, grit: 0.35, ring: 0, ringQ: 1, ringAmt: 0 },
+    room: { seconds: 0.6, predelay: 0.02, damp: 0.5, wet: 0.12 },
+    surface: { thump: 92, body: 760, click: 2100, grit: 0.3, ring: 0, ringQ: 1, ringAmt: 0 },
     bed: [
-      { k: 'noise', color: 'pink', type: 'lowpass', f: 1100, level: 0.07 },
-      { k: 'tone', type: 'sine', f: [60, 120], amps: [1, 0.4], level: 0.006 },
-      { k: 'tone', type: 'sine', f: [7800], level: 0.0006 },
+      { k: 'noise', color: 'pink', type: 'bandpass', f: 560, q: 0.7, level: 0.075, gust: { rate: 0.09, depth: 0.7 }, sweep: { rate: 0.05, depth: 220 } },
+      { k: 'noise', color: 'brown', type: 'lowpass', f: 120, level: 0.05 },
+      { k: 'tone', type: 'sine', f: [58, 116], amps: [1, 0.35], level: 0.004 },
     ],
   },
 };

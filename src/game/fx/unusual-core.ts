@@ -96,10 +96,10 @@ void main() {
     #endif
   #endif
   if (a < 0.004) discard;
-  // Premultiplied: rgb adds light, alpha (× uOcclude) dims what's behind — so
+  // Premultiplied: rgb adds light, alpha (× uOcclude) dims what's behind (a touch wider than the light) — so
   // a flame stays saturated against a bright sky yet reads as pure glow on
   // dark walls. The storm cloud (uOcclude 1) is plain alpha blending.
-  gl_FragColor = vec4(vColor.rgb * t.rgb * a, a * uOcclude);
+  gl_FragColor = vec4(vColor.rgb * t.rgb * a, pow(a, 0.75) * uOcclude);
   #include <colorspace_fragment>
 }
 `;

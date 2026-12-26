@@ -1,0 +1,15 @@
+/* The short list right above the card it is about, and there it stays when the card is
+   gone (KillReport.tsx). The chat makes room. */
+.kr { position: absolute; z-index: 25; left: var(--k-edge); bottom: calc(246 * var(--u)); display: grid; gap: calc(10 * var(--u)); min-width: calc(230 * var(--u)); max-width: 40vw; padding: calc(13 * var(--u)) calc(16 * var(--u)) calc(14 * var(--u)); border-radius: calc(5 * var(--u)); background: var(--hud-bg); color: var(--hud-text); text-shadow: var(--hud-edge); font: var(--k-bold) max(14px, calc(19 * var(--u))) / 1.15 var(--k-font); pointer-events: none; animation: kr-in 140ms cubic-bezier(0.2, 0.8, 0.3, 1) both; }
+.kr > b { display: flex; align-items: center; gap: 0.45em; min-width: 0; font-size: 1.1em; }
+.kr > b > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kr > b > .k-sym { flex: none; width: 1.05em; height: 1.05em; color: var(--hud-dim); }
+.kr > ol { display: grid; gap: calc(7 * var(--u)); margin: 0; padding: 0; list-style: none; }
+.kr li { display: flex; align-items: center; gap: calc(10 * var(--u)); transition: opacity 90ms linear; }
+.kr li.is-not { opacity: 0.3; }
+.kr .k-cap { min-width: max(21px, calc(27 * var(--u))); min-height: max(21px, calc(27 * var(--u))); padding: 0; justify-content: center; font-size: max(12px, calc(16 * var(--u))); }
+.kr > p { margin: 0; color: var(--hud-gold); font-size: 1.25em; animation: kr-in 160ms cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+.kr.is-high { bottom: calc(318 * var(--u)); } /* over the pins on the card */
+:has(.kr) ~ .o-chat { bottom: calc(486 * var(--u)); }
+@keyframes kr-in { from { opacity: 0; transform: translateX(calc(-14 * var(--u))); } }
+@media (prefers-reduced-motion: reduce) { .kr, .kr > p { animation: none; } }

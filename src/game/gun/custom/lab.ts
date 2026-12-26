@@ -1,3 +1,4 @@
+import { poseFlare } from '../../fx/flare';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { createCamera, createRenderer, createScene, applyMapShadowFlags, PostFxPipeline } from '../../renderer';
@@ -7,7 +8,8 @@ import { EYE_HEIGHT, RAIL_COOLDOWN, VIEWMODEL_BASE, VIEWMODEL_SCALE } from '../.
 import { RAILGUN_FINISHES, type RailgunFinish } from '../../cosmetics';
 import { Character, skinColorFor } from '../../character/character';
 import { CharacterAnimator } from '../../character-anim';
-import { GUN_SCALE } from '../../character/gun';
+import { attachRailgun } from '../../character/gun';
+import { GUN_SCALE, holdFor } from '../../character/hold';
 import { ViewmodelMotion } from '../../viewmodel-motion';
 import { CUSTOM_GUN_BUILDS, CUSTOM_GUN_KEYS } from './index';
 import type { CustomGunState } from './types';
@@ -22,7 +24,8 @@ import type { CustomGunState } from './types';
 //                              person, FOV 90, arena) + 3/4 turntable +
 //                              third-person-size view
 //   ?sheet=all&state=idle      every model (+ stock) in first person
-//   ?sheet=tp                  third-person lineup (low LOD on combatants)
+//   ?sheet=tp                  third-person lineup (low LOD on combatants;
+//                              &far=1 as the players of a match carry them)
 //   ?sheet=turn&model=prism    turntable: 6 angles in the studio
 //   &reduced=1 &low=1          reduced effects / low spec
 //   &tracker=1                 show the real Tracked module (setStrangeKills)
@@ -40,7 +43,6 @@ import type { CustomGunState } from './types';
 const STEP = 1 / 120;
 const T0 = 10_000;
 const FIRE_LIFE = 0.25; // firing: 1 → 0 over this (matches the weapon track)
-const GUN_IN_SOCKET = new THREE.Vector3(0, 0.12 * GUN_SCALE, -0.09 * GUN_SCALE);
 
 type StateName = 'idle' | 'fired' | 'recharging' | 'streak';
 const STATES: StateName[] = ['idle', 'fired', 'recharging', 'streak'];
@@ -238,8 +240,7 @@ export class CustomGunLab {
     const flare = sub.stock.muzzleFlash;
     if (flare) {
       flare.visible = pose.muzzle > 0;
-      flare.material.opacity = pose.muzzle;
-      flare.scale.setScalar(1 + (1 - pose.muzzle) * 0.9);
+      poseFlare(flare, pose.muzzle);
     }
   }
 
@@ -441,8 +442,11 @@ export class CustomGunLab {
       const anim = new CharacterAnimator(ch, { driveYaw: true, holdGun: true });
       const sub = this.make(key, 'low');
       sub.group.scale.setScalar(GUN_SCALE);
-      sub.group.position.copy(GUN_IN_SOCKET);
-      ch.sockets.gun.add(sub.group);
+      ch.hold = holdFor(key, ch.body);
+      sub.group.position.copy(ch.hold.gunP);
+      sub.group.quaternion.copy(ch.hold.gunQ);
+      if (this.params.get('far') === '1') attachRailgun(ch, finishFor(key), 'far');
+      else ch.sockets.gun.add(sub.group);
       this.subjects.push(sub);
       rows.push({ anim, slot, sub, ch });
     });
@@ -508,7 +512,7 @@ export class CustomGunLab {
     } else if (sheet === 'all') {
       const state = (this.params.get('state') ?? 'idle') as StateName;
       const keys = ['stock', ...CUSTOM_GUN_KEYS];
-      size(3, 3);
+      size(3, Math.ceil(keys.length / 3));
       keys.forEach((k, i) => this.firstPerson(k, state, i % 3, Math.floor(i / 3)));
       this.caption = `all · ${state}${flags}`;
     } else if (sheet === 'tp') {

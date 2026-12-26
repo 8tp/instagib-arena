@@ -25,27 +25,27 @@
 // All smoothing is frame-rate independent (exp / SmoothDamp on dt).
 
 import type { ArenaMap } from './arena-map-data';
-import { movePlayer, rayAabb } from './collision';
+import { random } from './chance';
+import * as Math from './sim-math';
+import { movePlayerStepped, rayAabb } from './collision';
+import { carried, doorAt, transit, turned, type DoorWay } from './doors/doors';
+import { stepReach } from './floors';
 import {
   AIR_JUMPS,
-  BOOST_FORWARD_BIAS,
-  BOOST_IMPULSE,
   BOT_DIFFICULTY,
   BOT_EYE_FRAC,
   BOT_HEIGHT,
+  BOT_LEVEL,
   BOT_RADIUS,
-  DASH_COOLDOWN,
-  DASH_DURATION,
-  DASH_SPEED,
-  GRAVITY,
-  JUMP_SPEED,
   MAX_HORIZONTAL_SPEED,
   PLAYER_RADIUS,
+  atBotLevel,
   type BotDifficulty,
   type BotSkill,
 } from './constants';
 import {
   LINK_BOOST,
+  LINK_DOOR,
   LINK_DOUBLE,
   LINK_JUMP,
   LINK_WALK,
@@ -60,13 +60,20 @@ import {
   type LinkKind,
   type NavGraph,
 } from './bot-nav';
+import { MOVE } from './move-tuning';
 import type { Vec3 } from './types';
+import { depthAt, type Medium } from './water/pool';
+import { afloat, swimBot, type SwimBrain } from './water/swim-bot';
 
 // An enemy a bot can target (the local player or another bot). `invuln` =
 // spawn-protected: bots track but hold fire, like a person would.
 export type BotTarget = { id: string; pos: Vec3; team?: number | null; invuln?: boolean };
 // A shot the brain decided to take this tick (eye origin + unit direction).
 export type BotShot = { origin: Vec3; dir: Vec3 };
+// Somewhere worth being (a hill, a flag): a mode sets it, and bots go there and
+// mill about inside it. In a fight on the way they keep going, and in a fight on
+// it they do not strafe off it. `w` × `d`: a rectangle instead of a circle.
+export type BotObjective = { pos: Vec3; radius: number; w?: number; d?: number };
 
 // ── movement flavour ─────────────────────────────────────────────────────────
 // How a bot moves in a fight: hops, dodges, dashes, boosts, air control. Rolled
@@ -82,6 +89,7 @@ type BotMove = {
   airRate: number; // 1/s — how hard air movement steers toward the wish velocity
 };
 const BOT_MOVE: Record<BotDifficulty, BotMove> = {
+  rookie: { decideInterval: 0.6, jumpChance: 0.1, dodgeReact: 0.1, airJumpChance: 0.1, dashChance: 0.04, boostChance: 0.02, boostCooldown: 8, airRate: 2.5 },
   easy: { decideInterval: 0.5, jumpChance: 0.18, dodgeReact: 0.22, airJumpChance: 0.2, dashChance: 0.1, boostChance: 0.04, boostCooldown: 6, airRate: 2.5 },
   medium: { decideInterval: 0.38, jumpChance: 0.3, dodgeReact: 0.42, airJumpChance: 0.4, dashChance: 0.22, boostChance: 0.08, boostCooldown: 4, airRate: 4 },
   hard: { decideInterval: 0.3, jumpChance: 0.4, dodgeReact: 0.6, airJumpChance: 0.55, dashChance: 0.32, boostChance: 0.12, boostCooldown: 3, airRate: 6 },
@@ -89,6 +97,7 @@ const BOT_MOVE: Record<BotDifficulty, BotMove> = {
 // Path cost multipliers per link kind (walk, jump, double, boost, drop) — easy
 // bots take the long way round rather than boost; hard bots use every route.
 const KIND_COST: Record<BotDifficulty, readonly number[]> = {
+  rookie: [1, 1.6, 2.5, 3.5, 1.2],
   easy: [1, 1.6, 2.5, 3.5, 1.2],
   medium: [1, 1.2, 1.5, 1.8, 1],
   hard: [1, 1, 1.1, 1.2, 1],
@@ -96,8 +105,11 @@ const KIND_COST: Record<BotDifficulty, readonly number[]> = {
 
 const GROUND_RATE = 12; // 1/s — ground velocity response (≈ the player's snappy accel)
 const TRAVERSE_AIR_RATE = 9; // 1/s — air steering while executing a planned jump
+const OFF_ROUTE = 9; // m from the next point on the path: thrown off it, plan again
+const STEER_MAX = OFF_ROUTE - 1; // …so never steer at one farther away than this
 const RANGE_MIN = 8; // combat range band (m) with hysteresis
 const RANGE_MAX = 20;
+const DOOR_HEARD = 20; // how far off somebody coming out of a noclip door is heard (m)
 const PERCEIVE_DT = 0.05; // LOS/perception refresh (s) — 20 Hz, staggered per bot
 const CHEST = BOT_HEIGHT * 0.62; // where bots aim on a body (upper chest)
 const HEAD = BOT_HEIGHT * 0.9;
@@ -105,12 +117,14 @@ const EYE = BOT_HEIGHT * BOT_EYE_FRAC;
 const TARGET_R = PLAYER_RADIUS;
 
 function rand(lo: number, hi: number): number {
-  return lo + Math.random() * (hi - lo);
+  return lo + random() * (hi - lo);
 }
 function gauss(): number {
   // Irwin–Hall approximation (sum of 4 uniforms), unit variance.
-  return (Math.random() + Math.random() + Math.random() + Math.random() - 2) * 1.732;
+  return (random() + random() + random() + random() - 2) * 1.732;
 }
+const dist3 = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+
 function wrap(a: number): number {
   while (a > Math.PI) a -= Math.PI * 2;
   while (a < -Math.PI) a += Math.PI * 2;
@@ -165,16 +179,18 @@ export type BrainStats = {
   travFail: number;
   repaths: number;
   stuckSec: number;
-  travFailKind: number[]; // per link kind (walk, jump, double, boost, drop)
+  travFailKind: number[]; // per link kind (walk, jump, double, boost, drop, door)
   travOkKind: number[];
 };
 
 export class BotBrain {
   readonly id: string;
-  readonly difficulty: BotDifficulty;
-  readonly skill: BotSkill;
-  private readonly mv: BotMove;
+  skill!: BotSkill;
+  private mv!: BotMove;
+  private kindCost!: readonly number[];
   team: number | null = null;
+  objective: BotObjective | null = null;
+  private headedFor: BotObjective | null = null; // the one the goal was made for
 
   pos: Vec3;
   vel: Vec3 = { x: 0, y: 0, z: 0 };
@@ -193,23 +209,29 @@ export class BotBrain {
   // The enemy currently being fought (null = navigating).
   engagedId: string | null = null;
 
-  readonly stats: BrainStats = { shots: 0, travOk: 0, travFail: 0, repaths: 0, stuckSec: 0, travFailKind: [0, 0, 0, 0, 0], travOkKind: [0, 0, 0, 0, 0] };
+  readonly stats: BrainStats = { shots: 0, travOk: 0, travFail: 0, repaths: 0, stuckSec: 0, travFailKind: [0, 0, 0, 0, 0, 0], travOkKind: [0, 0, 0, 0, 0, 0] };
 
   private clock = 0;
   private frame = 0;
   private nav: NavGraph | null = null;
 
   // Movement actions.
-  private airJumpsLeft = AIR_JUMPS;
+  airJumpsLeft = AIR_JUMPS;
   private decideTimer: number;
   private dashTimer = 0;
   private dashCooldown = 0;
   private dashDir = { x: 0, z: 0 };
   private boostCooldown = 0;
   private lastBoostAt = -Infinity;
-  private pendingAirJump = false; // a two-stage hop over an obstacle
+  pendingAirJump = false; // a two-stage hop over an obstacle
   private brakeAir = false; // kill horizontal drift this tick (climbing past an overhang)
   private wasOnGround = true;
+  // What the bot is moving through (water/pool.ts); set before each step.
+  medium: Medium = null;
+  private readonly swim: SwimBrain = { leapWait: 0, blocked: false };
+  private get swimming(): boolean {
+    return this.medium !== null && this.dashTimer <= 0 && afloat(depthAt(this.medium, this.pos), this.onGround);
+  }
 
   // Perception.
   private perceiveTimer: number;
@@ -251,7 +273,7 @@ export class BotBrain {
   private goalFails = 0;
 
   // Combat movement.
-  private strafeSign = Math.random() < 0.5 ? -1 : 1;
+  private strafeSign = random() < 0.5 ? -1 : 1;
   private jukeT: number;
   private flipCd = 0;
   private rangeMode: -1 | 0 | 1 = 0;
@@ -260,15 +282,20 @@ export class BotBrain {
 
   private readonly scratchNear: number[] = [];
 
-  constructor(id: string, spawn: Vec3, difficulty: BotDifficulty) {
+  constructor(id: string, spawn: Vec3, difficulty: BotDifficulty | number) {
     this.id = id;
-    this.difficulty = difficulty;
-    this.skill = BOT_DIFFICULTY[difficulty];
-    this.mv = BOT_MOVE[difficulty];
+    this.setLevel(typeof difficulty === 'number' ? difficulty : BOT_LEVEL[difficulty]);
     this.pos = { ...spawn };
     this.decideTimer = rand(0, this.mv.decideInterval);
     this.perceiveTimer = rand(0, PERCEIVE_DT);
     this.jukeT = rand(this.skill.juke[0], this.skill.juke[1]);
+  }
+
+  // How good this bot is, on the one scale (see BotDifficulty). Any time.
+  setLevel(level: number) {
+    this.skill = atBotLevel(BOT_DIFFICULTY, level);
+    this.mv = atBotLevel(BOT_MOVE, level);
+    this.kindCost = atBotLevel(KIND_COST, level);
   }
 
   eye(): Vec3 {
@@ -335,7 +362,7 @@ export class BotBrain {
     // A heard shot is only roughly placed (better map sense = better guess).
     const fuzz = (1 - this.skill.tactics) * Math.min(6, d * 0.08);
     this.remember(shooterId, { x: origin.x + rand(-fuzz, fuzz), y: origin.y - EYE, z: origin.z + rand(-fuzz, fuzz) }, false);
-    if (!this.engagedId && (nearMiss || Math.random() < 0.3 + this.skill.tactics * 0.6)) {
+    if (!this.engagedId && (nearMiss || random() < 0.3 + this.skill.tactics * 0.6)) {
       // Glance toward it — and drop a lazy patrol to go look.
       this.lookPoint = { x: origin.x, y: origin.y, z: origin.z };
       this.glanceT = rand(0.8, 1.6);
@@ -377,6 +404,12 @@ export class BotBrain {
 
     this.perceive(dt, nav, enemies);
     const target = this.pickTarget(enemies);
+    if (this.objective !== this.headedFor && this.onGround) {
+      this.headedFor = this.objective;
+      this.goal = null;
+      this.combatPath = false;
+      this.holdT = 0;
+    }
 
     let wishX = 0;
     let wishZ = 0;
@@ -424,6 +457,8 @@ export class BotBrain {
         const jump = Math.hypot(e.pos.x - tr.last.x, e.pos.z - tr.last.z);
         if (jump > 6) {
           tr.vel.x = tr.vel.y = tr.vel.z = 0; // a respawn/teleport, not motion
+          // Out of a noclip door: everybody near it hears that.
+          if (dist3(e.pos, this.pos) < DOOR_HEARD && transit(nav.map, tr.last, e.pos)) this.remember(e.id, e.pos, false);
         } else {
           tr.vel.x += ((e.pos.x - tr.last.x) / dt - tr.vel.x) * k;
           tr.vel.y += ((e.pos.y - tr.last.y) / dt - tr.vel.y) * k;
@@ -482,7 +517,7 @@ export class BotBrain {
         if (m) m.visible = false;
         // Footsteps: a running enemy close by is heard through walls.
         const speed = Math.hypot(tr.vel.x, tr.vel.z);
-        if (dist < s.nearSense * 2 && speed > 4 && Math.abs(tr.vel.y) < 2) this.remember(e.id, e.pos, false);
+        if (speed > 4 && Math.abs(tr.vel.y) < 2 && dist < stepReach(nav.map, e.pos, s.nearSense * 2, dist)) this.remember(e.id, e.pos, false);
       }
     }
     // Enemies gone from the roster died (or left): forget them, and note it for
@@ -528,7 +563,7 @@ export class BotBrain {
     this.clickT = -1;
     this.offTargetT = 0;
     this.combatPath = false;
-    this.repositionT = rand(1.2, 3);
+    this.repositionT = this.objective ? rand(0.2, 0.8) : rand(1.2, 3);
     this.holdT = 0;
   }
 
@@ -726,7 +761,9 @@ export class BotBrain {
     const rx = toX / dist;
     const rz = toZ / dist;
 
-    // Tactical reposition: take higher ground that still sees the target.
+    // Tactical reposition: take higher ground that still sees the target, or go
+    // on to the objective.
+    const holding = this.objective !== null && this.atObjective(this.pos.x, this.pos.z);
     this.repositionT -= dt;
     if (this.combatPath) {
       if (this.pathIdx >= this.path.length) this.combatPath = false;
@@ -734,9 +771,9 @@ export class BotBrain {
         const w = this.followPath(dt, nav, s.strafeSpeed + 1);
         if (this.combatPath) return w;
       }
-    } else if (this.repositionT <= 0 && this.onGround) {
-      this.repositionT = rand(2.5, 4.5);
-      if (Math.random() < s.tactics * 0.6 && this.planReposition(nav, target)) {
+    } else if (this.repositionT <= 0 && this.onGround && !holding) {
+      this.repositionT = this.objective ? rand(0.4, 1.4) : rand(2.5, 4.5);
+      if (this.objective ? this.pushOn(nav) : random() < s.tactics * 0.6 && this.planReposition(nav, target)) {
         return this.followPath(dt, nav, s.strafeSpeed + 1);
       }
     }
@@ -747,6 +784,7 @@ export class BotBrain {
       else if (dist < RANGE_MIN - 1.5) this.rangeMode = -1;
     } else if (this.rangeMode === 1 && dist < RANGE_MAX - 1) this.rangeMode = 0;
     else if (this.rangeMode === -1 && dist > RANGE_MIN + 1.5) this.rangeMode = 0;
+    if (holding) this.rangeMode = 0;
 
     // ADAD rhythm: reverse the strafe on a jittered timer.
     this.jukeT -= dt;
@@ -792,7 +830,7 @@ export class BotBrain {
     let bestScore = Math.max(0, heightNow) * 1.2 + 1.5; // must beat staying put
     const tc = { x: target.pos.x, y: target.pos.y + CHEST, z: target.pos.z };
     for (let k = 0; k < 14 && near.length; k++) {
-      const id = near[Math.floor(Math.random() * near.length)];
+      const id = near[Math.floor(random() * near.length)];
       const n = nav.nodes[id];
       if (!n.core) continue;
       const dy = n.y - target.pos.y;
@@ -805,7 +843,7 @@ export class BotBrain {
       bestScore = score;
     }
     if (best < 0) return false;
-    const path = findPath(nav, here, best, { kindCost: KIND_COST[this.difficulty], banned: this.bannedSet, maxExpand: 600 });
+    const path = findPath(nav, here, best, { kindCost: this.kindCost, banned: this.bannedSet, maxExpand: 600 });
     if (!path || path.length < 2) return false;
     this.setPath(path);
     this.combatPath = true;
@@ -818,6 +856,7 @@ export class BotBrain {
     if (dx === 0 && dz === 0) return true;
     const px = this.pos.x + dx * 1.3;
     const pz = this.pos.z + dz * 1.3;
+    if (this.objective && this.atObjective(this.pos.x, this.pos.z) && !this.atObjective(px, pz)) return false;
     if (!nav.index.capsuleFree(px, this.pos.y + 0.05, pz, BOT_RADIUS * 0.9, BOT_HEIGHT - 0.1)) return false;
     const g = nav.index.groundBelow(px, pz, this.pos.y + 0.05, BOT_RADIUS * 0.4);
     return this.pos.y - g < 1.2;
@@ -828,7 +867,7 @@ export class BotBrain {
     const mv = this.mv;
     const threatened = (dist > RANGE_MIN && dist < RANGE_MAX * 1.4) || this.shotAtTimer > 0;
     if (!this.onGround) {
-      if (this.decideTimer <= 0 && this.vel.y < JUMP_SPEED * 0.45 && this.airJumpsLeft > 0 && Math.random() < mv.airJumpChance) {
+      if (this.decideTimer <= 0 && this.vel.y < MOVE.jumpSpeed * 0.45 && this.airJumpsLeft > 0 && random() < mv.airJumpChance) {
         this.decideTimer = mv.decideInterval * rand(0.7, 1.3);
         this.doAirJump(mx, mz);
       }
@@ -838,11 +877,12 @@ export class BotBrain {
     this.decideTimer = mv.decideInterval * rand(0.7, 1.3);
     const moving = mx !== 0 || mz !== 0;
     const dodge = this.shotAtTimer > 0 ? mv.dodgeReact : mv.dodgeReact * 0.5;
-    if (threatened && moving && Math.random() < dodge) {
+    if (threatened && moving && random() < dodge) {
       this.doJump();
       return;
     }
-    if (this.dashCooldown <= 0 && this.dashTimer <= 0 && Math.random() < mv.dashChance) {
+    const holding = this.objective !== null && this.atObjective(this.pos.x, this.pos.z);
+    if (!holding && this.dashCooldown <= 0 && this.dashTimer <= 0 && random() < mv.dashChance) {
       const far = dist > RANGE_MAX;
       const ddx = far ? rx : mx;
       const ddz = far ? rz : mz;
@@ -851,7 +891,7 @@ export class BotBrain {
         return;
       }
     }
-    if (this.boostCooldown <= 0 && Math.random() < mv.boostChance) {
+    if (!holding && this.boostCooldown <= 0 && random() < mv.boostChance) {
       // Boost off the floor over the fight (away when too close).
       const away = dist < RANGE_MIN;
       const bx = moving ? mx : away ? -rx : rx;
@@ -861,12 +901,12 @@ export class BotBrain {
         return;
       }
     }
-    if (moving && Math.random() < mv.jumpChance) this.doJump();
+    if (moving && random() < mv.jumpChance) this.doJump();
   }
 
   private dashSafe(nav: NavGraph, dx: number, dz: number): boolean {
     const l = Math.hypot(dx, dz) || 1;
-    const reach = DASH_SPEED * DASH_DURATION + 0.6;
+    const reach = MOVE.dashSpeed * MOVE.dashTime + 0.6;
     for (const f of [0.5, 1]) {
       const px = this.pos.x + (dx / l) * reach * f;
       const pz = this.pos.z + (dz / l) * reach * f;
@@ -935,6 +975,13 @@ export class BotBrain {
       if (near >= 0) this.setGoal({ kind: 'local', node: near, look: null, hold: 0 }, [near]);
       return;
     }
+    // 0) The mode's objective: get there, then keep moving around inside it.
+    const o = this.objective;
+    if (o) {
+      const inside = this.atObjective(this.pos.x, this.pos.z);
+      const node = this.objectiveNode(nav, o);
+      if (node >= 0 && this.planTo(nav, here, node, { kind: inside ? 'local' : 'patrol', node, look: null, hold: inside ? rand(0.3, 1.2) : 0 })) return;
+    }
     // 1) Hunt the freshest unchecked memory.
     let best: [string, Memory] | null = null;
     for (const e of this.mem) {
@@ -949,7 +996,7 @@ export class BotBrain {
       m.checked = true;
     }
     // 2) Spawn read: an enemy just died — cover where they'll reappear.
-    if (this.clock - this.spawnReadAt < 5 && Math.random() < s.tactics * 0.75) {
+    if (this.clock - this.spawnReadAt < 5 && random() < s.tactics * 0.75) {
       this.spawnReadAt = -Infinity;
       if (this.planSpawnWatch(nav, here)) return;
     }
@@ -964,13 +1011,39 @@ export class BotBrain {
     // Nothing plannable: a short local wander.
     const near = nodesNear(nav, this.pos.x, this.pos.z, 10, this.scratchNear).filter((i) => nav.nodes[i].core);
     if (near.length) {
-      const node = near[Math.floor(Math.random() * near.length)];
+      const node = near[Math.floor(random() * near.length)];
       this.planTo(nav, here, node, { kind: 'local', node, look: null, hold: 0.3 });
     }
   }
 
+  // Standing at (x, z), would we be at the objective?
+  private atObjective(x: number, z: number): boolean {
+    const o = this.objective;
+    if (!o || Math.abs(this.pos.y - o.pos.y) > 3.4) return false;
+    const dx = Math.abs(x - o.pos.x);
+    const dz = Math.abs(z - o.pos.z);
+    return o.w && o.d ? dx <= o.w / 2 && dz <= o.d / 2 : Math.hypot(dx, dz) <= o.radius;
+  }
+
+  private objectiveNode(nav: NavGraph, o: BotObjective): number {
+    const spots = nodesNear(nav, o.pos.x, o.pos.z, Math.max(1.5, o.radius * 0.8), this.scratchNear).filter((i) => nav.nodes[i].core && Math.abs(nav.nodes[i].y - o.pos.y) < 2.5);
+    return spots.length ? spots[Math.floor(rand(0, spots.length))] : nearestNode(nav, o.pos, 8, true);
+  }
+
+  // In a fight away from the objective: on with it, shooting from the run.
+  private pushOn(nav: NavGraph): boolean {
+    const o = this.objective;
+    const here = o ? nearestNode(nav, this.pos, 4) : -1;
+    const node = o && here >= 0 ? this.objectiveNode(nav, o) : -1;
+    const path = node >= 0 ? findPath(nav, here, node, { kindCost: this.kindCost, banned: this.bannedSet }) : null;
+    if (!path || path.length < 2) return false;
+    this.setPath(path);
+    this.combatPath = true;
+    return true;
+  }
+
   private planTo(nav: NavGraph, from: number, to: number, goal: Goal): boolean {
-    const path = findPath(nav, from, to, { kindCost: KIND_COST[this.difficulty], banned: this.bannedSet });
+    const path = findPath(nav, from, to, { kindCost: this.kindCost, banned: this.bannedSet });
     this.stats.repaths++;
     if (!path) {
       this.goalFails++;
@@ -1032,7 +1105,7 @@ export class BotBrain {
   private pickGlance(nav: NavGraph) {
     const eye = this.eye();
     for (let k = 0; k < 8; k++) {
-      const id = nav.power[Math.floor(Math.random() * Math.min(nav.power.length, 200))];
+      const id = nav.power[Math.floor(random() * Math.min(nav.power.length, 200))];
       if (id === undefined) break;
       const n = nav.nodes[id];
       const d = Math.hypot(n.x - eye.x, n.z - eye.z);
@@ -1054,12 +1127,12 @@ export class BotBrain {
     if (!nav.core.length) return -1;
     let best = -1;
     let bestScore = -Infinity;
-    const pool = s.tactics > 0.3 && Math.random() < s.tactics ? nav.power.slice(0, Math.max(40, Math.floor(nav.power.length * 0.15))) : nav.core;
+    const pool = s.tactics > 0.3 && random() < s.tactics ? nav.power.slice(0, Math.max(40, Math.floor(nav.power.length * 0.15))) : nav.core;
     for (let k = 0; k < 14; k++) {
-      const id = pool[Math.floor(Math.random() * pool.length)];
+      const id = pool[Math.floor(random() * pool.length)];
       const n = nav.nodes[id];
       const d = Math.hypot(n.x - this.pos.x, n.z - this.pos.z);
-      let score = Math.random() * 1.5 + s.tactics * (n.vis * 2.5 + Math.min(1, (n.y - nav.index.floorY) / 8));
+      let score = random() * 1.5 + s.tactics * (n.vis * 2.5 + Math.min(1, (n.y - nav.index.floorY) / 8));
       if (d < 10) score -= 2.5;
       if (d > 55) score -= (d - 55) * 0.06;
       for (const r of this.recentGoals) if (Math.hypot(r.x - n.x, r.z - n.z) < 12) score -= 1.5;
@@ -1091,7 +1164,7 @@ export class BotBrain {
     let best = -1;
     let bestScore = -Infinity;
     for (let k = 0; k < 40 && near.length; k++) {
-      const id = near[Math.floor(Math.random() * near.length)];
+      const id = near[Math.floor(random() * near.length)];
       const n = nav.nodes[id];
       if (!n.core) continue;
       const r = Math.hypot(n.x - sp.x, n.z - sp.z);
@@ -1119,22 +1192,33 @@ export class BotBrain {
   private followPath(dt: number, nav: NavGraph, speed: number): { x: number; z: number } {
     const nodes = nav.nodes;
     if (this.pathIdx >= this.path.length) return { x: 0, z: 0 };
+    if (this.swimming) return this.followAfloat(dt, nav, speed);
     let kind = this.pathIdx > 0 ? linkKind(nav, this.path[this.pathIdx - 1], this.path[this.pathIdx]) : LINK_WALK;
 
     // String-pull a few times a second (and whenever we advance).
     this.steerT -= dt;
     if (this.steerT <= 0 || this.steerIdx < this.pathIdx) {
       this.steerT = 0.2;
-      this.steerIdx = this.pathIdx;
+      const was = this.steerIdx;
+      // Only ever further along: looking again from the last corner turned the
+      // corner itself into an obstacle, and the bot paced back and forth at it.
+      const from = (this.steerIdx = Math.max(this.steerIdx, this.pathIdx));
       if (kind === LINK_WALK && this.onGround && !this.trav) {
-        for (let j = this.pathIdx + 1; j < this.path.length && j <= this.pathIdx + 6; j++) {
+        for (let j = from + 1; j < this.path.length && j <= from + 6; j++) {
           if (linkKind(nav, this.path[j - 1], this.path[j]) !== LINK_WALK) break;
-          if (!walkable(nav, this.pos, nodes[this.path[j]])) break;
+          const n = nodes[this.path[j]];
+          if (Math.hypot(n.x - this.pos.x, n.z - this.pos.z) > STEER_MAX) break;
+          if (!walkable(nav, this.pos, n)) break;
           this.steerIdx = j;
         }
       }
+      if (this.steerIdx !== was) this.progressBest = Infinity; // progress is towards the new point
     }
-    let target = nodes[this.path[this.steerIdx]];
+    let target: Vec3 = nodes[this.path[this.steerIdx]];
+    // Through a noclip door: walk at the black, the step there does the rest
+    // (passDoor moves the route on).
+    const doorway = () => nav.doors.find((d) => d.from === this.path[this.pathIdx - 1])?.aim ?? target;
+    if (kind === LINK_DOOR) target = doorway();
 
     // Arrival → advance.
     let dx = target.x - this.pos.x;
@@ -1143,7 +1227,7 @@ export class BotBrain {
     const last = this.steerIdx === this.path.length - 1;
     const arriveR = last ? 0.7 : 1.1;
     const dyT = this.pos.y - target.y;
-    if (dist < arriveR && dyT > -0.35 && dyT < 1.2 && (this.onGround || dyT < 0.4)) {
+    if (kind !== LINK_DOOR && dist < arriveR && dyT > -0.35 && dyT < 1.2 && (this.onGround || dyT < 0.4)) {
       if (this.trav) this.endTraverse(true);
       this.pathIdx = this.steerIdx + 1;
       this.steerIdx = this.pathIdx;
@@ -1156,6 +1240,7 @@ export class BotBrain {
       }
       kind = linkKind(nav, this.path[this.pathIdx - 1], this.path[this.pathIdx]);
       target = nodes[this.path[this.pathIdx]];
+      if (kind === LINK_DOOR) target = doorway();
       dx = target.x - this.pos.x;
       dz = target.z - this.pos.z;
       dist = Math.hypot(dx, dz);
@@ -1232,14 +1317,14 @@ export class BotBrain {
     } else {
       this.progressT += dt;
       if (this.progressT > 0.6) this.stats.stuckSec += dt;
-      if (this.progressT > 0.9 && this.onGround && !this.trav && Math.random() < dt * 4) this.doJump();
+      if (this.progressT > 0.9 && this.onGround && !this.trav && random() < dt * 4) this.doJump();
       if (this.progressT > 2.2) {
         this.progressT = 0;
         this.progressBest = Infinity;
         if (this.pathIdx > 0) this.ban(this.path[this.pathIdx - 1], this.path[this.pathIdx]);
         const here = nearestNode(nav, this.pos, 5);
         const goalNode = this.path[this.path.length - 1];
-        const path = here >= 0 ? findPath(nav, here, goalNode, { kindCost: KIND_COST[this.difficulty], banned: this.bannedSet }) : null;
+        const path = here >= 0 ? findPath(nav, here, goalNode, { kindCost: this.kindCost, banned: this.bannedSet }) : null;
         this.stats.repaths++;
         if (path && path.length > 1 && this.goalFails < 2) {
           this.goalFails++;
@@ -1254,7 +1339,7 @@ export class BotBrain {
       }
     }
     // Knocked far off the route (fell, got boosted): re-plan.
-    if (dist > 9 || (kind === LINK_WALK && Math.abs(rise) > 2.5)) {
+    if (dist > OFF_ROUTE || (kind === LINK_WALK && Math.abs(rise) > 2.5)) {
       if (this.onGround && !this.trav) {
         this.goal = null;
         this.path = [];
@@ -1267,6 +1352,39 @@ export class BotBrain {
     // Ease into the final node; otherwise full speed.
     const sp = last ? speed * Math.min(1, 0.35 + dist / 2.5) : speed;
     return { x: (dx / dist) * sp, z: (dz / dist) * sp };
+  }
+
+  // Afloat, heights don't matter until the way out: steer from node to node
+  // over the top of whatever is down there, and leap where a ledge blocks us
+  // (integrate). The watchdog drops a route that stops getting closer.
+  private followAfloat(dt: number, nav: NavGraph, speed: number): { x: number; z: number } {
+    this.trav = null;
+    const last = this.path.length - 1;
+    let target = nav.nodes[this.path[this.pathIdx]];
+    let dist = Math.hypot(target.x - this.pos.x, target.z - this.pos.z);
+    while (dist < 1.4 && target.y < this.pos.y + 0.6 && this.pathIdx < last) {
+      this.progressBest = Infinity;
+      target = nav.nodes[this.path[++this.pathIdx]];
+      dist = Math.hypot(target.x - this.pos.x, target.z - this.pos.z);
+    }
+    this.steerIdx = this.pathIdx;
+    this.steerT = 0;
+    if (dist < this.progressBest - 0.4) {
+      this.progressBest = dist;
+      this.progressT = 0;
+    } else {
+      this.progressT += dt;
+      if (this.progressT > 0.8) this.stats.stuckSec += dt;
+    }
+    if ((dist < 1.4 && target.y < this.pos.y + 0.6) || this.progressT > 3) {
+      this.progressT = 0;
+      this.progressBest = Infinity;
+      this.goal = null;
+      this.path = [];
+      this.combatPath = false;
+      return { x: 0, z: 0 };
+    }
+    return { x: ((target.x - this.pos.x) / dist) * speed, z: ((target.z - this.pos.z) / dist) * speed };
   }
 
   private endTraverse(ok: boolean) {
@@ -1298,9 +1416,16 @@ export class BotBrain {
 
   // ── physics ────────────────────────────────────────────────────────────────
   private integrate(dt: number, map: ArenaMap, nav: NavGraph, wishX: number, wishZ: number, airRate: number) {
-    if (this.dashTimer > 0) {
-      this.vel.x = this.dashDir.x * DASH_SPEED;
-      this.vel.z = this.dashDir.z * DASH_SPEED;
+    const swimming = this.swimming;
+    if (this.swim.leapWait > 0) this.swim.leapWait = Math.max(0, this.swim.leapWait - dt);
+    if (swimming) {
+      const wl = Math.hypot(wishX, wishZ) || 1;
+      const ledge = () =>
+        nav.index.groundBelow(this.pos.x + (wishX / wl) * (BOT_RADIUS + 0.4), this.pos.z + (wishZ / wl) * (BOT_RADIUS + 0.4), this.pos.y + 4) - this.pos.y;
+      swimBot(this, this.swim, depthAt(this.medium, this.pos), wishX, wishZ, this.clock - this.lastBoostAt < 0.6, ledge, dt);
+    } else if (this.dashTimer > 0) {
+      this.vel.x = this.dashDir.x * MOVE.dashSpeed;
+      this.vel.z = this.dashDir.z * MOVE.dashSpeed;
     } else if (this.onGround) {
       const k = 1 - Math.exp(-GROUND_RATE * dt);
       this.vel.x += (wishX - this.vel.x) * k;
@@ -1321,14 +1446,17 @@ export class BotBrain {
       this.vel.z *= MAX_HORIZONTAL_SPEED / horiz;
     }
     if (this.dashTimer > 0) this.vel.y = 0;
-    else this.vel.y -= GRAVITY * dt;
+    else if (!swimming) this.vel.y -= MOVE.gravity * dt;
 
     const size = { x: BOT_RADIUS * 2, y: BOT_HEIGHT, z: BOT_RADIUS * 2 };
-    const r = movePlayer(this.pos, size, { x: this.vel.x * dt, y: this.vel.y * dt, z: this.vel.z * dt }, map.boxes);
+    const r = movePlayerStepped(this.pos, size, { x: this.vel.x * dt, y: this.vel.y * dt, z: this.vel.z * dt }, map.boxes, MOVE.stepUp);
     const blocked = r.blocked.x || r.blocked.z;
+    this.swim.blocked = blocked;
     if (r.blocked.x) this.vel.x = 0;
     if (r.blocked.z) this.vel.z = 0;
     this.pos = r.position;
+    const door = doorAt(map, this.pos);
+    if (door) this.passDoor(nav, door);
     if (r.groundContact) {
       this.vel.y = 0;
       this.onGround = true;
@@ -1343,7 +1471,8 @@ export class BotBrain {
     }
     this.wasOnGround = this.onGround;
 
-    // Walked into something low: hop it like a player would (no step-up).
+    // Walked into something low: hop it like a player would (lower ledges are
+    // stepped onto in the move above).
     const wl = Math.hypot(wishX, wishZ);
     if (blocked && this.onGround && wl > 0.5 && !this.trav) {
       const fx = this.pos.x + (wishX / wl) * (BOT_RADIUS + 0.4);
@@ -1362,16 +1491,43 @@ export class BotBrain {
     }
   }
 
+  // Gone through a noclip door: on out of the other one, same speed, same way
+  // relative to the frame. On purpose the route goes on; by accident (a dodge)
+  // it is dropped and planned again from here.
+  private passDoor(nav: NavGraph, door: DoorWay) {
+    this.pos = carried(door, this.pos);
+    this.vel = { ...turned(door, this.vel), y: this.vel.y };
+    this.dashDir = turned(door, this.dashDir);
+    this.yaw = wrap(this.yaw + door.turn);
+    this.trav = null;
+    this.lookPoint = null;
+    this.progressBest = Infinity;
+    this.progressT = 0;
+    this.steerT = 0;
+    const i = this.pathIdx;
+    const to = i > 0 && i < this.path.length && linkKind(nav, this.path[i - 1], this.path[i]) === LINK_DOOR ? nav.nodes[this.path[i]] : null;
+    if (to && dist3(to, this.pos) < 4) {
+      this.stats.travOkKind[LINK_DOOR]++;
+      if (i + 1 < this.path.length) this.pathIdx = i + 1;
+    } else {
+      this.goal = null;
+      this.path = [];
+      this.combatPath = false;
+    }
+    this.steerIdx = this.pathIdx;
+  }
+
   private doJump() {
-    this.vel.y = JUMP_SPEED;
+    this.vel.y = MOVE.jumpSpeed;
     this.onGround = false;
+    if (MOVE.dashJump) this.dashTimer = 0; // out of the dash, with its speed
   }
 
   // Mid-air second hop, optionally redirecting momentum (a sideways dodge).
   private doAirJump(dirX = 0, dirZ = 0) {
     if (this.airJumpsLeft <= 0) return;
     this.airJumpsLeft -= 1;
-    this.vel.y = JUMP_SPEED;
+    this.vel.y = MOVE.jumpSpeed;
     if (dirX !== 0 || dirZ !== 0) {
       const len = Math.hypot(dirX, dirZ) || 1;
       const sp = Math.max(this.skill.strafeSpeed * 0.8, Math.hypot(this.vel.x, this.vel.z));
@@ -1384,8 +1540,8 @@ export class BotBrain {
     const len = Math.hypot(dx, dz);
     if (len < 1e-4) return;
     this.dashDir = { x: dx / len, z: dz / len };
-    this.dashTimer = DASH_DURATION;
-    this.dashCooldown = DASH_COOLDOWN;
+    this.dashTimer = MOVE.dashTime;
+    this.dashCooldown = MOVE.dashCooldown;
   }
 
   // Damage-free floor boost: up + forward like the player's, refreshing the
@@ -1393,16 +1549,16 @@ export class BotBrain {
   private doBoost(hx: number, hz: number) {
     if (this.vel.y < 0) this.vel.y = 0;
     const len = Math.hypot(hx, hz) || 1;
-    let dx = BOOST_FORWARD_BIAS * (hx / len);
+    let dx = MOVE.boostForward * (hx / len);
     let dy = 1;
-    let dz = BOOST_FORWARD_BIAS * (hz / len);
+    let dz = MOVE.boostForward * (hz / len);
     const dl = Math.hypot(dx, dy, dz) || 1;
     dx /= dl;
     dy /= dl;
     dz /= dl;
-    this.vel.x = this.vel.x * 0.4 + dx * BOOST_IMPULSE;
-    this.vel.y += dy * BOOST_IMPULSE;
-    this.vel.z = this.vel.z * 0.4 + dz * BOOST_IMPULSE;
+    this.vel.x = this.vel.x * 0.4 + dx * MOVE.boostImpulse;
+    this.vel.y += dy * MOVE.boostImpulse;
+    this.vel.z = this.vel.z * 0.4 + dz * MOVE.boostImpulse;
     this.onGround = false;
     this.airJumpsLeft = AIR_JUMPS;
     this.boostCooldown = this.mv.boostCooldown;
@@ -1411,5 +1567,5 @@ export class BotBrain {
 }
 
 function tri(mag: number): number {
-  return (Math.random() + Math.random() - 1) * mag;
+  return (random() + random() - 1) * mag;
 }

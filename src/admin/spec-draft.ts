@@ -2,11 +2,11 @@
 // the server accepts (server/economy.ts prepareAdminItem). Shared by the Items
 // tab (direct mint) and the Codes / Gifts reward bundles.
 import { ITEM_DEFS, itemDef } from '../game/items/catalog';
-import { UNUSUAL_EFFECTS, slotAllows, type ItemAttrs, type ItemSlot, type RewardBundle, type RewardItemSpec, type SlotAttr, type Tier } from '../game/items/types';
+import { ENTITLED_SLOTS, UNUSUAL_EFFECTS, slotAllows, type ItemAttrs, type ItemSlot, type RewardBundle, type RewardItemSpec, type SlotAttr, type Tier } from '../game/items/types';
 import { specQualities } from '../inbox/reward';
 
 // Everything an admin can mint: not a virtual default, not an entitlement slot.
-export const MINTABLE = ITEM_DEFS.filter((d) => !d.default && d.slot !== 'card' && d.slot !== 'title');
+export const MINTABLE = ITEM_DEFS.filter((d) => !d.default && !ENTITLED_SLOTS.has(d.slot));
 
 export type SpecDraft = {
   key: number;
@@ -81,27 +81,6 @@ export function draftToSpec(draft: SpecDraft): RewardItemSpec {
   if (d.bound) spec.bound = true;
   spec.quality = specQualities(spec);
   return spec;
-}
-
-// A stored spec (from a code / gift) back into a form draft.
-export function specToDraft(s: RewardItemSpec): SpecDraft {
-  const a = (s.attrs ?? {}) as ItemAttrs & { tier?: Tier };
-  return retarget({
-    ...newDraft(s.def),
-    effect: a.effect ?? '',
-    strange: a.kills != null,
-    kills: String(a.kills ?? 0),
-    festive: !!a.festive,
-    sheen: a.sheen ?? '',
-    ksEffect: a.ksEffect ?? '',
-    seed: a.seed != null ? String(a.seed) : '',
-    customName: a.customName ?? '',
-    customDesc: a.customDesc ?? '',
-    nameTag: a.nameTag ?? '',
-    tint: a.tint ?? '',
-    tier: s.tier ?? a.tier ?? '',
-    bound: !!s.bound,
-  }, s.def);
 }
 
 // The Codes / Gifts bundle form.

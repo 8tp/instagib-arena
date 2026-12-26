@@ -6,7 +6,7 @@ import { clientIp } from './security';
 // length caps + a tight rate limit to blunt spam.
 
 import { Router, type Request } from 'express';
-import { accountId } from './auth';
+import { accountId, ownerId } from './auth';
 import { FEEDBACK_TYPES, findUserById, logEvent, submitFeedback, type FeedbackType } from './db';
 
 export const feedbackRouter = Router();
@@ -90,8 +90,9 @@ feedbackRouter.post('/feedback', (req, res) => {
   const account = id ? findUserById(id) : null;
   const playerName = account?.username || str(req, 'name').slice(0, 32) || 'Guest';
 
+  const owner = ownerId(req); // a guest's too, so it goes when they are deleted (guests.ts)
   const newId = submitFeedback({
-    playerId: id,
+    playerId: owner,
     playerName,
     type,
     title,
@@ -107,7 +108,7 @@ feedbackRouter.post('/feedback', (req, res) => {
 
   logEvent({
     event: 'feedback.submitted',
-    actorId: id,
+    actorId: owner,
     actorName: playerName,
     targetId: String(newId),
     detail: { type, title },

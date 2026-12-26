@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { CustomGunBuild } from './types';
 import {
-  BARREL_Y, GunRig, PAL, Parts, addGrip, billboard, cached, chamferBox, cylZ, fxMesh, hull, lathe, motes, mountPad, rng, stations, strips,
-  surfaceMaterial, taperTube, torusZ, type Lod, type PartOpts, type TrackerMount, type V3,
+  BARREL_Y, GunRig, PAL, Parts, addGrip, billboard, cached, chamferBox, cylZ, fxMesh, hull, lathe, modelBody, motes, mountPad,
+  rng, stations, strips, surfaceMaterial, taperTube, torusZ, type GunBody, type Lod, type PartOpts, type V3,
 } from './kit';
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -55,7 +55,7 @@ function chunk(z0: number, z1: number, r: number, sides: number, seed: number): 
   return hull(pts);
 }
 
-function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount } {
+function* buildBody(lod: Lod): Generator<void, GunBody> {
   const hi = lod === 'high';
   const SEG = hi ? 16 : 8;
   const p = new Parts();
@@ -73,36 +73,45 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
   // The cradle on the receiver's back: a violet-lit well under the
   // singularity, flanked by two void-metal horns that hold it.
   p.add(lathe([[0.0, -0.004], [0.036, -0.004], [0.04, 0.0], [0.036, 0.004], [0.0, 0.004]], hi ? 28 : 12), { ...OBS, zone: Z.VEIN, flat: false, at: [HC[0], 0.083, HC[2]], rot: [-Math.PI / 2, 0, 0] });
+  yield;
   for (const sx of [-1, 1]) {
     p.add(hull([[sx * 0.03, 0.078, HC[2] + 0.03], [sx * 0.05, 0.078, HC[2] + 0.03], [sx * 0.03, 0.078, HC[2] - 0.03], [sx * 0.05, 0.078, HC[2] - 0.03],
       [sx * 0.052, 0.12, HC[2] + 0.008], [sx * 0.052, 0.12, HC[2] - 0.008], [sx * 0.045, 0.135, HC[2]]]), { ...EDGE, flat: true });
+    yield;
   }
   // Spine ridges fore and aft of the cradle.
   p.add(hull([[0, 0.08, 0.12], [0, 0.096, 0.07], [0, 0.092, 0.02], [-0.01, 0.08, 0.09], [0.01, 0.08, 0.09], [-0.01, 0.08, 0.02], [0.01, 0.08, 0.02]]), { ...OBS, zone: Z.VEIN });
   p.add(hull([[0, 0.092, -0.14], [0, 0.09, -0.2], [0, 0.082, -0.245], [-0.01, 0.08, -0.14], [0.01, 0.08, -0.14], [-0.01, 0.08, -0.22], [0.01, 0.08, -0.22]]), { ...OBS, zone: Z.VEIN });
+  yield;
   for (const sx of [-1, 1]) p.add(chamferBox(0.008, 0.01, 0.34, 0.003), { ...EDGE, at: [sx * 0.05, 0.03, -0.06] });
   addGrip(p, { grip: { col: 0x0c0a12, rough: 0.7, metal: 0 }, guard: VOID, hi });
+  yield;
   // Stock: fractured — the spar and the lower bar broken into floating
   // obsidian chunks (gaps between them), a wedge butt.
   for (const [z0, z1, k] of [[0.13, 0.205, 0], [0.222, 0.3, 1], [0.318, 0.405, 2]] as const) {
     p.add(chunk(z0, z1, 0.017, 5, 31 + k), { ...OBS, at: [0, 0.05 - k * 0.006, 0] });
     p.add(chunk(z0, z1, 0.013, 5, 41 + k), { ...OBS, at: [0, -0.06 - k * 0.012, 0] });
+    yield;
   }
   p.add(hull([[0, 0.07, 0.41], [0, -0.14, 0.41], [-0.022, 0.05, 0.445], [0.022, 0.05, 0.445], [-0.022, -0.12, 0.445], [0.022, -0.12, 0.445], [0, -0.17, 0.43]]), OBS);
   // Tracked module seat.
   const mount = mountPad(p, { face: MOUNT_FACE, depth: 0.022, pad: { ...VOID, flat: true }, rim: EDGE, hi });
+  yield;
   // Rear: a violet crystal capacitor.
   p.add(hull([[0, 0.05, 0.22], [0, -0.035, 0.22], [0.03, 0.008, 0.22], [-0.03, 0.008, 0.22], [0, 0.008, 0.15], [0, 0.008, 0.29]]), { ...OBS, zone: Z.VEIN });
   // Foregrip.
   p.add(stations([[-0.19, 0.068, 0.054, -0.046], [-0.3, 0.06, 0.046, -0.043]], 0.012), OBS);
+  yield;
 
   // Barrel: a void-metal collar, then the FRACTURED barrel — obsidian chunks
   // floating apart round a bare violet core (the charge meter).
   p.add(lathe([[0.03, -0.3], [0.05, -0.3], [0.062, -0.285], [0.062, -0.25], [0.054, -0.236], [0.022, -0.236]], 6, Math.PI / 6), { ...VOID, flat: true, at: [0, BARREL_Y, 0] });
   p.add(cylZ(0.011, 0.011, 0.48, hi ? 10 : 6), { col: 0x06030c, rough: 0.2, metal: 0, zone: Z.CORE, glow: 1, at: [0, BARREL_Y, -0.535] });
+  yield;
   for (let i = 0; i < SEGS; i++) {
     const z0 = SEG_Z0 - i * SEG_STEP;
     p.add(chunk(z0, z0 - SEG_LEN, 0.04 - i * 0.0015, hi ? 7 : 5, 7 + i * 13), { ...OBS, zone: Z.SEG, at: [0, BARREL_Y, 0] });
+    yield;
   }
   p.add(lathe([[0.024, -0.84], [0.05, -0.84], [0.058, -0.82], [0.058, -0.78], [0.046, -0.765], [0.03, -0.765]], 6, Math.PI / 6), { ...VOID, flat: true, at: [0, BARREL_Y, 0] });
   // Debris: obsidian shards on Keplerian orbits round the singularity, in
@@ -120,11 +129,13 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
       p.add(g, { ...OBS, zone: Z.SHARD, at: [HC[0] + c.x, HC[1] + c.y, HC[2] + c.z], rot: [r() * 3, r() * 3, r() * 3] });
     }
   }
+  yield;
   // Containment gyres (animated about the singularity).
   const rr = [0.042, 0.049, 0.056];
   for (let i = 0; i < 3; i++) {
     p.add(torusZ(rr[i], 0.0026, hi ? 6 : 4, hi ? 44 : 16), { pal: PAL.METAL_LT, rough: 0.2, metal: 1, zone: Z.RING0 + i, glow: 1, at: HC });
   }
+  yield;
   // Emitter: a crown of obsidian spikes curling forward round a violet iris.
   const spikes = hi ? 6 : 4;
   for (let i = 0; i < spikes; i++) {
@@ -132,10 +143,12 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
     const c = Math.cos(a), sn = Math.sin(a);
     const at = (r: number, z: number): V3 => [c * r, BARREL_Y + sn * r, z];
     p.add(taperTube([at(0.05, -0.79), at(0.062, -0.84), at(0.056, -0.895), at(0.038, -0.93)], 0.0075, 0.0008, hi ? 8 : 3, hi ? 5 : 3), { ...OBS, zone: Z.VEIN });
+    yield;
   }
   p.add(torusZ(0.03, 0.005, 6, SEG * 2), { col: 0x100820, rough: 0.2, metal: 0, zone: Z.EMIT, glow: 1, at: [0, BARREL_Y, -0.845] });
-  return { geo: p.merge(`oblivion-${lod}`), mount };
+  return { geo: yield* p.merge(`oblivion-${lod}`), mount };
 }
+const bodyOf = modelBody('oblivion', buildBody);
 
 const VERT = /* glsl */ `
   if (vZone >= ${Z.RING0} && vZone <= ${Z.RING0 + 2}) {
@@ -333,7 +346,7 @@ export const buildOblivion: CustomGunBuild = ({ lod, finish }) => {
   const rig = new GunRig('oblivion', lod, finish);
   const d = rig.drive;
   const hi = lod === 'high';
-  const body = cached(`oblivion-body-${lod}`, () => buildBody(lod));
+  const body = bodyOf(lod);
   rig.trackerMount = body.mount;
   rig.body(body.geo, surfaceMaterial(d, { key: 'oblivion', vert: VERT, frag: FRAG }));
   const horizon = rig.add(fxMesh(d, horizonGeo(), {

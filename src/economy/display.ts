@@ -34,6 +34,15 @@ export const SLOT_LABEL: Record<ItemSlot, string> = {
   card: 'Player Card',
   nameColor: 'Name Color',
   title: 'Title',
+  cardBorder: 'Card Border',
+  cardFx: 'Card Effect',
+  emblem: 'Emblem',
+  nameFont: 'Name Font',
+  body: 'Robot',
+  trail: 'Trail',
+  mark: 'Coil Marks',
+  intro: 'Intro',
+  car: 'Car',
 };
 export const SLOT_SHORT: Record<ItemSlot, string> = {
   hat: 'Hat',
@@ -48,6 +57,15 @@ export const SLOT_SHORT: Record<ItemSlot, string> = {
   card: 'Card',
   nameColor: 'Name',
   title: 'Title',
+  cardBorder: 'Border',
+  cardFx: 'Effect',
+  emblem: 'Emblem',
+  nameFont: 'Font',
+  body: 'Robot',
+  trail: 'Trail',
+  mark: 'Marks',
+  intro: 'Intro',
+  car: 'Car',
 };
 
 // Credits always read "⛁ 1,234".
@@ -111,9 +129,9 @@ export function instPrefixParts(i: ItemInstanceWire): Tag[] {
   const out: Tag[] = [];
   if (q.includes('unusual')) out.push({ text: QUALITY_LABEL.unusual, color: QUALITY_TONE.unusual });
   if (q.includes('strange')) out.push({ text: strangeRank(i.attrs.kills ?? 0), color: QUALITY_TONE.strange });
-  if (q.includes('festive')) out.push({ text: 'Festive', color: QUALITY_TONE.festive });
-  if (q.includes('professional')) out.push({ text: 'Professional Killstreak', color: QUALITY_TONE.professional });
-  else if (q.includes('killstreak')) out.push({ text: 'Killstreak', color: QUALITY_TONE.killstreak });
+  if (q.includes('festive')) out.push({ text: 'String Lights', color: QUALITY_TONE.festive });
+  if (q.includes('professional')) out.push({ text: 'Blazing Streak', color: QUALITY_TONE.professional });
+  else if (q.includes('killstreak')) out.push({ text: 'Hot Streak', color: QUALITY_TONE.killstreak });
   return out;
 }
 // The attribute pills shown on tiles / the details card, most notable first.
@@ -123,9 +141,9 @@ export function instTags(i: ItemInstanceWire): Tag[] {
   const a = i.attrs;
   if (q.includes('unusual')) out.push({ text: effectName(a.effect) ?? QUALITY_LABEL.unusual, color: QUALITY_TONE.unusual });
   if (q.includes('strange')) out.push({ text: `${strangeRank(a.kills ?? 0)} · ${(a.kills ?? 0).toLocaleString()} kills`, color: QUALITY_TONE.strange });
-  if (q.includes('professional')) out.push({ text: `Pro Killstreak${a.ksEffect ? ` · ${ksEffectName(a.ksEffect) ?? ''}` : ''}`, color: sheenInfo(a.sheen)?.color ?? QUALITY_TONE.professional });
-  else if (q.includes('killstreak')) out.push({ text: `Killstreak · ${sheenInfo(a.sheen)?.name ?? 'Sheen'}`, color: sheenInfo(a.sheen)?.color ?? QUALITY_TONE.killstreak });
-  if (q.includes('festive')) out.push({ text: 'Festive', color: QUALITY_TONE.festive });
+  if (q.includes('professional')) out.push({ text: `Blazing Streak${a.ksEffect ? ` · ${ksEffectName(a.ksEffect) ?? ''}` : ''}`, color: sheenInfo(a.sheen)?.color ?? QUALITY_TONE.professional });
+  else if (q.includes('killstreak')) out.push({ text: `Hot Streak · ${sheenInfo(a.sheen)?.name ?? 'Sheen'}`, color: sheenInfo(a.sheen)?.color ?? QUALITY_TONE.killstreak });
+  if (q.includes('festive')) out.push({ text: 'String Lights', color: QUALITY_TONE.festive });
   if (q.includes('founder')) out.push({ text: 'Founder', color: QUALITY_TONE.founder });
   if (q.includes('admin')) out.push({ text: 'Staff', color: QUALITY_TONE.admin });
   return out;
@@ -135,21 +153,24 @@ export function instTags(i: ItemInstanceWire): Tag[] {
 export function instTileSub(i: ItemInstanceWire): string {
   const q = i.quality;
   if (q.includes('unusual')) return effectName(i.attrs.effect) ?? QUALITY_LABEL.unusual;
-  if (q.includes('professional')) return 'Professional';
-  if (q.includes('killstreak')) return 'Killstreak';
+  if (q.includes('professional')) return 'Blazing Streak';
+  if (q.includes('killstreak')) return 'Hot Streak';
   if (q.includes('strange')) return `${(i.attrs.kills ?? 0).toLocaleString()} kills`;
-  if (q.includes('festive')) return 'Festive';
+  if (q.includes('festive')) return 'String Lights';
   return '';
 }
 
 export const ORIGIN_LABEL: Record<ItemInstanceWire['origin'], string> = {
   case: 'Unboxed from a case',
+  shop: 'Bought with coins',
   spin: 'Won on the Daily Spin',
   code: 'Redeemed from a code',
   gift: 'A gift from the Instagib team',
   admin: 'Granted by staff',
   road: 'Career Road reward',
   challenge: 'Challenge reward',
+  feat: 'Achievement',
+  season: 'For a season of ranked',
   founder: 'Founder grant',
   title: 'Earned title',
   market: 'Bought on the market',
@@ -164,29 +185,11 @@ export const listingFee = (price: number): number => Math.max(1, Math.round(pric
 export const saleTax = (price: number): number => Math.round(price * MARKET.saleTaxPct);
 export const saleNet = (price: number): number => price - saleTax(price);
 
-export function timeAgo(ms: number, now = Date.now()): string {
-  const s = Math.max(0, Math.round((now - ms) / 1000));
-  if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  return `${Math.floor(s / 86400)}d ago`;
-}
 export function timeLeft(ms: number, now = Date.now()): string {
   const s = Math.max(0, Math.round((ms - now) / 1000));
   if (s < 3600) return `${Math.max(1, Math.floor(s / 60))}m left`;
   if (s < 86400) return `${Math.floor(s / 3600)}h left`;
   return `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h left`;
-}
-
-// Inventory ordering: rarest first, then unusual/strange, then name, then mint.
-export function compareInst(a: ItemInstanceWire, b: ItemInstanceWire): number {
-  const t = TIER_META[instTier(b)].rank - TIER_META[instTier(a)].rank;
-  if (t) return t;
-  const qa = a.quality.includes('unusual') ? 2 : a.quality.length ? 1 : 0;
-  const qb = b.quality.includes('unusual') ? 2 : b.quality.length ? 1 : 0;
-  if (qa !== qb) return qb - qa;
-  const n = instBaseName(a).localeCompare(instBaseName(b));
-  return n || a.mint - b.mint;
 }
 
 // The legacy `unusual.*` catalog id whose effect `kind` matches a v3 effect id
@@ -211,10 +214,6 @@ export function gateRows(g: TradeGate | undefined): GateRow[] {
   if (g.ok) return GATE_LABELS.map((label) => ({ label, ok: true }));
   const at = GATE_ORDER.indexOf(g.reason as (typeof GATE_ORDER)[number]);
   return GATE_LABELS.map((label, i) => ({ label, ok: at < 0 ? null : i < at ? true : i === at ? false : null }));
-}
-export function partnerGateRows(canTrade: boolean | undefined): GateRow[] {
-  if (canTrade === undefined) return [];
-  return GATE_LABELS.map((label) => ({ label, ok: canTrade ? true : null, note: canTrade ? undefined : undefined }));
 }
 
 // Only what changes the picture is part of the thumbnail key (an unusual

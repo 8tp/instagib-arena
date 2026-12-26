@@ -1,63 +1,297 @@
-// ── Announcer pack line sets ─────────────────────────────────────────────────
+// ── What each announcer pack says ────────────────────────────────────────────
 //
-// The single source of truth for what each announcer pack SAYS. Each event (a
-// SoundClipName announcer clip) maps to an array of line VARIANTS, so the same
-// event doesn't repeat the same line every time — the player hears variety, and
-// each pack has its own personality.
+// Read by scripts/gen-announcers.ts only (the game reads the generated pack.json),
+// so none of this text ships in the client bundle. One entry per line variant:
+// the first names the moment plainly, the rest are the character talking. The
+// same text twice means two different takes. Variant N becomes `<clip>_<N>.mp3`.
 //
-// This module is shared by BOTH the client (audio.ts reads the variant counts to
-// pick + preload `<clip>_<i>.mp3`) and the generator (scripts/gen-announcers.ts
-// turns each line into that MP3). Keep the array ORDER stable: variant N maps to
-// `<clip>_<N>.mp3`, so reordering/inserting mid-array re-points existing files.
-//
-// `legacy` is intentionally empty — it keeps the original single-file .ogg /
-// procedural / TTS announcer (see audio.ts). Packs here are voiced by TTS.
+// Multi-kill lines are one to three words: the rail is ready again 1.2 s after a
+// kill, so a longer line would still be talking when the next one is due. "Play of
+// the game" stays under a second: an intro's first blow comes right after it.
 
-import type { AnnouncerPackId, SoundClipName } from './audio';
+import type { AnnouncerClip } from './announcer/clips';
+import type { AnnouncerPackId } from './announcer/packs';
 
-export type AnnouncerLineSet = Partial<Record<SoundClipName, string[]>>;
+export type AnnouncerLineSet = Record<AnnouncerClip, readonly string[]>;
 
 export const ANNOUNCER_PACK_LINES: Record<AnnouncerPackId, AnnouncerLineSet> = {
-  // Classic procedural announcer — no generated lines (uses SOUND_URLS + TTS).
-  legacy: {},
+  // Deep, booming, no jokes.
+  arena: {
+    'double-kill': ['Double kill!', 'Double kill!'],
+    'triple-kill': ['Triple kill!', 'Triple kill!'],
+    'quad-kill': ['Quad kill!', 'Quad kill!'],
+    'penta-kill': ['Penta kill!', 'Penta kill!'],
+    'overload': ['Overload!'],
+    'meltdown': ['Meltdown!'],
+    'blackout': ['Blackout!'],
+    'extinction': ['Extinction!'],
+    'killing-spree': ['Killing spree!', 'Killing spree!'],
+    'rampage': ['Rampage!', 'Rampage!'],
+    'dominating': ['Dominating!'],
+    'unstoppable': ['Unstoppable!'],
+    'godlike': ['Godlike!'],
+    'first-blood': ['First blood!', 'First blood!'],
+    'headshot': ['Headshot!', 'Headshot!', 'Headshot!'],
+    'jump-shot': ['Jump shot!', 'Airborne!', 'Jump shot!'],
+    'comeback': ['Comeback!'],
+    'spawn': ['Fight!', 'Again!', 'Hunt them down!'],
+    'match-point': ['Match point!'],
+    'one-minute': ['One minute left!'],
+    'overtime': ['Overtime!'],
+    'victory': ['Victory!', 'You are victorious!'],
+    'defeat': ['Defeat.', 'You are defeated.'],
+    'play-of-the-game': ['Play of the game!'],
+    'hill-captured': ['Hill captured!'],
+    'hill-lost': ['Hill lost!'],
+    'hill-moved': ['The hill has moved!'],
+    'water-rising': ['Water rising!'],
+    'weekly-challenge': ['New weekly challenge!'],
+    'achievement': ['Achievement unlocked!'],
+    'jackpot': ['Jackpot!'],
+  },
 
-  // Kuon — a cheerful, clear, steady Japanese-anime announcer. Upbeat and
-  // encouraging (it hypes you up and never kicks you when you're down), with a
-  // light sprinkle of anime flavor. Variety on every callout.
-  kuon: {
-    // Deploy / respawn — encouragement (the "never give up" voice).
-    'spawn': ['Let\'s go!', 'You\'ve got this!', 'Ganbatte — do your best!', 'Show them your power!', 'Back in the fight!'],
+  // A tournament host having the best day of her life.
+  anime: {
+    'double-kill': ['Double kill!', 'Two down!'],
+    'triple-kill': ['Triple kill!', 'Three down!'],
+    'quad-kill': ['Quad kill!', 'That\'s four!'],
+    'penta-kill': ['Penta kill!', 'Five down!'],
+    'overload': ['Overload!'],
+    'meltdown': ['Meltdown!'],
+    'blackout': ['Blackout!'],
+    'extinction': ['Extinction!'],
+    'killing-spree': ['Killing spree!', 'You\'re on fire!'],
+    'rampage': ['Rampage!', 'So strong!'],
+    'dominating': ['Dominating!'],
+    'unstoppable': ['Unstoppable!'],
+    'godlike': ['Godlike!', 'Beyond legend!'],
+    'first-blood': ['First blood!', 'First strike!'],
+    'headshot': ['Headshot!', 'Right on target!', 'Bullseye!'],
+    'jump-shot': ['Jump shot!', 'In the air!', 'Flying!'],
+    'comeback': ['Comeback!', 'You never gave up!'],
+    'spawn': ['Let\'s go!', 'Ganbatte!', 'One more time!'],
+    'match-point': ['Match point!'],
+    'one-minute': ['One minute left!'],
+    'overtime': ['Overtime!'],
+    'victory': ['Victory!', 'You did it!'],
+    'defeat': ['Defeat...', 'We\'ll win next time!'],
+    'play-of-the-game': ['Play of the game!'],
+    'hill-captured': ['Hill captured!'],
+    'hill-lost': ['We lost the hill!'],
+    'hill-moved': ['The hill moved!'],
+    'water-rising': ['The water\'s rising!'],
+    'weekly-challenge': ['New weekly challenge!'],
+    'achievement': ['Achievement unlocked!'],
+    'jackpot': ['Jackpot!'],
+  },
 
-    'first-blood': ['First blood!', 'First strike — nice!', 'You drew first blood!'],
-    'double-kill': ['Double kill!', 'Two at once!', 'Nice combo!'],
-    'triple-kill': ['Triple kill!', 'Three down — you\'re heating up!', 'Triple! Keep going!'],
-    'quad-kill': ['Quad kill!', 'Four kills — amazing!', 'Quad kill! Sugoi!'],
-    'penta-kill': ['Penta kill!', 'Five kills?! Incredible!', 'Penta kill — you\'re a star!'],
+  // Watching from the couch. Not getting up.
+  guy: {
+    'double-kill': ['Double kill.', 'That\'s two.'],
+    'triple-kill': ['Triple kill.', 'That\'s three.'],
+    'quad-kill': ['Quad kill.', 'Four, dude.'],
+    'penta-kill': ['Penta kill.', 'That\'s five.'],
+    'overload': ['Overload.'],
+    'meltdown': ['Meltdown.'],
+    'blackout': ['Blackout.'],
+    'extinction': ['Extinction.'],
+    'killing-spree': ['Killing spree.', 'Somebody\'s awake.'],
+    'rampage': ['Rampage.', 'You good, man?'],
+    'dominating': ['Dominating.', 'This is just mean.'],
+    'unstoppable': ['Unstoppable.', 'Someone stop them.'],
+    'godlike': ['Godlike.', 'Okay, ridiculous.'],
+    'first-blood': ['First blood.', 'And we\'re off.'],
+    'headshot': ['Headshot.', 'Right in the face.', 'That had to hurt.'],
+    'jump-shot': ['Jump shot.', 'Nice, midair.', 'Show-off.'],
+    'comeback': ['Comeback.', 'Oh, now you try.'],
+    'spawn': ['Welcome back.', 'Try dodging.', 'Take two.'],
+    'match-point': ['Match point.', 'No pressure.'],
+    'one-minute': ['One minute left.'],
+    'overtime': ['Great, overtime.'],
+    'victory': ['Victory, nice.', 'Hey, you won.'],
+    'defeat': ['Defeat, oh well.', 'Yeah, we lost.'],
+    'play-of-the-game': ['Play of the game.'],
+    'hill-captured': ['Hill\'s ours.'],
+    'hill-lost': ['There goes the hill.'],
+    'hill-moved': ['The hill moved.'],
+    'water-rising': ['Water\'s rising.'],
+    'weekly-challenge': ['New weekly challenge.'],
+    'achievement': ['Achievement unlocked.'],
+    'jackpot': ['Jackpot!'],
+  },
 
-    'killing-spree': ['Killing spree!', 'You\'re on fire — keep it up!', 'Spree! Don\'t stop now!'],
-    'rampage': ['Rampage!', 'They can\'t stop you!', 'You\'re rampaging!'],
-    'dominating': ['Dominating!', 'You rule this arena!', 'Total domination!'],
-    'unstoppable': ['Unstoppable!', 'Nobody can touch you!', 'An unstoppable force!'],
-    'godlike': ['Godlike!', 'You\'ve ascended!', 'A true legend — godlike!'],
+  // Confident, sharp, enjoying it.
+  girl: {
+    'double-kill': ['Double kill!', 'Two for one!'],
+    'triple-kill': ['Triple kill!', 'Three, easy!'],
+    'quad-kill': ['Quad kill!', 'Four down!'],
+    'penta-kill': ['Penta kill!', 'That\'s five!'],
+    'overload': ['Overload!'],
+    'meltdown': ['Meltdown!'],
+    'blackout': ['Blackout!'],
+    'extinction': ['Extinction!'],
+    'killing-spree': ['Killing spree!', 'Now we\'re talking.'],
+    'rampage': ['Rampage!', 'They\'re scared of you.'],
+    'dominating': ['Dominating!', 'You own this place.'],
+    'unstoppable': ['Unstoppable!'],
+    'godlike': ['Godlike!'],
+    'first-blood': ['First blood!', 'First one\'s yours.'],
+    'headshot': ['Headshot!', 'Clean.', 'Lights out.'],
+    'jump-shot': ['Jump shot!', 'Out of the air.', 'Nice hang time.'],
+    'comeback': ['Comeback!', 'Didn\'t see that coming.'],
+    'spawn': ['Get back in there.', 'Shake it off.', 'Your turn.'],
+    'match-point': ['Match point!', 'Just one more.'],
+    'one-minute': ['One minute left!'],
+    'overtime': ['Overtime!'],
+    'victory': ['Victory!', 'And that\'s a win.'],
+    'defeat': ['Defeat.', 'We\'ll get them back.'],
+    'play-of-the-game': ['Play of the game!'],
+    'hill-captured': ['Hill captured!'],
+    'hill-lost': ['Hill lost!'],
+    'hill-moved': ['Hill\'s moving!'],
+    'water-rising': ['Water\'s rising!'],
+    'weekly-challenge': ['New weekly challenge!'],
+    'achievement': ['Achievement unlocked!'],
+    'jackpot': ['Jackpot!'],
+  },
 
-    'headshot': ['Headshot!', 'Right between the eyes!', 'Perfect aim!', 'Bullseye!'],
-    'humiliation': ['Humiliation!', 'How embarrassing for them!', 'Completely outclassed!'],
-    'comeback': ['Comeback!', 'What a turnaround!', 'You never gave up — comeback!'],
-    'match-point': ['Match point!', 'One more — you can do it!', 'So close now!'],
+  // Built to run a dishwasher. Does its best.
+  robot: {
+    'double-kill': ['Double kill.', 'Kills: two.'],
+    'triple-kill': ['Triple kill.', 'Kills: three.'],
+    'quad-kill': ['Quad kill.', 'Kills: four.'],
+    'penta-kill': ['Penta kill.', 'Kills: five.'],
+    'overload': ['Overload.'],
+    'meltdown': ['Meltdown.'],
+    'blackout': ['Blackout.'],
+    'extinction': ['Extinction.'],
+    'killing-spree': ['Killing spree.', 'Violence detected.'],
+    'rampage': ['Rampage.', 'Please stop.'],
+    'dominating': ['Dominating.', 'Humans are fragile.'],
+    'unstoppable': ['Unstoppable.', 'Error. Cannot stop.'],
+    'godlike': ['Godlike.', 'Updating my religion.'],
+    'first-blood': ['First blood.', 'Leak detected.'],
+    'headshot': ['Headshot.', 'Head not found.', 'Bonk.'],
+    'jump-shot': ['Jump shot.', 'Gravity error.', 'Target was airborne.'],
+    'comeback': ['Comeback.', 'Recalculating.'],
+    'spawn': ['Rebooting human.', 'Spare human installed.', 'Try again.'],
+    'match-point': ['Match point.', 'One kill remaining.'],
+    'one-minute': ['One minute left.'],
+    'overtime': ['Unpaid overtime.'],
+    'victory': ['Victory. Beep.', 'You win. Good human.'],
+    'defeat': ['Defeat. Beep.', 'Not my fault.'],
+    'play-of-the-game': ['Play of the game.'],
+    'hill-captured': ['Hill captured.'],
+    'hill-lost': ['Hill lost.'],
+    'hill-moved': ['Hill has moved.'],
+    'water-rising': ['Water. I will rust.'],
+    'weekly-challenge': ['New weekly challenge.'],
+    'achievement': ['Achievement unlocked.'],
+    'jackpot': ['Jackpot!'],
+  },
 
-    'victory': ['Victory!', 'You did it! Champion!', 'Winner — that was wonderful!'],
-    // Even defeat is gentle + encouraging — Kuon's whole personality.
-    'defeat': ['Defeat…', 'Don\'t give up — next time!', 'So close! You\'ll get them next round.'],
+  // Loud, happy, probably in the rum.
+  pirate: {
+    'double-kill': ['Double kill!', 'Two overboard!'],
+    'triple-kill': ['Triple kill!', 'Three adrift!'],
+    'quad-kill': ['Quad kill!', 'Four below!'],
+    'penta-kill': ['Penta kill!', 'Five, ye devil!'],
+    'overload': ['Overload!'],
+    'meltdown': ['Meltdown!'],
+    'blackout': ['Blackout!'],
+    'extinction': ['Extinction!'],
+    'killing-spree': ['Killing spree!', 'Blood in the water!'],
+    'rampage': ['Rampage!', 'No quarter!'],
+    'dominating': ['Dominating!', 'These be yer waters!'],
+    'unstoppable': ['Unstoppable!', 'No stopping ye!'],
+    'godlike': ['Godlike!', 'King of the seas!'],
+    'first-blood': ['First blood!', 'First to the deep!'],
+    'headshot': ['Headshot!', 'Right in the crow\'s nest!', 'Off with the hat!'],
+    'jump-shot': ['Jump shot!', 'Shot off the rigging!', 'Shot like a gull!'],
+    'comeback': ['Comeback!', 'The tide\'s turned!'],
+    'spawn': ['Back on deck!', 'On yer feet!', 'Back to plunder!'],
+    'match-point': ['Match point!', 'One more to go!'],
+    'one-minute': ['One minute left!'],
+    'overtime': ['Overtime!'],
+    'victory': ['Victory! Har har!', 'The treasure\'s ours!'],
+    'defeat': ['Defeat, blast it!', 'We\'re sunk!'],
+    'play-of-the-game': ['Play of the game!'],
+    'hill-captured': ['The hill be ours!'],
+    'hill-lost': ['We\'ve lost the hill!'],
+    'hill-moved': ['The hill\'s drifted!'],
+    'water-rising': ['Water\'s rising!'],
+    'weekly-challenge': ['New weekly challenge!'],
+    'achievement': ['Achievement unlocked!'],
+    'jackpot': ['Jackpot!'],
+  },
+
+  // Would rather be at the cricket.
+  referee: {
+    'double-kill': ['Double kill.', 'Two, noted.'],
+    'triple-kill': ['Triple kill.', 'Three, I see.'],
+    'quad-kill': ['Quad kill.', 'Four, really.'],
+    'penta-kill': ['Penta kill.', 'Five, good grief.'],
+    'overload': ['Overload.'],
+    'meltdown': ['Meltdown.'],
+    'blackout': ['Blackout.'],
+    'extinction': ['Extinction.'],
+    'killing-spree': ['Killing spree.', 'Somebody\'s keen.'],
+    'rampage': ['Rampage.', 'Do calm down.'],
+    'dominating': ['Dominating.', 'Rather one-sided.'],
+    'unstoppable': ['Unstoppable.', 'Do give it a rest.'],
+    'godlike': ['Godlike.', 'Call the bishop.'],
+    'first-blood': ['First blood.', 'And so it begins.'],
+    'headshot': ['Headshot.', 'Mind the head.', 'Bit personal.'],
+    'jump-shot': ['Jump shot.', 'Feet on the ground.', 'Showing off.'],
+    'comeback': ['Comeback.', 'Well, I never.'],
+    'spawn': ['Play on.', 'Off you go.', 'Try to stay alive.'],
+    'match-point': ['Match point.', 'Match point, at last.'],
+    'one-minute': ['One minute left.'],
+    'overtime': ['Overtime, wonderful.'],
+    'victory': ['Victory, I suppose.', 'You win. Tea?'],
+    'defeat': ['Defeat, bad luck.', 'Lost, naturally.'],
+    'play-of-the-game': ['Play of the game.'],
+    'hill-captured': ['Hill captured.'],
+    'hill-lost': ['Hill lost.'],
+    'hill-moved': ['The hill has moved.'],
+    'water-rising': ['The water is rising.'],
+    'weekly-challenge': ['New weekly challenge.'],
+    'achievement': ['Achievement unlocked.'],
+    'jackpot': ['Jackpot!'],
+  },
+
+  // A sorceress with a front-row seat.
+  villain: {
+    'double-kill': ['Double kill.', 'Two souls!'],
+    'triple-kill': ['Triple kill.', 'Three souls!'],
+    'quad-kill': ['Quad kill!', 'Four souls!'],
+    'penta-kill': ['Penta kill!', 'Five souls!'],
+    'overload': ['Overload!'],
+    'meltdown': ['Meltdown!'],
+    'blackout': ['Blackout.'],
+    'extinction': ['Extinction!'],
+    'killing-spree': ['Killing spree.', 'Such cruelty.'],
+    'rampage': ['Rampage!', 'Let them run.'],
+    'dominating': ['Dominating.', 'Kneel before us.'],
+    'unstoppable': ['Unstoppable!', 'None can save them.'],
+    'godlike': ['Godlike!', 'Rule beside me.'],
+    'first-blood': ['First blood.', 'The first of many.'],
+    'headshot': ['Headshot.', 'Heads will roll.', 'Exquisite.'],
+    'jump-shot': ['Jump shot.', 'Clipped those wings.', 'Fall, little bird.'],
+    'comeback': ['Comeback!', 'As I planned.'],
+    'spawn': ['Rise, my servant.', 'Go. Amuse me.', 'Disappoint me less.'],
+    'match-point': ['Match point.', 'End them.'],
+    'one-minute': ['One minute left.'],
+    'overtime': ['More time to suffer.'],
+    'victory': ['Victory! Bow!', 'Victory is mine!'],
+    'defeat': ['Defeat, you fool.', 'This isn\'t over.'],
+    'play-of-the-game': ['Play of the game!'],
+    'hill-captured': ['The hill is ours.'],
+    'hill-lost': ['They took my hill!'],
+    'hill-moved': ['The hill has moved.'],
+    'water-rising': ['The water rises.'],
+    'weekly-challenge': ['New weekly challenge.'],
+    'achievement': ['Achievement unlocked.'],
+    'jackpot': ['Jackpot!'],
   },
 };
-
-// Variant line texts for a pack's clip (empty = pack doesn't voice this event →
-// audio.ts falls back to the legacy file / procedural / TTS).
-export function announcerVariants(pack: AnnouncerPackId, clip: SoundClipName): string[] {
-  return ANNOUNCER_PACK_LINES[pack]?.[clip] ?? [];
-}
-
-// How many `<clip>_<i>.mp3` files this pack has for the event (0 = none).
-export function announcerVariantCount(pack: AnnouncerPackId, clip: SoundClipName): number {
-  return announcerVariants(pack, clip).length;
-}

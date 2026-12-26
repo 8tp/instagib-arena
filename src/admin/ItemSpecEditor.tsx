@@ -3,8 +3,6 @@
 // from SLOT_ATTRS (game/items/types.ts), the same table the server enforces in
 // prepareAdminItem. Switching the base item clears whatever the new slot can't
 // take. One editor feeds direct mints (Items), code rewards and gifts.
-import '../locker/locker.css';
-import '../economy/economy.css';
 import { useEffect } from 'react';
 import { itemDef } from '../game/items/catalog';
 import { prefetchThumbnails } from '../game/thumbs';
@@ -21,11 +19,11 @@ import { HEX6, draftToSpec, effectsFor, retarget, type SpecDraft } from './spec-
 import { Field, Toggle } from './ui';
 
 const ATTR_LABEL: Record<SlotAttr, string> = {
-  effect: 'Anomalous effect',
+  effect: 'Anomalous',
   kills: 'Tracked',
-  sheen: 'Killstreak sheen',
-  ksEffect: 'Professional effect',
-  festive: 'Festive',
+  sheen: 'Hot Streak sheen',
+  ksEffect: 'Blazing Streak',
+  festive: 'String Lights',
   seed: 'Pattern seed',
   tint: 'Tint',
 };
@@ -37,7 +35,7 @@ function Section({ title, note, children }: { title: string; note?: React.ReactN
       <legend className='sr-only'>{title}</legend>
       <div className='flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1'>
         <span className='adm-section-label'>{title}</span>
-        {note && <span className='text-[12px] text-[var(--adm-ink-3)]'>{note}</span>}
+        {note && <span className='text-[14px] text-[var(--adm-ink-3)]'>{note}</span>}
       </div>
       {children}
     </fieldset>
@@ -63,10 +61,10 @@ export function SpecPreview({ draft, count }: { draft: SpecDraft; count?: number
       <div className='relative w-[176px]'>
         <SpecTile inst={inst} fluid />
         {count != null && count > 1 && (
-          <span className='absolute -bottom-2 -right-2 bg-[var(--adm-rail)] px-1.5 py-0.5 font-mono text-[13px] font-bold text-[#041016]'>×{count}</span>
+          <span className='absolute -bottom-2 -right-2 bg-[var(--adm-rail)] px-1.5 py-0.5 font-mono text-[14px] font-bold text-[#041016]'>×{count}</span>
         )}
       </div>
-      <div className='font-display text-[18px] font-semibold uppercase leading-tight' data-preview-name>
+      <div className='font-display text-[18px] font-semibold leading-tight' data-preview-name>
         {prefix.map((p) => (
           <span key={p.text} style={{ color: p.color }}>
             {p.text}{' '}
@@ -76,14 +74,14 @@ export function SpecPreview({ draft, count }: { draft: SpecDraft; count?: number
           {instBaseName(inst)}
         </span>
       </div>
-      <div className='flex flex-wrap items-center justify-center gap-1.5 text-[12px] text-[var(--adm-ink-2)]'>
+      <div className='flex flex-wrap items-center justify-center gap-1.5 text-[14px] text-[var(--adm-ink-2)]'>
         <TierChip tier={tier} />
         {def && <span>{SLOT_LABEL[def.slot]}</span>}
         {season && <span>· {season.name}</span>}
       </div>
       <TagPills tags={instTags(inst)} />
-      {blurb && <p className='max-w-[240px] text-[12px] italic leading-snug text-[var(--adm-ink-2)]'>“{blurb}”</p>}
-      <div className='flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[12px]'>
+      {blurb && <p className='max-w-[240px] text-[14px] italic leading-snug text-[var(--adm-ink-2)]'>“{blurb}”</p>}
+      <div className='flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[14px]'>
         <span style={{ color: inst.tradable ? 'var(--adm-good)' : 'var(--adm-warn)' }}>{inst.tradable ? 'Tradable' : 'Bound · untradable'}</span>
         {inst.attrs.tint && (
           <span className='flex items-center gap-1 font-mono text-[var(--adm-ink-2)]'>
@@ -128,15 +126,15 @@ export function ItemSpecEditor({ value, onChange, preview = true, count }: { val
         }
       >
         {!any ? (
-          <p className='text-[13px] text-[var(--adm-ink-3)]' data-no-qualities>
+          <p className='text-[14px] text-[var(--adm-ink-3)]' data-no-qualities>
             {slotName}s take no qualities. The one-off fields below still apply.
           </p>
         ) : (
           <div className='grid gap-x-4 gap-y-3 sm:grid-cols-2'>
             {has('effect') && (
-              <Field label='Anomalous effect' hint={slot === 'emote' ? 'taunt-capable only' : undefined} as='div'>
+              <Field label='Anomalous' hint={slot === 'emote' ? 'the ones a taunt can carry' : undefined} as='div'>
                 <Select
-                  label='Anomalous effect'
+                  label='Anomalous'
                   value={d.effect}
                   onChange={(v) => set('effect', v)}
                   options={[{ value: '', label: 'None' }, ...effects.map((e) => ({ value: e.id, label: e.name, hint: e.taunt && slot !== 'emote' ? 'taunt' : undefined }))]}
@@ -165,9 +163,9 @@ export function ItemSpecEditor({ value, onChange, preview = true, count }: { val
               </Field>
             )}
             {has('sheen') && (
-              <Field label='Killstreak sheen' as='div'>
+              <Field label='Hot Streak sheen' as='div'>
                 <Select
-                  label='Killstreak sheen'
+                  label='Hot Streak sheen'
                   value={d.sheen}
                   onChange={(v) => onChange({ ...d, sheen: v, ksEffect: v ? d.ksEffect : '' })}
                   options={[{ value: '', label: 'None' }, ...KS_SHEENS.map((s) => ({ value: s.id, label: s.name, swatch: s.color }))]}
@@ -176,9 +174,9 @@ export function ItemSpecEditor({ value, onChange, preview = true, count }: { val
               </Field>
             )}
             {has('ksEffect') && (
-              <Field label='Professional effect' hint={d.sheen ? 'makes it Professional' : 'pick a sheen first'} as='div'>
+              <Field label='Blazing Streak' hint={d.sheen ? 'makes it a Blazing Streak' : 'pick a sheen first'} as='div'>
                 <Select
-                  label='Professional effect'
+                  label='Blazing Streak'
                   value={d.ksEffect}
                   disabled={!d.sheen}
                   onChange={(v) => set('ksEffect', v)}
@@ -206,13 +204,13 @@ export function ItemSpecEditor({ value, onChange, preview = true, count }: { val
               </Field>
             )}
             {has('tint') && (
-              <Field label='Tint' hint='one-off colour' as='div'>
+              <Field label='Tint' hint='one-off color' as='div'>
                 <span className='flex items-center gap-2'>
                   {/* Empty = a "no colour" swatch over the native picker (still clickable). */}
                   <span className='relative h-[34px] w-11 shrink-0'>
                     <input
                       type='color'
-                      aria-label='Tint colour'
+                      aria-label='Tint color'
                       value={HEX6.test(d.tint) ? d.tint : '#ff4fd8'}
                       onChange={(e) => set('tint', e.target.value)}
                       className='h-full w-full cursor-pointer border border-[var(--adm-line-2)] bg-[var(--adm-plate)] p-0.5'
@@ -246,7 +244,7 @@ export function ItemSpecEditor({ value, onChange, preview = true, count }: { val
             {has('festive') && (
               <div className='flex items-end pb-1.5'>
                 <Toggle checked={d.festive} onChange={(v) => set('festive', v)} field='spec-festive' hint='holiday lights'>
-                  Festive
+                  String Lights
                 </Toggle>
               </div>
             )}
@@ -293,7 +291,7 @@ export function ItemSpecEditor({ value, onChange, preview = true, count }: { val
       {form}
       <aside className='lg:sticky lg:top-[120px] lg:self-start'>
         <div className='adm-section-label mb-2'>Player gets</div>
-        <div className='border border-[var(--adm-line)] bg-[radial-gradient(120%_70%_at_50%_0%,rgba(91,227,255,0.07),transparent_70%)] p-4'>
+        <div className='rounded-[5px] bg-[var(--adm-void)] p-4'>
           <SpecPreview draft={d} count={count} />
         </div>
       </aside>

@@ -25,7 +25,6 @@ import {
   getPlayersTable,
   getRecentMatches,
   getRetention,
-  getWeeklyChallengeStats,
   listFeedback,
   logEvent,
   setAdmin,
@@ -34,9 +33,16 @@ import {
   type AccountInfo,
   type FeedbackStatus,
 } from './db';
+import { economyPace } from './economy-pace';
+import { peopleRoutes } from './admin-people';
 import { adminGrant, adminInventory, adminMint, adminRevoke, itemHistory } from './economy';
-import { adminCodeRedemptions, adminCreateCode, adminListCodes, adminSendGift, adminSetCodeActive, prepareBundle } from './rewards';
-import { WEEKLY_CHALLENGE_FRAG_LIMIT, WEEKLY_CHALLENGE_MAP } from '../src/game/constants';
+import { TOKEN_ACTOR } from './gone';
+import { staffTable } from './casino-book';
+import { whereOpen } from './where-open';
+import { addLetterRoutes } from './letters-routes';
+import { addEventRoutes } from './events-routes';
+import { oneSidedPairs } from './ranked-pairs';
+import { adminCodeRedemptions, adminCreateCode, adminListCodes, adminSetCodeActive, prepareBundle } from './rewards';
 import {
   getConcurrency,
   getEconomyMetrics,
@@ -48,6 +54,10 @@ import {
   searchPlayers,
   startConcurrencySampler,
 } from './admin-metrics';
+import { mailMetrics } from './mail';
+import { flushWrites } from './write-buffer';
+import { hideRun, runsOf, weekStats } from './weekly';
+import { weekOf } from '../src/game/training/weekly';
 
 export const adminRouter = Router();
 
@@ -94,7 +104,7 @@ function tokenOk(req: Request): boolean {
 
 // Synthetic identity for a token caller (never used to mutate — denyToken blocks
 // that — so it never lands in an audit row).
-const TOKEN_ADMIN: AccountInfo = { id: 'api-token', username: 'api-token', isAdmin: true, isVerified: false };
+const TOKEN_ADMIN: AccountInfo = { id: TOKEN_ACTOR, username: TOKEN_ACTOR, isAdmin: true, isVerified: false, isGuest: false };
 
 // The current request's admin account, or null if the caller isn't an admin.
 function currentAdmin(req: Request): AccountInfo | null {
@@ -118,9 +128,14 @@ const requireAdmin = (req: Request, res: Response, next: NextFunction) => {
     next();
     return;
   }
-  res.status(403).json({ error: 'forbidden' });
+  res.status(404).json({ error: 'not_found' }); // as for an address that isn't there (index.ts)
 };
 adminRouter.use(requireAdmin);
+// Telemetry rows wait in memory while matches run; the dashboard sees them all.
+adminRouter.use((_req, _res, next) => {
+  flushWrites();
+  next();
+});
 
 // Guard for state-changing routes: a read-only API token may not mutate — only a
 // real logged-in admin session can. Returns true (and responds 403) when blocked.
@@ -137,6 +152,12 @@ const intParam = (v: unknown, fallback: number): number => {
   const n = typeof v === 'string' ? parseInt(v, 10) : NaN;
   return Number.isFinite(n) ? n : fallback;
 };
+
+// Reports and what is done about them.
+peopleRoutes(adminRouter, (req) => {
+  const { admin } = req as AdminRequest;
+  return { id: admin.id, name: admin.username, ip: clientIp(req) };
+});
 
 // Set/clear a player's verified blue-check (Krunker-style), by username.
 adminRouter.post('/verify', (req, res) => {
@@ -237,7 +258,7 @@ adminRouter.post('/items/mint', (req, res) => {
   res.status(r.ok ? 200 : 400).json(r);
 });
 
-// ── Redeem codes + inbox gifts ───────────────────────────────────────────────
+// ── Redeem codes ─────────────────────────────────────────────────────────────
 adminRouter.get('/codes', (_req, res) => {
   res.json({ codes: adminListCodes() });
 });
@@ -260,21 +281,9 @@ adminRouter.post('/rewards/validate', (req, res) => {
   const r = prepareBundle(((req.body ?? {}) as Record<string, unknown>).reward);
   res.status(r.ok ? 200 : 400).json(r.ok ? { ok: true } : r);
 });
-adminRouter.post('/gifts', (req, res) => {
-  if (denyToken(req, res)) return;
-  const b = (req.body ?? {}) as Record<string, unknown>;
-  let playerId: string | undefined;
-  if (b.all !== true) {
-    const target = resolvePlayer(b.player);
-    if (!target) {
-      res.status(404).json({ ok: false, error: 'not_found' });
-      return;
-    }
-    playerId = target.id;
-  }
-  const r = adminSendGift((req as AdminRequest).admin.id, { playerId, all: b.all === true, title: b.title, body: b.body, reward: b.reward, expiresAt: b.expiresAt });
-  res.status(r.ok ? 200 : 400).json(r);
-});
+
+addLetterRoutes(adminRouter, { denyToken, resolvePlayer, adminId: (req) => (req as AdminRequest).admin.id });
+addEventRoutes(adminRouter, { denyToken, adminId: (req) => (req as AdminRequest).admin.id });
 
 adminRouter.post('/items/revoke', (req, res) => {
   if (denyToken(req, res)) return;
@@ -412,7 +421,8 @@ adminRouter.get('/metrics/matches-by-time', (req, res) => {
 // Economy health: faucets vs sinks per day, case opens by case, market + trades,
 // mint mix by origin / tier, what's held now (?days=7..90, prev-period totals).
 adminRouter.get('/metrics/economy', (req, res) => {
-  res.json({ economy: getEconomyMetrics(intParam(req.query.days, 30)) });
+  const days = Math.max(7, Math.min(90, intParam(req.query.days, 30)));
+  res.json({ economy: { ...getEconomyMetrics(days), pace: economyPace(days) } });
 });
 
 // Engagement: DAU/WAU/MAU, matches by mode, guest share, hour-of-day, top
@@ -462,11 +472,58 @@ adminRouter.get('/metrics/feedback', (req, res) => {
   });
 });
 
-// Weekly-challenge participation this week (+ the fixed run params).
-adminRouter.get('/metrics/weekly', (_req, res) => {
-  res.json({
-    weekly: { ...getWeeklyChallengeStats(), map: WEEKLY_CHALLENGE_MAP, fragLimit: WEEKLY_CHALLENGE_FRAG_LIMIT },
-  });
+// The games corner: bets, paid out, jackpots and the biggest wins of the last days
+// (?days=1..30, default 7), and the switch that closes it for everybody at once.
+let casino: { readonly open: boolean; setOpen: (open: boolean) => void } | null = null;
+export const connectCasino = (floor: NonNullable<typeof casino>): void => { casino = floor; };
+adminRouter.get('/metrics/casino', (req, res) => {
+  const days = Math.max(1, Math.min(30, intParam(req.query.days, 7)));
+  res.json({ isOpen: casino?.open ?? false, off: whereOpen() === 'off', days, ...staffTable(days, Date.now()) });
+});
+adminRouter.post('/casino', (req, res) => {
+  if (denyToken(req, res)) return;
+  const { open } = (req.body ?? {}) as { open?: unknown };
+  if (typeof open !== 'boolean' || !casino) {
+    res.status(400).json({ error: 'bad_request' });
+    return;
+  }
+  casino.setOpen(open);
+  const { admin } = req as AdminRequest;
+  logEvent({ event: open ? 'admin.casino_open' : 'admin.casino_close', actorId: admin.id, actorName: admin.username, ip: clientIp(req) });
+  res.json({ ok: true, isOpen: casino.open });
+});
+
+// Ranked pairs where nearly always the same one wins (see ranked-pairs.ts).
+adminRouter.get('/metrics/ranked-pairs', (_req, res) => {
+  res.json({ pairs: oneSidedPairs(Date.now()) });
+});
+
+// Who took part in a week's challenge (this one's), and which medals they have.
+adminRouter.get('/metrics/weekly', (req, res) => {
+  res.json({ weekly: weekStats(intParam(req.query.week, weekOf(Date.now()))) });
+});
+
+// Every run of a week, hidden ones and guests' included, and what is odd about it:
+// `late` (ms it took too long), `parted` (the browser saw another run).
+adminRouter.get('/weekly/runs', (req, res) => {
+  const week = intParam(req.query.week, weekOf(Date.now()));
+  res.json({ week, runs: runsOf(week) });
+});
+
+// Take somebody off a week's board, or put them back.
+adminRouter.post('/weekly/hide', (req, res) => {
+  if (denyToken(req, res)) return;
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const player = typeof body.id === 'string' ? body.id : '';
+  const week = Number(body.week);
+  const hidden = body.hidden !== false; // default true
+  if (!Number.isInteger(week) || !hideRun(player, week, hidden)) {
+    res.status(404).json({ error: 'not_found' });
+    return;
+  }
+  const admin = (req as AdminRequest).admin;
+  logEvent({ event: hidden ? 'admin.weekly_hide' : 'admin.weekly_show', actorId: admin.id, actorName: admin.username, targetId: player, detail: { week }, ip: clientIp(req) });
+  res.json({ ok: true, id: player, week, hidden });
 });
 
 // Tally a recent slice of matches by game mode + online/offline split — a cheap
@@ -501,6 +558,7 @@ adminRouter.get('/metrics/report', (req, res) => {
     timeseries: getMetricsTimeseries(days),
     recentModeBreakdown: modeBreakdown(sample),
     funnel: getFunnel(days),
-    weekly: { ...getWeeklyChallengeStats(), map: WEEKLY_CHALLENGE_MAP, fragLimit: WEEKLY_CHALLENGE_FRAG_LIMIT },
+    mail: mailMetrics(days),
+    weekly: weekStats(weekOf(Date.now())),
   });
 });

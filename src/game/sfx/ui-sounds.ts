@@ -1,6 +1,7 @@
 // ── Menu / UI cue synthesis ───────────────────────────────────────────────────
 // Every deck + rewards cue as a few oscillator / noise nodes — no assets, so the
-// whole bank costs nothing to load and always plays instantly. Pure WebAudio on
+// whole bank costs nothing to load and always plays instantly. Cues in UI_SAMPLES
+// have a recorded sound; what is here plays until its file has arrived. Pure WebAudio on
 // a BaseAudioContext, so the same code renders in an OfflineAudioContext for
 // loudness checks. The live context, the bus level and the gesture rules live
 // in src/game/audio.ts (UiSoundBank); this file only knows how each cue sounds.
@@ -9,6 +10,8 @@
 // around -22 dBFS before the bus trim; the big moments (level up, legendary
 // unlock) stay under about -12 dBFS. The bus runs through a soft compressor so
 // a fast run of cues can never stack into a spike.
+
+import type { SampleName } from './samples';
 
 export type UiSoundName =
   // Deck chrome
@@ -26,16 +29,38 @@ export type UiSoundName =
   | 'purchase' // ka-ching
   | 'caseTick' // detail: 0..1 spin progress (slightly brightens toward the stop)
   | 'caseReveal'
+  | 'caseOpen' // the lid: a recorded sound (samples.ts), this is its stand-in
   // Rewards
   | 'xpTick' // detail: the line index (pitch climbs a pentatonic ladder)
   | 'levelUp'
+  // Coins, case meter, case opening, locker, menu (recorded: UI_SAMPLES below)
+  | 'coinIn' // detail: which coin of the run, 0, 1, 2…: each is a little higher
+  | 'coinOut' // detail: which coin of the run: each is a little lower
+  | 'coinNo' // not enough
+  | 'pip' // detail: which pip of the case meter, 0, 1, 2
+  | 'pipFull'
+  | 'crateDrop'
+  | 'crateRattle'
+  | 'crateShot' // a rail through a wooden crate that falls apart
+  | 'reelTick' // detail: 0 = full speed … 1 = the last cell (heavier as it slows)
+  | 'reelLand'
+  | 'reveal' // detail: 0 Common … 6 Unobtainable (TIER_RANK), 7 Anomalous
+  | 'equipHat'
+  | 'equipGun'
+  | 'equipName'
+  | 'slabPress'
+  | 'slabHover'
+  | 'menuWhoosh'
+  | 'headLand' // a head on a map in the vote. detail: 1 yours, 0 somebody else's
+  | 'mapWins' // the vote is over, one map takes the middle
+  | 'matchOn' // its photo fills the screen: the match is next
   | 'unlock' // detail: rarity index 0..3 → the matching variant below
   | 'unlockCommon'
   | 'unlockRare'
   | 'unlockEpic'
   | 'unlockLegendary'
   | 'countdownTick' // detail: seconds left (1 = the last, higher tick)
-  | 'stamp'; // a heavy slam; detail > 0 victory colour, < 0 defeat colour
+  | 'stamp'; // goal or achievement done, a case landing; detail > 0 adds victory's chord, < 0 defeat's
 
 export const UI_SOUND_NAMES: readonly UiSoundName[] = [
   'uiHover',
@@ -51,8 +76,29 @@ export const UI_SOUND_NAMES: readonly UiSoundName[] = [
   'purchase',
   'caseTick',
   'caseReveal',
+  'caseOpen',
   'xpTick',
   'levelUp',
+  'coinIn',
+  'coinOut',
+  'coinNo',
+  'pip',
+  'pipFull',
+  'crateDrop',
+  'crateRattle',
+  'crateShot',
+  'reelTick',
+  'reelLand',
+  'reveal',
+  'equipHat',
+  'equipGun',
+  'equipName',
+  'slabPress',
+  'slabHover',
+  'menuWhoosh',
+  'headLand',
+  'mapWins',
+  'matchOn',
   'unlock',
   'unlockCommon',
   'unlockRare',
@@ -73,6 +119,10 @@ const GESTURE_CUES: ReadonlySet<UiSoundName> = new Set<UiSoundName>([
   'uiToggle',
   'tabSwitch',
   'equip',
+  'equipHat',
+  'equipGun',
+  'equipName',
+  'slabPress',
 ]);
 // ('purchase' is not here: it plays on the server's reply and from the rewards
 // reveal's timers — never inside the click itself.)
@@ -80,6 +130,44 @@ const GESTURE_CUES: ReadonlySet<UiSoundName> = new Set<UiSoundName>([
 export function isGestureUiSound(name: UiSoundName): boolean {
   return GESTURE_CUES.has(name);
 }
+
+/** How a cue plays its recorded sound. `st` = semitones, `vol` = level, `which` = a fixed variant (from 1). */
+type UiSample = { file: SampleName; st?: (detail: number) => number; vol?: (detail: number) => number; which?: (detail: number) => number };
+
+const upTo = (max: number, x: number) => Math.max(0, Math.min(max, x));
+
+/** Each tier a step louder than the one below (the files are all the same loudness). */
+const REVEAL_VOL = [0.39, 0.5, 0.59, 0.63, 0.71, 0.83, 0.96, 0.75];
+
+export const UI_SAMPLES: Partial<Record<UiSoundName, UiSample>> = {
+  caseOpen: { file: 'case-open' },
+  levelUp: { file: 'level-up' },
+  coinIn: { file: 'coin-in', st: (i) => 0.7 * upTo(12, i) },
+  coinOut: { file: 'coin-out', st: (i) => -0.5 * upTo(12, i) },
+  coinNo: { file: 'coin-no' },
+  pip: { file: 'pip', st: (i) => 2 * upTo(5, i) },
+  pipFull: { file: 'pip-full' },
+  crateDrop: { file: 'crate-drop' },
+  crateRattle: { file: 'crate-rattle' },
+  crateShot: { file: 'crate-shot' },
+  reelTick: { file: 'reel-tick', st: (p) => 2 - 5 * upTo(1, p), vol: (p) => 0.6 + 0.6 * upTo(1, p) },
+  reelLand: { file: 'reel-land' },
+  reveal: { file: 'reveal', which: (r) => 1 + upTo(7, Math.round(r)), vol: (r) => REVEAL_VOL[upTo(7, Math.round(r))] },
+  equipHat: { file: 'equip-hat' },
+  equipGun: { file: 'equip-gun' },
+  equipName: { file: 'equip-name' },
+  slabPress: { file: 'slab-press' },
+  slabHover: { file: 'slab-hover' },
+  menuWhoosh: { file: 'menu-whoosh' },
+  // The vote: other cues' files at a level of their own.
+  headLand: { file: 'pip', st: (mine) => 2 * upTo(1, mine), vol: (mine) => (mine > 0 ? 1.25 : 0.9) },
+  mapWins: { file: 'pip-full', vol: () => 1.1 },
+  matchOn: { file: 'equip-gun', vol: () => 1.25 },
+  stamp: { file: 'stamp' },
+};
+
+/** Seconds before the same cue may sound again: a pointer swept over a list, or coins landing together, stays one sound. */
+export const UI_MIN_GAP: Partial<Record<UiSoundName, number>> = { slabHover: 0.05, coinIn: 0.03, coinOut: 0.03, reelTick: 0.03 };
 
 export const RARITY_UNLOCK: readonly UiSoundName[] = ['unlockCommon', 'unlockRare', 'unlockEpic', 'unlockLegendary'];
 
@@ -119,7 +207,7 @@ function tone(
 // A 1 s white-noise buffer per context, reused by every noise voice (started at
 // a random offset so consecutive ticks don't share a grain).
 const noiseCache = new WeakMap<Ctx, AudioBuffer>();
-function noiseBuffer(ctx: Ctx): AudioBuffer {
+export function noiseBuffer(ctx: Ctx): AudioBuffer {
   let b = noiseCache.get(ctx);
   if (!b) {
     b = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
@@ -189,6 +277,22 @@ function sparkle(ctx: Ctx, dest: AudioNode, t0: number, count: number, hi: numbe
 // is musical rather than a chromatic whine).
 const PENTA = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28];
 const semi = (base: number, n: number) => base * Math.pow(2, n / 12);
+
+/** Knuckle on wood: a short low body and a soft tap. The stand-in for most things you can pick up. */
+function knock(ctx: Ctx, dest: AudioNode, t0: number, f: number, peak: number, dur = 0.07) {
+  tone(ctx, dest, t0, { f0: f * 1.25, f1: f * 0.8, dur, peak, attack: 0.002 });
+  noise(ctx, dest, t0, { f0: f * 5, q: 1, dur: 0.012, peak: peak * 0.5 });
+}
+
+/** The chord over a win (or loss) stamp. */
+export function stampColour(ctx: Ctx, dest: AudioNode, t0: number, detail: number) {
+  if (detail > 0) {
+    pad(ctx, dest, t0 + 0.03, [523.25, 659.25, 783.99], 0.6, 0.035, 0.012);
+    brass(ctx, dest, t0 + 0.03, 1046.5, 0.45, 0.04, 3000);
+  } else if (detail < 0) {
+    pad(ctx, dest, t0 + 0.03, [196, 233.08, 293.66], 0.7, 0.045, 0.015);
+  }
+}
 
 /* ── Cues ───────────────────────────────────────────────────────────────── */
 
@@ -270,6 +374,10 @@ export function playUiCue(ctx: Ctx, dest: AudioNode, name: UiSoundName, t0: numb
       brass(ctx, dest, t0 + 0.08, 1175, 0.34, 0.08);
       tone(ctx, dest, t0 + 0.08, { f0: 1568, dur: 0.3, peak: 0.03, attack: 0.01 });
       break;
+    case 'caseOpen':
+      playUiCue(ctx, dest, 'equip', t0);
+      playUiCue(ctx, dest, 'modalOpen', t0 + 0.2);
+      break;
     case 'xpTick': {
       const i = Math.max(0, Math.min(PENTA.length - 1, Math.round(detail)));
       const f = semi(587, PENTA[i]);
@@ -289,6 +397,70 @@ export function playUiCue(ctx: Ctx, dest: AudioNode, name: UiSoundName, t0: numb
       sparkle(ctx, dest, tHold + 0.05, 4, 4186, 2637, 0.05, 0.02);
       break;
     }
+    case 'coinIn':
+    case 'coinOut': {
+      const f = semi(1900, name === 'coinIn' ? 0.7 * upTo(12, detail) : -0.5 * upTo(12, detail));
+      tone(ctx, dest, t0, { f0: jit(f, 0.01), dur: 0.05, peak: 0.04 });
+      tone(ctx, dest, t0, { f0: f * 1.52, dur: 0.03, peak: 0.02 });
+      noise(ctx, dest, t0, { f0: 3200, q: 1.5, dur: 0.008, peak: 0.04 });
+      break;
+    }
+    case 'coinNo':
+      knock(ctx, dest, t0, 170, 0.12);
+      knock(ctx, dest, t0 + 0.1, 150, 0.1);
+      break;
+    case 'pip':
+      knock(ctx, dest, t0, semi(420, 2 * upTo(5, detail)), 0.09, 0.05);
+      break;
+    case 'pipFull':
+    case 'reelLand':
+      knock(ctx, dest, t0, 150, 0.18, 0.12);
+      knock(ctx, dest, t0 + 0.05, 420, 0.07);
+      break;
+    case 'crateDrop':
+      knock(ctx, dest, t0, 95, 0.22, 0.16);
+      break;
+    case 'crateRattle':
+      for (const dt of [0, 0.09, 0.17]) knock(ctx, dest, t0 + dt, jit(240, 0.12), 0.07);
+      break;
+    case 'crateShot':
+      noise(ctx, dest, t0, { type: 'lowpass', f0: 6000, f1: 500, dur: 0.18, peak: 0.2 });
+      for (const dt of [0.12, 0.2, 0.31, 0.45]) knock(ctx, dest, t0 + dt, jit(230, 0.25), 0.1);
+      break;
+    case 'reelTick':
+      knock(ctx, dest, t0, semi(700, 2 - 5 * upTo(1, detail)), 0.05, 0.03);
+      break;
+    case 'reveal':
+      if (detail >= 7) playUiCue(ctx, dest, 'unlockEpic', t0);
+      else playUiCue(ctx, dest, RARITY_UNLOCK[Math.floor(upTo(6, detail) / 1.75)], t0);
+      break;
+    case 'equipHat':
+      noise(ctx, dest, t0, { type: 'lowpass', f0: 700, dur: 0.07, peak: 0.12, attack: 0.008 });
+      break;
+    case 'equipGun':
+      playUiCue(ctx, dest, 'equip', t0);
+      break;
+    case 'equipName':
+      knock(ctx, dest, t0, 900, 0.06, 0.04);
+      break;
+    case 'slabPress':
+      knock(ctx, dest, t0, jit(210, 0.03), 0.1, 0.05);
+      break;
+    case 'slabHover':
+      knock(ctx, dest, t0, jit(520, 0.04), 0.025, 0.03);
+      break;
+    case 'menuWhoosh':
+      noise(ctx, dest, t0, { f0: 350, f1: 1100, q: 0.8, dur: 0.22, peak: 0.05, attack: 0.09 });
+      break;
+    case 'headLand':
+      playUiCue(ctx, dest, 'pip', t0, upTo(1, detail));
+      break;
+    case 'mapWins':
+      playUiCue(ctx, dest, 'pipFull', t0);
+      break;
+    case 'matchOn':
+      playUiCue(ctx, dest, 'equipGun', t0);
+      break;
     case 'unlock':
       playUiCue(ctx, dest, RARITY_UNLOCK[Math.max(0, Math.min(3, Math.round(detail)))], t0);
       break;
@@ -348,12 +520,7 @@ export function playUiCue(ctx: Ctx, dest: AudioNode, name: UiSoundName, t0: numb
       tone(ctx, dest, t0, { f0: 120, f1: 45, dur: 0.34, peak: 0.22, attack: 0.003 });
       noise(ctx, dest, t0, { type: 'lowpass', f0: 900, dur: 0.09, peak: 0.13 });
       noise(ctx, dest, t0, { f0: 2400, q: 6, dur: 0.16, peak: 0.03 });
-      if (detail > 0) {
-        pad(ctx, dest, t0 + 0.03, [523.25, 659.25, 783.99], 0.6, 0.035, 0.012);
-        brass(ctx, dest, t0 + 0.03, 1046.5, 0.45, 0.04, 3000);
-      } else if (detail < 0) {
-        pad(ctx, dest, t0 + 0.03, [196, 233.08, 293.66], 0.7, 0.045, 0.015);
-      }
+      stampColour(ctx, dest, t0, detail);
       break;
     }
   }

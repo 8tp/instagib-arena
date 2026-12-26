@@ -4,9 +4,8 @@ import * as THREE from 'three';
 // One MeshStandardMaterial program for every hat / face / back item, driven by
 // the per-vertex channels the Kit writes (see kit.ts): tint mode (fixed /
 // wearer accent / admin-repaintable paint), roughness, metalness, emissive
-// strength and an fx kind (festive twinkle, hard-light pulse). Flat shading
-// (derivative normals) + double-sided: hard-surface facets everywhere and thin
-// cloth/brims render from both sides with no normal bookkeeping.
+// strength and an fx kind (festive twinkle, hard-light pulse). Double-sided:
+// thin cloth and brims show from both sides.
 //
 // A material instance is per worn item (its accent/tint uniforms differ);
 // they all hash to ONE compiled program (customProgramCacheKey).
@@ -18,6 +17,8 @@ export type WearUniforms = {
   uTime: { value: number };
   uLift: { value: number }; // emissive lift on accent surfaces (matches the armour)
   uCalm: { value: number }; // reduced effects: no twinkle / shimmer
+  uEye: { value: THREE.Color }; // the light of the wearer's eyes, for glass over them
+  uForce: { value: number }; // 1 = 'paint' takes the wearer's colour (capes under a team / highlight colour)
 };
 
 function inject(this: THREE.MeshStandardMaterial, shader: THREE.WebGLProgramParametersWithUniforms) {
@@ -39,6 +40,8 @@ function inject(this: THREE.MeshStandardMaterial, shader: THREE.WebGLProgramPara
         'uniform float uTime;',
         'uniform float uLift;',
         'uniform float uCalm;',
+        'uniform float uForce;',
+        'uniform vec3 uEye;',
       ].join('\n'),
     )
     .replace(
@@ -48,10 +51,13 @@ function inject(this: THREE.MeshStandardMaterial, shader: THREE.WebGLProgramPara
         'float wFx = floor(vWMat.x * 0.25 + 0.01);',
         'float wT = vWMat.x - wFx * 4.0;',
         'float wAcc = 1.0 - step(0.5, abs(wT - 1.0));',
-        'float wPaint = step(1.5, wT) * uHasTint;',
+        'float wEye = step(2.5, wT);',
+        'float wForce = step(1.5, wT) * (1.0 - wEye) * uForce;',
+        'float wPaint = step(1.5, wT) * (1.0 - wEye) * uHasTint;',
         'float wL = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));',
         'diffuseColor.rgb = mix(diffuseColor.rgb, uTint * clamp(0.3 + 1.7 * wL, 0.3, 1.25), wPaint);',
         'diffuseColor.rgb *= mix(vec3(1.0), uAccent * 1.12, wAcc);',
+        'diffuseColor.rgb = mix(diffuseColor.rgb, uAccent, wForce);',
       ].join('\n'),
     )
     .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vWMat.y;')
@@ -71,8 +77,8 @@ function inject(this: THREE.MeshStandardMaterial, shader: THREE.WebGLProgramPara
         '  float wSc = 0.5 + 0.5 * sin(vWObj.y * 38.0 - uTime * 3.2);',
         '  wEm *= 0.8 + (0.16 * sin(uTime * 2.1) + 0.3 * wSc * wSc * wSc) * (1.0 - uCalm);',
         '}',
-        'totalEmissiveRadiance += diffuseColor.rgb * wEm;',
-        'totalEmissiveRadiance += uAccent * (uLift * wAcc);',
+        'totalEmissiveRadiance += diffuseColor.rgb * wEm * mix(vec3(1.0), uEye, wEye);',
+        'totalEmissiveRadiance += uAccent * (uLift * max(wAcc, wForce));',
       ].join('\n'),
     );
 }
@@ -85,18 +91,19 @@ export function createWearMaterial(): { material: THREE.MeshStandardMaterial; un
     uTime: { value: 0 },
     uLift: { value: 0.18 },
     uCalm: { value: 0 },
+    uEye: { value: new THREE.Color(1, 1, 1) },
+    uForce: { value: 0 },
   };
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 1,
     metalness: 1,
-    flatShading: true,
     side: THREE.DoubleSide,
     envMapIntensity: 1.0,
   });
   material.name = 'wearable';
   material.userData.wearUniforms = uniforms;
   material.onBeforeCompile = inject;
-  material.customProgramCacheKey = () => 'ig-wearable-v1';
+  material.customProgramCacheKey = () => 'ig-wearable-v3';
   return { material, uniforms };
 }

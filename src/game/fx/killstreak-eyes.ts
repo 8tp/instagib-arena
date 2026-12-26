@@ -27,7 +27,8 @@ const N = 32; // 16 per eye
 const PER = N / 2;
 export const KS_MIN_STREAK = 5;
 
-// Head-socket frame (child of `headTop`): the visor's front is +Z. Eye slits
+// This group's own frame (on `headTop`, turned to face the front): the visor's
+// front is +Z. Eye slits
 // sit ±EX to the sides, EY below the crown, just proud of the visor at EZ.
 const EX = 0.052;
 const EY = -0.141;
@@ -58,6 +59,7 @@ export class KillstreakEyes {
 
   constructor() {
     this.group.name = 'ks-eyes';
+    this.group.rotation.y = Math.PI; // the recipes face +Z, the robot faces −Z
     this.group.visible = false;
     this.u = THREE.UniformsUtils.merge([THREE.UniformsLib.fog]) as SharedUniforms & Record<string, THREE.IUniform>;
     this.u.uAtlas = { value: unusualAtlas() };

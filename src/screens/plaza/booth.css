@@ -1,0 +1,42 @@
+/* The window at a car, drawn at 1440x810: as high as the trade window. */
+.pb { display: grid; grid-template-columns: minmax(0, 1fr) calc(330 * var(--u)); gap: calc(26 * var(--u)); align-content: end; align-items: end; padding-bottom: calc(24 * var(--u)); }
+.pad-on .pb { padding-bottom: calc(34 * var(--u)); } /* room for the row that says what the buttons do */
+.pb-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(10 * var(--u)); min-width: 0; }
+.pb-side > header { display: flex; align-items: center; justify-content: space-between; gap: calc(20 * var(--u)); min-height: calc(44 * var(--u)); }
+.pb-side > header > .k-tabs { gap: calc(8 * var(--u)); }
+.pb-side > header > .k-coins { font: var(--k-bold) var(--k-mid) / 1 var(--k-font); }
+.pb .pz-title { min-width: 0; font-size: calc(38 * var(--u)); }
+.pb .pz-bag, .pb .pz-acts { position: relative; inset: auto; width: auto; }
+.pb .pz-bag { --pic: calc(74 * var(--u)); --face: calc(56 * var(--u)); }
+.pb .pz-shelf { min-height: calc(157 * var(--u)); }
+.pb .pz-shelf > .pz-thing { width: calc(128 * var(--u)); }
+.pb .pz-face { flex-wrap: wrap; align-content: center; gap: calc(3 * var(--u)) calc(8 * var(--u)); }
+.pb .pz-face > b { flex: 1 0 100%; -webkit-line-clamp: 1; }
+.pb .pz-face em { display: none; } /* its slab has the color, the panel the word */
+.pb .pz-face > .k-coins { font-size: 1.06em; }
+.pb .pz-shelf > :has(.k-paper) .pz-pic { opacity: 1; }
+.pb .pz-acts { flex-wrap: nowrap; gap: var(--k-gap-s); min-height: calc(54 * var(--u)); }
+.pb .pz-acts > .k-slab { flex: none; min-width: calc(150 * var(--u)); justify-content: center; }
+
+.pb-one { position: relative; }
+.pb-one > div { position: relative; display: grid; gap: calc(9 * var(--u)); padding: calc(15 * var(--u)) calc(18 * var(--u)) calc(22 * var(--u)); border-radius: var(--k-round); background: linear-gradient(var(--lip), var(--lip)) 0 100% / 100% calc(6 * var(--u)) no-repeat rgba(var(--k-ink-rgb), 0.86); pointer-events: auto; }
+.pb-one h3 { margin: 0; overflow: hidden; font: var(--k-bold) var(--k-group) / 1.1 var(--k-font); text-overflow: ellipsis; white-space: nowrap; }
+.pb-one p { margin: 0; }
+.pb-one > div > .k-slab { margin-top: calc(6 * var(--u)); justify-content: center; }
+.pb-one .k-slab .k-name { display: flex; align-items: center; gap: 0.55em; }
+.pb-line { display: flex; align-items: center; justify-content: space-between; font: var(--k-bold) var(--k-control) / 1.2 var(--k-font); }
+.pb-no { padding: calc(12 * var(--u)) 0 calc(4 * var(--u)); font: var(--k-bold) var(--k-mid) / 1.1 var(--k-font); }
+.pb-usual { min-height: calc(38 * var(--u)); }
+.pb-one dl { display: grid; gap: calc(6 * var(--u)); margin: 0; font-size: var(--k-control); }
+.pb-one dl > div { display: flex; justify-content: space-between; }
+.pb-one dd { margin: 0; }
+
+/* You with it on, behind the panel's edge */
+.pb-on { position: absolute; left: 0; right: 0; bottom: calc(100% - 26 * var(--u)); height: calc(300 * var(--u)); display: flex; align-items: flex-end; justify-content: center; pointer-events: none; animation: pb-on 220ms cubic-bezier(0.2, 0.9, 0.3, 1.25); transform-origin: 50% 100%; }
+.pb-on::before { content: ''; position: absolute; left: 50%; bottom: 0; width: calc(330 * var(--u)); height: calc(300 * var(--u)); translate: -50% 0; background: radial-gradient(closest-side, color-mix(in srgb, var(--q), transparent 45%), transparent); }
+.pb-on > * { position: relative; max-width: 100%; max-height: 100%; object-fit: contain; filter: drop-shadow(0 calc(6 * var(--u)) calc(9 * var(--u)) rgba(30, 14, 42, 0.5)); }
+.pb-on.is-thing { height: calc(180 * var(--u)); bottom: calc(100% + 6 * var(--u)); }
+@keyframes pb-on { from { transform: translateY(calc(16 * var(--u))) scale(0.96); opacity: 0; } }
+
+.pm-car { position: absolute; left: 50%; top: 66%; translate: -50% 0; z-index: 30; margin: 0; animation: pm-in 160ms cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+.pm-car > span { display: inline-flex; align-items: center; gap: calc(11 * var(--u)); }

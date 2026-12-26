@@ -6,16 +6,9 @@
 // spatialised from the replay camera (the listener pose follows it), goes through
 // the SFX bus (so master / SFX volume + mute apply), and is silent until the
 // caller has started the replay treatment (`SoundManager.replayBegin`).
-import type { SoundClipName, SoundManager } from './audio';
+import type { SoundManager } from './audio';
+import { MULTI_VOICE } from './medals';
 import type { ReplaySfx } from './replay';
-
-// Announcer line for a multi-kill chain, by running count.
-const CHAIN_LINE: Record<number, SoundClipName> = {
-  2: 'double-kill',
-  3: 'triple-kill',
-  4: 'quad-kill',
-  5: 'penta-kill',
-};
 
 export function makeReplaySfx(audio: SoundManager, opts: { announcer?: boolean } = {}): ReplaySfx {
   return {
@@ -29,11 +22,11 @@ export function makeReplaySfx(audio: SoundManager, opts: { announcer?: boolean }
       if (!star) return;
       // The star's own hit confirm (a higher double tick on a headshot)…
       audio.hitConfirm(k.headshot, 0.55);
-      // …and, in Play of the Match, the announcer's callout for the chain.
+      // …and, in Play of the Match, the chain's sting and callout.
+      if (chain >= 2) audio.medalSting('multi', chain);
       if (opts.announcer === false) return;
-      const line = CHAIN_LINE[Math.min(5, chain)];
-      if (chain >= 2 && line) audio.play(line, 0.9);
-      else if (k.headshot) audio.play('headshot', 0.8);
+      if (chain >= 2 && MULTI_VOICE[chain]) audio.say(MULTI_VOICE[chain], { volume: 0.9 });
+      else if (chain < 2 && k.headshot) audio.say('headshot', { volume: 0.8 });
     },
     move(kind, x, y, z, strength, star) {
       audio.replayMove(kind, x, y, z, strength, star);

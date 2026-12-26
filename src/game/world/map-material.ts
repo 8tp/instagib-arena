@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { patchPoolShader } from '../water/shade';
 
 // ─────────────────────────────────────────────────────────────────────────
 // Lightmapped arena material: a MeshStandardMaterial whose lighting is split
@@ -172,8 +173,10 @@ let beginSrc: string | null = null;
 let mapsSrc: string | null = null;
 
 // Patch a standard material in place. Its lightMap (channel 1, uv1) must be
-// the baked atlas; lightMapIntensity = the bake's encode scale.
-export function applyMapShading(mat: THREE.MeshStandardMaterial, shading: MapShading): void {
+// the baked atlas; lightMapIntensity = the bake's encode scale. `pool` = the
+// water uniforms on a map that has any (water/shade.ts); other maps compile
+// exactly the program they always did.
+export function applyMapShading(mat: THREE.MeshStandardMaterial, shading: MapShading, pool?: Record<string, THREE.IUniform> | null): void {
   beginSrc ??= patchedBegin();
   mapsSrc ??= patchedMaps();
   mat.onBeforeCompile = (shader) => {
@@ -193,6 +196,7 @@ export function applyMapShading(mat: THREE.MeshStandardMaterial, shading: MapSha
 }
 #include <opaque_fragment>`,
       );
+    if (pool) patchPoolShader(shader, pool);
   };
-  mat.customProgramCacheKey = () => 'arena-lightmapped-v4';
+  mat.customProgramCacheKey = () => (pool ? 'arena-lightmapped-v4-pool' : 'arena-lightmapped-v4');
 }

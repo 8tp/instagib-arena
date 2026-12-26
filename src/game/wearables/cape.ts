@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { fxFlags } from '../fx/fx-settings';
+import type { Form } from './form';
 import type { Surf, V3 } from './kit';
 import type { CapeSpec } from './spec';
 
@@ -22,6 +23,12 @@ const DRAG = 1.15; // air drag (1/s)
 const DAMP60 = 0.988; // velocity kept per 1/60 s
 const PLEATS = 3;
 const PLEAT_AMP = 0.016;
+export const CAPE_TOP = 1.392; // the pinned row, under the mantle's edge
+const WX = 9;
+const WY = 25;
+const BACK_Y = 0.86;
+const BACK_DY = 0.025;
+const CLEAR = 0.014; // the pleats swing this far in
 const MAX_BACK = 0.46; // chest-frame z (the back plate is at ~0.2)
 const MAX_SIDE = 0.36; // |x| — the shoulder line
 
@@ -31,6 +38,8 @@ const _v = new THREE.Vector3();
 
 export class CapeSim {
   readonly mesh: THREE.Mesh;
+  // The wearer's back: how far out it is, across (0–0.2 m) and up (from BACK_Y).
+  private readonly wall = new Float32Array(WX * WY);
   private readonly C: number;
   private readonly R: number;
   private readonly N: number;
@@ -45,17 +54,26 @@ export class CapeSim {
   private readonly ru: Float32Array; // render column u
   private readonly rv: Float32Array; // render row v
   private readonly posAttr: THREE.BufferAttribute;
+  private readonly norAttr: THREE.BufferAttribute;
   private readonly inv = new THREE.Matrix4();
   private readonly W = new THREE.Matrix4();
   private reset = true;
   private t = 0;
   private readonly origin: V3;
-  private readonly topY: number;
   private readonly low: boolean;
 
-  constructor(spec: CapeSpec, origin: V3, low: boolean, material: THREE.Material) {
+  constructor(spec: CapeSpec, origin: V3, low: boolean, material: THREE.Material, form: Form) {
     this.origin = origin;
-    this.topY = spec.top[1];
+    // Each point holds the furthest part of the back near it, so the cloth between
+    // two points clears an edge or a fin there.
+    const raw = this.wall.map((_, k) => Math.max(form.back((k % WX) * 0.025, Math.min(CAPE_TOP, BACK_Y + Math.floor(k / WX) * BACK_DY)), 0.08));
+    for (let j = 0; j < WY; j++) {
+      for (let i = 0; i < WX; i++) {
+        let z = 0;
+        for (let q = Math.max(0, j - 1); q <= Math.min(WY - 1, j + 1); q++) for (let c = Math.max(0, i - 1); c <= Math.min(WX - 1, i + 1); c++) z = Math.max(z, raw[q * WX + c]);
+        this.wall[j * WX + i] = z;
+      }
+    }
     this.low = low;
     const C = (this.C = low ? 4 : 6);
     const R = (this.R = low ? 5 : 7);
@@ -67,8 +85,8 @@ export class CapeSim {
       for (let i = 0; i < C; i++) {
         const u = i / (C - 1);
         const x = (u - 0.5) * w;
-        const y = spec.top[1] - spec.length * v;
-        const z = spec.top[2] + 0.034 * Math.min(1, v * 5) - 1.3 * x * x * (1 - v);
+        const y = CAPE_TOP - spec.length * v;
+        const z = Math.max(this.backAt(Math.abs(x), y) + (j ? CLEAR : 0.006), j ? this.backAt(Math.abs(x), CAPE_TOP - 0.06) + 0.012 : 0);
         const k = (j * C + i) * 3;
         this.restL[k] = x - origin[0];
         this.restL[k + 1] = y - origin[1];
@@ -110,7 +128,7 @@ export class CapeSim {
     const rows: { v: number; s: Surf }[] = [];
     const RR = low ? 6 : 10;
     for (let r = 0; r < RR; r++) {
-      const v = r / (RR - 1);
+      const v = Math.pow(r / (RR - 1), 1.3); // closer together where it leaves the back
       rows.push({ v, s: bandAt(v + 1e-6) });
     }
     for (let b = 1; b < bands.length; b++) {
@@ -157,6 +175,9 @@ export class CapeSim {
     this.posAttr = new THREE.BufferAttribute(position, 3);
     this.posAttr.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('position', this.posAttr);
+    this.norAttr = new THREE.BufferAttribute(new Float32Array(nv * 3), 3);
+    this.norAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('normal', this.norAttr);
     geo.setAttribute('color', new THREE.BufferAttribute(color, 3));
     geo.setAttribute('aMat', new THREE.BufferAttribute(mat, 4));
     geo.setIndex(index);
@@ -166,6 +187,17 @@ export class CapeSim {
     this.mesh.castShadow = true;
     this.mesh.userData.shared = true; // freed by dispose(), not Game.disposeScene()
     this.writeRest();
+  }
+
+  private backAt(ax: number, y: number): number {
+    const u = Math.min(WX - 1.001, ax / 0.025);
+    const v = Math.min(WY - 1.001, Math.max(0, (y - BACK_Y) / BACK_DY));
+    const i = Math.floor(u);
+    const j = Math.floor(v);
+    const w = this.wall;
+    const lo = w[j * WX + i] + (w[j * WX + i + 1] - w[j * WX + i]) * (u - i);
+    const hi = w[(j + 1) * WX + i] + (w[(j + 1) * WX + i + 1] - w[(j + 1) * WX + i]) * (u - i);
+    return lo + (hi - lo) * (v - j);
   }
 
   // Show the rest shape (before the first update / when not simulated).
@@ -192,6 +224,7 @@ export class CapeSim {
       }
     }
     this.posAttr.needsUpdate = true;
+    this.shade();
   }
 
   // Mark for a snap back to rest on the next active update (respawn, teleport).
@@ -200,7 +233,7 @@ export class CapeSim {
   }
 
   // `socket` = the back socket (world matrix must be current). `spheres` are
-  // world-space leg colliders (x, y, z, r) × `nSph`. `active` false = frozen
+  // world-space colliders (x, y, z, r) × `nSph`. `active` false = frozen
   // (hidden / gibbed): skip the sim and reset on the next active frame.
   update(dt: number, socket: THREE.Object3D, wind: Wind, spheres: Float32Array, nSph: number, active: boolean): void {
     if (!active) {
@@ -328,18 +361,12 @@ export class CapeSim {
       const ly = e[1] * x + e[5] * y + e[9] * z + e[13] + oy;
       let lz = e[2] * x + e[6] * y + e[10] * z + e[14] + oz;
       const ax = Math.abs(lx);
-      let zb: number;
-      if (ly > this.topY + 0.01) zb = 0.15;
-      else if (ly > 1.2) {
-        const t = Math.min(1, Math.max(0, (ax - 0.075) / 0.05));
-        zb = 0.215 - 0.07 * t;
-      } else if (ly > 0.9) zb = 0.18;
-      else zb = 0.1;
+      const zb = ly > BACK_Y ? this.backAt(ax, ly) + CLEAR : 0.1;
       // Silhouette cap (fairness): the cloth never billows more than ~0.26 m
       // behind the back or past the shoulders.
       let cx = lx;
       let moved = false;
-      if (lz < zb && ax < 0.3) {
+      if (lz < zb && ax < 0.2) {
         lz = zb;
         moved = true;
       }
@@ -443,10 +470,55 @@ export class CapeSim {
         }
         a[o] = e[0] * x + e[4] * y + e[8] * z + e[12];
         a[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
-        a[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+        const lz = e[2] * x + e[6] * y + e[10] * z + e[14];
+        const ly = a[o + 1] + this.origin[1];
+        const ax = Math.abs(a[o] + this.origin[0]);
+        // Over the back, never in it.
+        a[o + 2] = v > 0 && ly > BACK_Y && ax < 0.2 ? Math.max(lz, this.backAt(ax, ly) + 0.008 - this.origin[2]) : lz;
       }
     }
     this.posAttr.needsUpdate = true;
+    this.shade();
+  }
+
+  // Normals across the drawn cloth, pleats included (columns and rows that meet at
+  // a colour edge count as one).
+  private shade(): void {
+    const a = this.posAttr.array as Float32Array;
+    const n = this.norAttr.array as Float32Array;
+    const nc = this.ru.length;
+    const nr = this.rv.length;
+    for (let r = 0; r < nr; r++) {
+      let up = Math.max(0, r - 1);
+      let down = Math.min(nr - 1, r + 1);
+      if (up > 0 && this.rv[r] - this.rv[up] < 1e-6) up--;
+      if (down < nr - 1 && this.rv[down] - this.rv[r] < 1e-6) down++;
+      for (let c = 0; c < nc; c++) {
+        let left = Math.max(0, c - 1);
+        let right = Math.min(nc - 1, c + 1);
+        if (left > 0 && this.ru[c] - this.ru[left] < 1e-6) left--;
+        if (right < nc - 1 && this.ru[right] - this.ru[c] < 1e-6) right++;
+        const l = (r * nc + left) * 3;
+        const q = (r * nc + right) * 3;
+        const u = (up * nc + c) * 3;
+        const d = (down * nc + c) * 3;
+        const ax = a[d] - a[u];
+        const ay = a[d + 1] - a[u + 1];
+        const az = a[d + 2] - a[u + 2];
+        const bx = a[q] - a[l];
+        const by = a[q + 1] - a[l + 1];
+        const bz = a[q + 2] - a[l + 2];
+        const x = ay * bz - az * by;
+        const y = az * bx - ax * bz;
+        const z = ax * by - ay * bx;
+        const len = Math.sqrt(x * x + y * y + z * z) || 1;
+        const o = (r * nc + c) * 3;
+        n[o] = x / len;
+        n[o + 1] = y / len;
+        n[o + 2] = z / len;
+      }
+    }
+    this.norAttr.needsUpdate = true;
   }
 
   dispose(): void {

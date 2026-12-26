@@ -1,4 +1,5 @@
 import type { ArenaMap } from '../arena-map-data';
+import * as Math from '../sim-math';
 import { B, C, shell, slab, spawnAt, steps, sym, symPoints, type MapBox } from './kit';
 
 // "Derrick" — 1v1 duel in an oil-refinery yard at dusk (68 × 58 m, rotational
@@ -14,7 +15,7 @@ import { B, C, shell, slab, spawnAt, steps, sym, symPoints, type MapBox } from '
 //   Racks   two N–S pipe racks at 6 m (x = ±14) cross the whole yard; each
 //           links one side's control building to the other side's tank farm
 //           and meets a low gantry mid-way — elevated lanes with a pipe bundle
-//           for cover on their outer edge.
+//           along their outer edge.
 //   Sides   north: tank farm (NW) + control building with a T-shaped
 //           ground-floor pass-through and a 4.5 m roof deck (NE); south is the 180° twin.
 //   Lanes   back lanes along x (z ≈ ±25), side corridors along z (x ≈ ±30),
@@ -24,6 +25,7 @@ export const DERRICK: ArenaMap = (() => {
   const HX = 34;
   const HZ = 29;
   const CAP = 26;
+  const LOW = 0.45; // you run onto it (move-tuning.ts, stepUp) and don't stop dead
   const { boxes: base, bounds } = shell(HX, HZ, CAP);
 
   // Round tank: five overlapping rectangles whose corners sit on the circle
@@ -42,11 +44,11 @@ export const DERRICK: ArenaMap = (() => {
     );
   };
 
-  // Pump jack: skid, samson post and walking beam (reads as a silhouette,
-  // gives waist cover).
+  // Pump jack: skid, samson post and walking beam (reads as a silhouette). The
+  // skid is low enough to run over.
   const pumpJack = (x: number, z: number): MapBox[] => [
-    C(x, z, 4, 1.4, 0, 1.0, 'jack'),
-    C(x + 0.4, z, 0.6, 0.6, 1.0, 3.4, 'jackpost'),
+    C(x, z, 4, 1.4, 0, LOW, 'jack'),
+    C(x + 0.4, z, 0.6, 0.6, LOW, 3.4, 'jackpost'),
     C(x, z, 5.2, 0.5, 3.4, 3.9, 'jackbeam'),
   ];
 
@@ -68,10 +70,13 @@ export const DERRICK: ArenaMap = (() => {
     // Jump-steps up to the east low deck from the south yard.
     ...steps('+z', -9, -2.5, 6.5, 9.5, 0, 3.6, { tag: 'stair' }),
 
-    // East pipe rack (6 m) with its pipe bundle and bents.
-    slab(12.5, -20, 15.5, 20, 6, 'rack'),
-    B(15.0, 6, -20, 15.5, 6.9, 20, 'pipe'),
-    ...[-18, -6, 6, 18].flatMap((z) => [C(12.8, z, 0.5, 0.5, 0, 5.5, 'column'), C(15.2, z, 0.5, 0.5, 0, 5.5, 'column')]),
+    // East pipe rack (6 m) with its pipe bundle and bents. A 9 m bay is missing
+    // short of the control building: the map's speed gap, 24.5 m of run-up.
+    slab(12.5, -20, 15.5, 4.5, 6, 'rack'),
+    slab(12.5, 13.5, 15.5, 20, 6, 'rack'),
+    B(15.0, 6, -20, 15.5, 6 + LOW, 4.5, 'pipe'),
+    B(15.0, 6, 13.5, 15.5, 6 + LOW, 20, 'pipe'),
+    ...[-18, -6, 4, 14, 19].flatMap((z) => [C(12.8, z, 0.5, 0.5, 0, 5.5, 'column'), C(15.2, z, 0.5, 0.5, 0, 5.5, 'column')]),
 
     // NE control building: two blocks, a lintel over the N–S pass-through,
     // a rooftop unit, jump-steps from the yard to the roof deck.
@@ -118,6 +123,7 @@ export const DERRICK: ArenaMap = (() => {
     boxes,
     spawns,
     spawn: spawnAt(-2, 25),
+    duel: [spawns[2], spawns[6]], // the two roof decks
     bounds,
     accent: 0xff9a5c,
     openTop: true,

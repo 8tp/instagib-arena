@@ -1,0 +1,36 @@
+/* Pictures of what is not a thing in 3D. */
+.x-pic { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+.x-word { max-width: 100%; font: 800 calc(30 * var(--u)) / 1.1 var(--k-font); text-align: center; overflow-wrap: anywhere; }
+.x-sheet { display: grid; place-items: center; width: calc(150 * var(--u)); max-width: 100%; font-size: calc(4.4 * var(--u)); text-shadow: none; }
+.x-sheet > .pcard { font-size: inherit; }
+.x-sheet.is-badge > :is(.cglyph, .medal) { width: calc(76 * var(--u)); height: calc(76 * var(--u)); color: var(--k-cream); }
+/* Three patterns made for a whole card get lost at this size. Here they are
+   closer together and at their brightest; the card itself stays as it is. */
+.x-sheet .pcard:has(.pcard-anim-rain, .pcard-anim-stars) .pcard-face { filter: brightness(1.7) saturate(1.15); }
+.x-sheet .pcard-anim-rain {
+  opacity: 1;
+  background:
+    radial-gradient(1px 7px at 3px 9px, #fff, transparent),
+    radial-gradient(1px 8px at 12px 22px, #dcebff, transparent),
+    radial-gradient(1px 10px at 6px 14px, #a9ccff, transparent),
+    radial-gradient(1px 11px at 19px 36px, #a9ccff, transparent);
+  background-size: 17px 30.5px, 17px 30.5px, 25px 48.5px, 25px 48.5px;
+  animation-name: x-rain;
+}
+@keyframes x-rain { to { background-position: 0 61px, 0 61px, 0 97px, 0 97px; } }
+.x-sheet .pcard-anim-stars {
+  background:
+    radial-gradient(1.2px 1.2px at 9px 8px, #fff, transparent 70%),
+    radial-gradient(1px 1px at 30px 24px, #c7d2fe, transparent 70%),
+    radial-gradient(1.7px 1.7px at 41px 13px, #fff, transparent 70%);
+  background-size: 47.5px 32.5px;
+}
+.x-sheet .pcard-anim-stars::before { background-size: 60px 50px; background-image: radial-gradient(1.6px 1.6px at 22px 30px, #fff, transparent 70%), radial-gradient(1.3px 1.3px at 50px 11px, #ddd6fe, transparent 70%); }
+.x-sheet .pcard-anim-stars::after { background-size: 65px 70px; background-image: radial-gradient(2.6px 2.6px at 33px 21px, #fff, transparent 70%), radial-gradient(2.4px 2.4px at 8px 46px, #a5f3fc, transparent 70%); }
+.x-sheet .pcard-anim-aurora {
+  background:
+    radial-gradient(34% 62% at 24% 38%, rgba(103, 232, 249, 0.85), transparent 78%),
+    radial-gradient(40% 58% at 72% 62%, rgba(196, 150, 255, 0.95), transparent 78%),
+    radial-gradient(26% 44% at 50% 18%, rgba(255, 140, 220, 0.7), transparent 78%);
+  background-size: 135% 135%;
+}

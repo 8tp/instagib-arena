@@ -39,27 +39,18 @@ export function change(cur: number, prev: number): number | null {
   return (cur - prev) / prev;
 }
 
-// mm:ss.s clear time for the weekly speedrun (0 = no winning run).
-// A match-length style duration: "7m 42s", "48s".
-export function fmtDur(ms: number): string {
-  const s = Math.round(ms / 1000);
-  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
-}
-
-export function fmtClear(ms: number): string {
-  if (ms <= 0) return '—';
-  const s = ms / 1000;
-  const m = Math.floor(s / 60);
-  const rem = (s - m * 60).toFixed(1);
-  return m > 0 ? `${m}:${rem.padStart(4, '0')}` : `${rem}s`;
-}
-
-export const fmtBytes = (b: number): string => (b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : b >= 1e3 ? `${Math.round(b / 1e3)} KB` : `${b} B`);
-
 // A stable accent for a player's avatar initial (hash → one of a few hues).
 const AVATAR = ['#5be3ff', '#f3c152', '#3fd69a', '#d58cff', '#ff8a6b', '#8fb4ff'];
 export function avatarColor(seed: string): string {
   let h = 0;
   for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) | 0;
   return AVATAR[Math.abs(h) % AVATAR.length];
+}
+
+// Which x labels to print: every so many, the same step all along, and always the last.
+export function xTickIdx(n: number, width: number): number[] {
+  const step = Math.max(1, Math.ceil((n * 126) / Math.max(1, width)));
+  const out: number[] = [];
+  for (let i = n - 1; i >= 0; i -= step) out.unshift(i);
+  return out;
 }

@@ -1,5 +1,5 @@
-// Friendly label for a KeyboardEvent.code (shared by the keybind chips and the
-// in-match controls hint).
+// Friendly label for a KeyboardEvent.code or 'Mouse<button>' (shared by the
+// keybind chips and the in-match controls hint).
 export function keyLabel(code: string): string {
   if (!code) return '—';
   if (code.startsWith('Key')) return code.slice(3);
@@ -21,6 +21,11 @@ export function keyLabel(code: string): string {
     ArrowDown: '↓',
     ArrowLeft: '←',
     ArrowRight: '→',
+    Mouse0: 'LMB',
+    Mouse1: 'MMB',
+    Mouse2: 'RMB',
+    Mouse3: 'Mouse 4',
+    Mouse4: 'Mouse 5',
   };
   return map[code] ?? code;
 }

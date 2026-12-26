@@ -1,0 +1,18 @@
+/* The weekly challenge's own; the rest is side.css. */
+.w-when { display: flex; align-items: center; gap: calc(18 * var(--u)); }
+.w-foot { flex-wrap: wrap; }
+.w-signup .k-name { display: flex; align-items: center; gap: 0.5em; }
+.w-name p { justify-content: flex-start; }
+.p-weekly > .i-note { position: absolute; left: var(--k-edge); bottom: calc(14 * var(--u)); margin: 0; }
+
+/* What a medal takes, between the players: no place, no head, no plate. */
+.w-mark { display: grid; grid-template-columns: minmax(0, 1fr) var(--cols); align-items: center; height: max(26px, calc(34 * var(--u))); padding: 0 calc(12 * var(--u)) 0 calc(18 * var(--u)); color: var(--k-cream); text-shadow: 0 1px 2px rgba(36, 22, 48, 0.75); }
+.w-mark > .r-who { display: flex; align-items: center; gap: calc(12 * var(--u)); }
+.w-mark > span { white-space: nowrap; text-align: right; }
+.w-mark .tr-medal { width: calc(26 * var(--u)); height: calc(26 * var(--u)); min-width: 20px; min-height: 20px; }
+.w-mark .k-coins { margin-left: calc(6 * var(--u)); }
+
+@media (max-width: 700px) and (orientation: portrait) {
+  .p-weekly > .i-note { position: static; width: auto; margin-top: 12px; }
+  .w-mark { grid-template-columns: minmax(0, 1fr) var(--cols-s, var(--cols)); padding: 0 8px 0 10px; }
+}

@@ -1,0 +1,60 @@
+/* Friends at the left. At the right the one you point at, or the chat beside
+   everybody online. A phone shows one at a time. */
+.p-page.f-page::before { background: rgba(var(--k-shade), 0.4); }
+.p-page.f-page.at-friends::before { background: linear-gradient(90deg, rgba(var(--k-shade), 0.46), rgba(var(--k-shade), 0) 56%); }
+.f-left { position: absolute; left: var(--k-edge); top: calc(112 * var(--u)); bottom: 0; width: calc(600 * var(--u)); display: flex; flex-direction: column; gap: calc(24 * var(--u)); }
+.f-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: calc(16 * var(--u)); }
+.f-page:not(.at-chat) .f-left > .k-tabs > :last-child { display: none; } /* the chat is beside it; a tab only on phones */
+.f-add { display: grid; gap: calc(8 * var(--u)); margin-right: calc(10 * var(--u)); }
+.f-add .k-field { padding-right: calc(8 * var(--u)); }
+.f-invite { align-self: start; margin-top: calc(14 * var(--u)); }
+.f-add .k-slab { min-height: max(36px, calc(34 * var(--u))); margin-top: calc(-5 * var(--u)); }
+/* Its settings. */
+.f-page .f-settings { margin-left: auto; }
+.f-ask.k-ask > div { width: min(100%, calc(400 * var(--u) + 40px)); }
+.f-ask section { display: grid; gap: calc(10 * var(--u)); }
+.f-ask h3 { margin: 0; font: var(--k-bold) var(--k-group) / 1.1 var(--k-font); }
+.f-blocked { display: grid; gap: calc(6 * var(--u)); max-height: calc(260 * var(--u)); margin: 0; padding: 0 calc(8 * var(--u)) calc(6 * var(--u)) 0; list-style: none; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: rgba(251, 240, 220, 0.5) transparent; }
+.f-blocked > li { display: flex; align-items: center; justify-content: space-between; min-height: max(40px, calc(48 * var(--u))); font: var(--k-bold) var(--k-mid) / 1.2 var(--k-font); }
+
+.f-list { flex: 0 1 auto; min-height: 0; display: grid; align-content: start; gap: calc(6 * var(--u)); margin: 0; padding: calc(4 * var(--u)) calc(10 * var(--u)) calc(40 * var(--u)) 0; list-style: none; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(251, 240, 220, 0.5) transparent; }
+.f-list > li { display: flex; align-items: center; gap: calc(10 * var(--u)); height: max(48px, calc(64 * var(--u))); padding-right: calc(12 * var(--u)); border-radius: calc(4 * var(--u)); background: rgba(36, 22, 48, 0.6); }
+.f-list > li > .m-head { flex: none; align-self: end; width: calc(74 * var(--u)); height: calc(72 * var(--u)); }
+.f-list > .is-shown { background: rgba(251, 240, 220, 0.2); }
+.f-list > .is-away > :is(.m-head, .f-who) { opacity: 0.62; }
+.f-list .k-slab { min-height: max(36px, calc(36 * var(--u))); min-width: max(36px, calc(40 * var(--u))); justify-content: center; margin-top: calc(-5 * var(--u)); padding: 0 calc(12 * var(--u)); font-size: var(--k-control); }
+/* Report: on the row you point at, and under their card. */
+:is(.f-list, .f-chat) .f-report { opacity: 0; }
+:is(.f-list, .f-chat) li:is(:hover, :focus-within) > .f-report { opacity: 1; }
+@media (hover: none) { :is(.f-list, .f-chat) .f-report { opacity: 0.7; } }
+.f-who { flex: 1; min-width: 0; display: grid; gap: calc(3 * var(--u)); font: var(--k-medium) var(--k-text) / 1.1 var(--k-font); }
+.f-who > b { font: var(--k-bold) calc(var(--k-mid) * var(--fit, 1)) / 1.25 var(--k-font); }
+.f-list > .f-guests { height: auto; padding: calc(12 * var(--u)) calc(14 * var(--u)); background: none; font: var(--k-bold) var(--k-label) / 1 var(--k-font); }
+
+.f-stand { position: absolute; left: calc(var(--k-edge) + 800 * var(--u)); bottom: calc(56 * var(--u)); width: 1px; height: calc(500 * var(--u)); }
+.f-shown > .pcard { position: absolute; left: calc(var(--k-edge) + 962 * var(--u)); bottom: calc(300 * var(--u)); font-size: calc(11.4 * var(--u)); animation: f-in 160ms ease-out both; }
+.f-shown > .f-tell { position: absolute; left: calc(var(--k-edge) + 962 * var(--u)); bottom: calc(236 * var(--u)); animation: f-in 160ms ease-out both; }
+@keyframes f-in { from { opacity: 0; } }
+
+.f-chat { position: absolute; left: calc(var(--k-edge) + 660 * var(--u)); right: var(--k-edge); top: calc(112 * var(--u)); bottom: calc(44 * var(--u)); display: flex; flex-direction: column; justify-content: flex-end; gap: calc(16 * var(--u)); }
+.f-chat > ul { min-height: 0; margin: 0; padding: 0 calc(10 * var(--u)) 0 0; list-style: none; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(251, 240, 220, 0.5) transparent; font: var(--k-medium) var(--k-control) / 1.35 var(--k-font); }
+.f-chat > ul > li { padding: calc(4 * var(--u)) 0; overflow-wrap: anywhere; }
+.f-chat > ul .f-report { min-height: 0; height: 1.5em; margin: -0.3em 0 0 0.4em; padding: 0 0.4em; vertical-align: middle; font-size: 0.8em; }
+.f-chat > ul b { font-weight: var(--k-bold); margin-right: 0.3em; }
+.f-chat > .k-field { flex: none; padding-right: calc(8 * var(--u)); min-height: max(42px, calc(54 * var(--u))); }
+.f-chat > .k-field .k-slab { min-height: max(36px, calc(38 * var(--u))); margin-top: calc(-5 * var(--u)); }
+.f-chat > .k-slab { align-self: flex-start; }
+
+@media (max-width: 700px) and (orientation: portrait) {
+  .p-page.k-page.f-page { overflow: hidden; }
+  .f-left { position: static; width: 100%; margin-top: 18px; flex: 1; min-height: 0; }
+  .f-page:not(.at-chat) .f-left > .k-tabs > :last-child { display: inline-flex; }
+  .f-page:not(.at-chat) > .f-chat, .f-page.at-chat .f-panel, .f-shown { display: none; }
+  .f-stand { left: -80vw; }
+  .f-list > .is-shown { background: rgba(36, 22, 48, 0.6); }
+  .f-page.at-chat .f-left { flex: none; }
+  .f-page.at-chat > .f-chat { position: static; flex: 1; min-height: 0; margin-top: 16px; }
+  .f-list > li > .m-head { width: 52px; height: 54px; }
+}
+/* With room for the chat, its tab shows what the others show. */
+@media not all and (max-width: 700px) and (orientation: portrait) { .f-page.at-chat .f-panel > * { display: revert; } }

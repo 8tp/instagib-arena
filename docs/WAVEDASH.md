@@ -19,6 +19,7 @@ shell's secret manager. Never add the API key to a Vite environment variable,
 source file, build, or commit.
 
 ```sh
+npm run sounds            # the recorded sounds; without them the build has synthesized ones
 npm run build:wavedash
 wavedash build push -m "Describe the update"
 ```
@@ -30,6 +31,9 @@ The first hash changes per player. An exact hostname copied from the developer's
 browser would reject everyone else, breaking both sign-in and multiplayer.
 The server accepts that exact HTTPS format for the configured game clouds only;
 other games, lookalike hosts, ports, and additional subdomains remain blocked.
+
+`CASINO=site` on the server and a restart close the Drive-in's games hall and case
+battles for players on Wavedash only; no new build is needed (`docs/casino.md`, "Off").
 `PORTAL_ORIGINS` can still list explicit origins for other trusted portals, but
 is not needed for Wavedash once the game cloud IDs are configured. New players
 and new builds do not require origin variable changes.
@@ -45,6 +49,13 @@ Railway's variable changes rebuild the configured GitHub branch. Until this
 server patch is merged there, use `railway variable set --skip-deploys` and
 deploy the patched checkout with `railway up --detach` after changing variables.
 Otherwise an automatic rebuild can replace the portal support with older code.
+
+## Games of chance
+
+The games hall at the Drive-in and case battles are open here as on the site. The listing says so, and
+what to answer in the content rating is in
+[`distribution-kit.md`](distribution-kit.md#games-of-chance-and-trades). The server's switch closes both
+if Wavedash asks for it (`CASINO`, [`casino.md`](casino.md)).
 
 ## Accounts and server permissions
 
@@ -101,9 +112,11 @@ player's session and does not launch a fresh Wavedash identity for the invitee.
 
 ## Store assets
 
-The listing uses `public/wavedash-cover.webp` as its cover and a ten-second
-clip from the existing Instagib Arena trailer as its preview. Description,
-cover, preview, FPS/Multiplayer/Arena Shooter/Competitive/Fast-Paced tags, Keyboard + Mouse input, and English are
-configured in the Developer Portal. The description and built-in imagegen prompt
-are saved under `design/marketing/`; site social previews use the same cover. New releases require no store changes
-unless their content or supported controls/languages change.
+The listing's description, pictures, clip, tags, input (keyboard and mouse, controller) and
+language live in the Developer Portal, change without a new build, and are live at once.
+
+- **Cover:** `design/marketing/covers/cover-1920x1080.jpg`. Wavedash allows no text on a cover but the
+  game's title, so nothing else goes on it.
+- **Description:** `design/marketing/wavedash-description.txt`.
+- **Tags, clip, update notes and the checklist for a release:**
+  [`distribution-kit.md`](distribution-kit.md).

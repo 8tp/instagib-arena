@@ -1,0 +1,68 @@
+/* The colors of a match. Only these; every rule of the HUD, Tab, the pause menu,
+   chat and the cards reads them. theme.ts works them out for the player's theme
+   and says how (the values here are its answer for the default). */
+:root {
+  --hud-rgb: 12, 12, 14; /* a panel's color */
+  --hud-bg: rgba(12, 12, 14, 0.8); /* a panel */
+  --hud-text: #f5f1e8;
+  --hud-dim: #aaa7a2; /* words that matter less */
+  --hud-mark: #f5f1e8; /* what is yours */
+  /* Colors that mean something, readable on the panel */
+  --hud-gold: #ffd95c;
+  --hud-good: #8cc3f5;
+  --hud-bad: #ff8f7d;
+  --hud-red: #ff8f7d; /* the teams, as words */
+  --hud-blue: #8cc3f5;
+  --hud-tint: 0%;
+  --hud-edge: none; /* around words on a panel, when there is too little panel */
+  --hud-edge-pic: none; /* the same for symbols */
+  --hud-veil: 0.3; /* over the match while Tab is held */
+  /* Words on the game itself, without a panel: light with a dark edge, the same
+     in every theme. Only the mark can be another: your robot's color. */
+  --on-rgb: 12, 12, 14;
+  --on-text: #f5f1e8;
+  --on-mark: #f5f1e8;
+  --on-gold: #ffd95c;
+}
+
+/* On everything of the kit that lies over a match, beside `k`. */
+.k.is-match {
+  --hud-solid: rgb(var(--hud-rgb));
+  --hud-hard: 0 0.055em 0 rgb(var(--hud-rgb)), 0 0 0.35em rgba(var(--hud-rgb), 0.7); /* around words that stand on the game itself */
+
+  --k-ink: #0c0c0e; /* letters on yellow */
+  --k-ink-rgb: var(--hud-rgb);
+  --k-shade: var(--hud-rgb);
+  --k-cream: var(--hud-text);
+  --k-you: var(--hud-mark);
+  --k-you-text: var(--hud-mark);
+  --k-fill: var(--hud-mark);
+  /* A button is a step lighter than a panel, so it reads as one. */
+  --k-plum: color-mix(in srgb, var(--hud-solid), var(--hud-text) 14%);
+  --k-plum-hi: color-mix(in srgb, var(--hud-solid), var(--hud-text) 25%);
+  --k-plum-lip: color-mix(in srgb, var(--k-plum), #000 58%);
+  --k-paper: var(--hud-text);
+  --k-paper-hi: color-mix(in srgb, var(--hud-text), #fff 40%);
+  --k-paper-lip: color-mix(in srgb, var(--hud-text), #000 38%);
+  --k-slot: color-mix(in srgb, var(--hud-solid), var(--hud-text) 22%);
+  --k-off: color-mix(in srgb, var(--hud-solid), var(--hud-text) 8%);
+  --k-off-ink: var(--hud-dim);
+  --k-soft: var(--hud-dim);
+}
+/* Only a color, so any rule of theirs still counts. */
+:where(.is-match) :where(.m-title, .m-kills, .m-run, .m-rival, .m-keys, .o-speed, .o-fps, .o-count, .mj-word, .mj-gain, .mj-kills, .mj-who, .mj-fire) {
+  --hud-rgb: var(--on-rgb);
+  --hud-solid: rgb(var(--on-rgb));
+  --hud-text: var(--on-text);
+  --hud-mark: var(--on-mark); /* your score; everything else here is a word */
+  --hud-gold: var(--on-gold);
+  --hud-hard: 0 0.055em 0 rgb(var(--on-rgb)), 0 0 0.35em rgba(var(--on-rgb), 0.7);
+  --k-ink-rgb: var(--on-rgb);
+  --k-cream: var(--on-text);
+  --k-paper: var(--on-text);
+  color: var(--on-text);
+}
+.is-match .k-plum { --ac: var(--hud-gold); }
+.is-match :is(.k-paper, .k-cap) { --c: var(--hud-solid); }
+.is-match .k-cap { color: var(--hud-solid); }
+.is-match :is(.k-you, .k-fill) { --c: var(--hud-solid); }

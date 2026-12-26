@@ -22,6 +22,7 @@ import { rayAabb } from '../src/game/collision';
 import { BOT_HEIGHT, BOT_RADIUS, PLAYER_RADIUS, TICK_DT, type BotDifficulty } from '../src/game/constants';
 import { shell, spawnAt } from '../src/game/maps/kit';
 import type { AABB, Vec3 } from '../src/game/types';
+import { depthAt, mediumAt } from '../src/game/water/pool';
 
 const args = process.argv.slice(2);
 const opt = (n: string, d: string) => {
@@ -31,7 +32,8 @@ const opt = (n: string, d: string) => {
 const mode = args.find((a) => !a.startsWith('--') && !args[args.indexOf(a) - 1]?.startsWith('--')) ?? 'all';
 const mapIds = opt('maps', MAPS.filter((m) => m.id !== 'training').map((m) => m.id).join(',')).split(',');
 const SECS = Number(opt('secs', '180'));
-const DIFFS: BotDifficulty[] = ['easy', 'medium', 'hard'];
+const BRAWL: BotDifficulty[] = ['easy', 'medium', 'hard'];
+const DIFFS: BotDifficulty[] = ['rookie', ...BRAWL];
 let errors = 0;
 
 const pad = (s: string | number, n: number) => String(s).padEnd(n);
@@ -45,7 +47,7 @@ function navReport() {
     const map = MAPS.find((m) => m.id === id)?.map;
     if (!map) continue;
     const g = buildNav(map);
-    const kinds = [0, 0, 0, 0, 0];
+    const kinds = [0, 0, 0, 0, 0, 0];
     for (const n of g.nodes) for (const l of n.links) kinds[l.kind]++;
     const off = g.spawnNodes.filter((i) => i < 0 || !g.nodes[i].core).length;
     if (off) errors++;
@@ -82,18 +84,21 @@ type SimBot = {
   hits: number;
   moving: number;
   ticks: number;
+  wet: number;
+  under: number;
   cells: Set<number>;
 };
 
 function brawl() {
   console.log(`\n== brawl (${SECS}s per map, 6 bots FFA) ==`);
   const agg: Record<BotDifficulty, { frags: number; deaths: number; shots: number; hits: number; stuck: number; ok: number; fail: number; moving: number; ticks: number; mins: number }> = {
+    rookie: { frags: 0, deaths: 0, shots: 0, hits: 0, stuck: 0, ok: 0, fail: 0, moving: 0, ticks: 0, mins: 0 },
     easy: { frags: 0, deaths: 0, shots: 0, hits: 0, stuck: 0, ok: 0, fail: 0, moving: 0, ticks: 0, mins: 0 },
     medium: { frags: 0, deaths: 0, shots: 0, hits: 0, stuck: 0, ok: 0, fail: 0, moving: 0, ticks: 0, mins: 0 },
     hard: { frags: 0, deaths: 0, shots: 0, hits: 0, stuck: 0, ok: 0, fail: 0, moving: 0, ticks: 0, mins: 0 },
   };
-  const travOk = [0, 0, 0, 0, 0];
-  const travFail = [0, 0, 0, 0, 0];
+  const travOk = [0, 0, 0, 0, 0, 0];
+  const travFail = [0, 0, 0, 0, 0, 0];
   for (const id of mapIds) {
     const map = MAPS.find((m) => m.id === id)?.map;
     if (!map) continue;
@@ -104,7 +109,7 @@ function brawl() {
       const spot = pickSpawnPoint(map, bots.map((b) => b.brain.pos));
       const brain = new BotBrain(`b${i}`, spot, diff);
       brain.respawn(spot, map);
-      bots.push({ brain, diff, alive: true, respawn: 0, frags: 0, deaths: 0, hits: 0, moving: 0, ticks: 0, cells: new Set() });
+      bots.push({ brain, diff, alive: true, respawn: 0, frags: 0, deaths: 0, hits: 0, moving: 0, ticks: 0, wet: 0, under: 0, cells: new Set() });
     });
     const ticks = Math.round(SECS / TICK_DT);
     let bad = 0;
@@ -112,6 +117,7 @@ function brawl() {
     for (let t = 0; t < ticks; t++) {
       const enemies: BotTarget[] = bots.filter((b) => b.alive).map((b) => ({ id: b.brain.id, pos: b.brain.pos, team: null }));
       const shots: { b: SimBot; s: BotShot }[] = [];
+      const medium = mediumAt(map, t * TICK_DT * 1000);
       for (const b of bots) {
         if (!b.alive) {
           b.respawn -= TICK_DT;
@@ -122,7 +128,11 @@ function brawl() {
           }
           continue;
         }
+        b.brain.medium = medium;
         const shot = b.brain.step(TICK_DT, map, enemies);
+        const d = depthAt(medium, b.brain.pos);
+        if (d > 0.25) b.wet++;
+        if (d > 1.8 && !b.brain.onGround) b.under++;
         if (shot) shots.push({ b, s: shot });
         const p = b.brain.pos;
         if (!Number.isFinite(p.x + p.y + p.z) || p.y < -3) {
@@ -170,7 +180,7 @@ function brawl() {
       return Math.floor(n.x / 8) * 1000 + Math.floor(n.z / 8) + Math.round(n.y / 3) * 1e6;
     })).size;
     const line: string[] = [];
-    for (const d of DIFFS) {
+    for (const d of BRAWL) {
       const bs = bots.filter((b) => b.diff === d);
       const a = agg[d];
       const shotsN = bs.reduce((s, b) => s + b.brain.stats.shots, 0);
@@ -193,10 +203,14 @@ function brawl() {
       );
     }
     console.log(`${pad(id, 14)} ${line.join(' | ')}`);
+    if (map.water) {
+      const tks = bots.reduce((s, b) => s + b.ticks, 0);
+      console.log(`${pad('', 14)} in water ${pct(bots.reduce((s, b) => s + b.wet, 0) / tks)} of the time, head under ${pct(bots.reduce((s, b) => s + b.under, 0) / tks)}`);
+    }
   }
   console.log('— totals —');
   console.log(`traversal ok/fail by kind: ${LINK_NAMES.map((n, k) => `${n} ${travOk[k]}/${travFail[k]}`).join(' · ')}`);
-  for (const d of DIFFS) {
+  for (const d of BRAWL) {
     const a = agg[d];
     console.log(
       `${pad(d, 7)} frags/min ${f1(a.frags / a.mins)}  deaths/min ${f1(a.deaths / a.mins)}  acc ${pct(a.hits / Math.max(1, a.shots))}` +

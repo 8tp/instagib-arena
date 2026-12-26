@@ -114,14 +114,14 @@ export function ItemPicker({ value, onChange, field = 'def' }: { value: string; 
           <span className='truncate text-[14px] font-semibold' style={{ color: cur ? TIER_COLOR[cur.tier].text : undefined }}>
             {cur?.name ?? value}
           </span>
-          <span className='flex items-center gap-2 text-[12px] text-[var(--adm-ink-2)]'>
+          <span className='flex items-center gap-2 text-[14px] text-[var(--adm-ink-2)]'>
             {cur && (
               <>
                 <TierDot tier={cur.tier} />
                 {TIER_META[cur.tier].label} · {SLOT_LABEL[cur.slot]} · S{seasonOf(cur)}
               </>
             )}
-            <span className='truncate font-mono text-[11px] text-[var(--adm-ink-3)]'>{value}</span>
+            <span className='truncate font-mono text-[14px] text-[var(--adm-ink-3)]'>{value}</span>
           </span>
         </span>
         <span className='adm-caret' aria-hidden />
@@ -202,14 +202,14 @@ export function ItemPicker({ value, onChange, field = 'def' }: { value: string; 
                   <span className='truncate font-medium' style={{ color: TIER_COLOR[d.tier].text }}>
                     <Highlight text={d.name} q={dq} />
                   </span>
-                  <span className='truncate font-mono text-[11px] text-[var(--adm-ink-3)]'>{d.id}</span>
+                  <span className='truncate font-mono text-[14px] text-[var(--adm-ink-3)]'>{d.id}</span>
                 </span>
-                <span className='w-[92px] shrink-0 text-[12px] text-[var(--adm-ink-2)]'>{SLOT_LABEL[d.slot]}</span>
-                <span className='flex w-[112px] shrink-0 items-center gap-1.5 text-[12px] text-[var(--adm-ink-2)]'>
+                <span className='w-[92px] shrink-0 text-[14px] text-[var(--adm-ink-2)]'>{SLOT_LABEL[d.slot]}</span>
+                <span className='flex w-[112px] shrink-0 items-center gap-1.5 text-[14px] text-[var(--adm-ink-2)]'>
                   <TierDot tier={d.tier} />
                   {TIER_META[d.tier].label}
                 </span>
-                <span className='w-7 shrink-0 text-right font-mono text-[11px] text-[var(--adm-ink-3)]'>S{seasonOf(d)}</span>
+                <span className='w-7 shrink-0 text-right font-mono text-[14px] text-[var(--adm-ink-3)]'>S{seasonOf(d)}</span>
                 {!d.tradable && <span className='adm-flag staff shrink-0'>Bound</span>}
               </li>
             ))}

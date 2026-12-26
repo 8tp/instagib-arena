@@ -1,5 +1,7 @@
 import type { EmoteKind } from './cosmetics';
 import { B, REST_ABS } from './character/rig';
+import { PAIR_POSES, type PairPose } from './hub/pair-poses';
+import { SEAT_POSES, type SeatPose } from './hub/seat-poses';
 import { PoseSpec, SIDE_L, SIDE_R } from './character/pose';
 import { compileClip, type Clip, type ClipDef, type KeyDef, type PropKeyDef } from './character/clip';
 
@@ -44,7 +46,7 @@ const HR_REST = [0.265, 0.9, -0.02] as const;
 // v3 taunt clips. Their `EmoteKind` union members live in cosmetics.ts (the
 // orchestrator adds the catalog entries); until then they're addressable here.
 export type ExtraEmoteKind = 'airguitar' | 'headbang' | 'robot' | 'kneel' | 'railspin' | 'laugh';
-export type AnyEmoteKind = EmoteKind | ExtraEmoteKind;
+export type AnyEmoteKind = EmoteKind | ExtraEmoteKind | PairPose | SeatPose; // (the last two nobody can wear)
 
 // ── Meme taunts (v3.1) ───────────────────────────────────────────────────────
 // Sillier, louder clips that read from across the arena. Several conjure a
@@ -310,7 +312,7 @@ const teatime: ClipDef = {
     { ch: 'r.chest', i: 0, amp: 1.2, cycles: 2 },
   ],
   props: [
-    { kind: 'saucer', bone: 'hand.L', keys: [{ t: 0, p: [0.035, -0.07, -0.01], r: [0, 0, -90] }] },
+    { kind: 'saucer', bone: 'hand.L', keys: [{ t: 0, p: [0.062, -0.09, -0.01], r: [0, 0, -90] }] },
     { kind: 'teacup', bone: 'hand.R', keys: [{ t: 0, p: [-0.06, -0.06, 0.035], r: GRIP_R }] },
   ],
 };
@@ -326,7 +328,7 @@ const MEMES: Record<MemeKind, ClipDef> = {
   teatime,
 };
 
-const DEFS: Record<AnyEmoteKind, ClipDef> = {
+const DEFS: Record<EmoteKind | ExtraEmoteKind, ClipDef> = {
   ...MEMES,
   // Locker "character" view idle: weight on one hip, breathing, a glance.
   idle: {
@@ -494,19 +496,21 @@ const DEFS: Record<AnyEmoteKind, ClipDef> = {
     ],
   },
 
-  // Present arms: twirl the railgun beside the body, catch it barrel-up in
-  // front of the chest, hold at attention, snap back to the ready.
+  // Present arms: twirl the railgun like a propeller in front of the body, catch it
+  // barrel-up before the chest, hold at attention, snap back to the ready. (The
+  // forearm is the axle: beside the body the stock would go through it.)
   flourish: {
     duration: 3.4,
     loop: true,
     gun: true,
+    both: [1.25, 1.6, 2.6, 2.9],
     keys: [
       { t: 0, hR: [0.22, 1.12, -0.24], eR: [0.5, -1, 0.4], hL: HL_REST, eL: [-0.3, 0, 1], oR: [0, 0, 0], hips: [0, HIP_DIP, 0], r: { spine: [0, 0, 0], chest: [0, 0, 0], head: [0, 0, 0] } },
-      { t: 0.3, e: 'out', hR: [0.44, 1.3, -0.14], eR: [0.8, -1, 0.1], oR: [25, 0, 0], r: { head: [-6, -14, 0] } },
-      { t: 1.15, e: 'linear', hR: [0.45, 1.32, -0.12], oR: [-600, 0, 0] },
-      { t: 1.35, e: 'out', hR: [0.03, 1.04, -0.36], eR: [0.9, -1, 0.3], hL: [0.02, 1.36, -0.3], eL: [-0.9, -1, 0.2], oR: [-630, 0, 0], fL: [-0.09, Y0, 0], fR: [0.09, Y0, 0], r: { head: [3, 0, 0], chest: [5, 0, 0], spine: [2, 0, 0] } },
-      { t: 1.5, e: 'outBack', hR: [0.03, 1.05, -0.35], hL: [0.02, 1.37, -0.29] },
-      { t: 2.7, hR: [0.03, 1.05, -0.35], hL: [0.02, 1.37, -0.29], oR: [-630, 0, 0], fL: [-0.09, Y0, 0], fR: [0.09, Y0, 0] },
+      { t: 0.3, e: 'out', hR: [0.2, 1.18, -0.41], eR: [0.9, -0.8, 0.2], oR: [15, -80, 0], r: { head: [-6, -8, 0] } },
+      { t: 1.15, e: 'linear', hR: [0.2, 1.2, -0.41], hL: HL_REST, oR: [-590, -80, 0] },
+      { t: 1.35, e: 'out', hR: [0.05, 1.12, -0.28], eR: [1, -0.5, 0.2], hL: [-0.3, 1.15, -0.34], eL: [-1, -0.5, 0.2], oR: [-630, 0, 8], fL: [-0.09, Y0, 0], fR: [0.09, Y0, 0], r: { head: [3, 0, 0], chest: [5, 0, 0], spine: [2, 0, 0] } },
+      { t: 1.5, e: 'outBack', hR: [0.05, 1.13, -0.27] },
+      { t: 2.7, hR: [0.05, 1.13, -0.27], eR: [1, -0.5, 0.2], eL: [-1, -0.5, 0.2], hL: [-0.3, 1.15, -0.34], oR: [-630, 0, 8], fL: [-0.09, Y0, 0], fR: [0.09, Y0, 0] },
       { t: 3.0, e: 'inOut', hR: [0.22, 1.12, -0.24], eR: [0.5, -1, 0.4], hL: HL_REST, eL: [-0.3, 0, 1], oR: [-720, 0, 0], fL: [-0.13, Y0, 0], fR: [0.13, Y0, 0.01], r: { head: [0, 0, 0], chest: [0, 0, 0], spine: [0, 0, 0] } },
       { t: 3.4, oR: [-720, 0, 0] },
     ],
@@ -585,22 +589,23 @@ const DEFS: Record<AnyEmoteKind, ClipDef> = {
     ],
   },
 
-  // Rail spin: a quick double gun twirl, a hop, and a hard catch across the chest.
+  // Rail spin: a quick triple gun twirl, a hop, and a hard catch across the chest.
   railspin: {
     duration: 2.6,
     loop: true,
     gun: true,
+    both: [1.2, 1.55, 2.1, 2.4],
     keys: [
       { t: 0, hR: [0.22, 1.12, -0.24], eR: [0.5, -1, 0.4], hL: HL_REST, eL: [-0.3, 0, 1], oR: [0, 0, 0], hips: [0, HIP_DIP, 0], root: [0, 0, 0, 0], r: { spine: [0, 0, 0], head: [0, 0, 0] } },
-      { t: 0.25, e: 'out', hR: [0.44, 1.3, -0.16], eR: [0.8, -1, 0.1], hips: [0, -0.06, 0], r: { head: [-4, -10, 0] } },
-      { t: 1.05, e: 'linear', hR: [0.46, 1.34, -0.14], oR: [-1080, 0, 0] },
-      { t: 1.3, e: 'out', root: [0, 0.14, 0, 0], hR: [0.1, 1.15, -0.34], eR: [0.9, -1, 0.3], hL: [0.05, 1.32, -0.3], eL: [-0.9, -1, 0.2], oR: [-1080, 0, 0], r: { head: [6, 0, 0], chest: [4, 0, 0] } },
+      { t: 0.25, e: 'out', hR: [0.2, 1.2, -0.41], eR: [0.9, -0.8, 0.2], oR: [0, -80, 0], hips: [0, -0.06, 0], r: { head: [-4, -8, 0] } },
+      { t: 1.05, e: 'linear', hR: [0.2, 1.22, -0.41], hL: HL_REST, oR: [-1080, -80, 0] },
+      { t: 1.3, e: 'out', root: [0, 0.14, 0, 0], hR: [0.1, 1.24, -0.3], eR: [1, 0.9, 0], hL: [-0.3, 1.02, -0.34], eL: [-0.6, -1, 0.2], oR: [-1055, 60, 35], r: { head: [6, 0, 0], chest: [4, 0, 0] } },
       { t: 1.5, e: 'in', root: [0, 0, 0, 0], hips: [0, -0.1, 0] },
-      { t: 1.6, e: 'outBack', hips: [0, -0.03, 0], hR: [0.06, 1.1, -0.34], hL: [0.04, 1.36, -0.3] },
-      { t: 2.2, hR: [0.06, 1.1, -0.34], hL: [0.04, 1.36, -0.3] },
+      { t: 1.6, e: 'outBack', hips: [0, -0.03, 0], hR: [0.1, 1.2, -0.28] },
+      { t: 2.2, hR: [0.1, 1.2, -0.28], eR: [1, 0.9, 0], eL: [-0.6, -1, 0.2], hL: [-0.3, 1.02, -0.34], oR: [-1055, 60, 35] },
       { t: 2.6, e: 'inOut', hR: [0.22, 1.12, -0.24], eR: [0.5, -1, 0.4], hL: HL_REST, eL: [-0.3, 0, 1], oR: [-1080, 0, 0], hips: [0, HIP_DIP, 0], r: { head: [0, 0, 0], chest: [0, 0, 0] } },
     ],
-    osc: [{ ch: 'hR', i: 2, amp: 0.05, cycles: 4, from: 0.3, to: 1.05, fade: 0.1 }],
+    osc: [{ ch: 'hR', i: 1, amp: 0.03, cycles: 4, from: 0.3, to: 1.05, fade: 0.1 }],
   },
 
   // Laugh: hands on the belly, head thrown back, shoulders shaking, a knee slap.
@@ -627,7 +632,7 @@ const compiled = new Map<AnyEmoteKind, Clip>();
 export function emoteClip(kind: AnyEmoteKind): Clip {
   let c = compiled.get(kind);
   if (!c) {
-    c = compileClip(DEFS[kind] ?? DEFS.idle);
+    c = compileClip(({ ...DEFS, ...PAIR_POSES, ...SEAT_POSES, won: DEFS.cheer, claps: DEFS.slowclap } as Record<string, ClipDef>)[kind] ?? DEFS.idle);
     compiled.set(kind, c);
   }
   return c;

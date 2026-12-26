@@ -1,14 +1,8 @@
-# Instagib Arena — https://instagib.win
+# Instagib Arena, https://instagib.win
+# /admin and the labs stay open to crawlers: they answer with "noindex", which
+# only counts if it can be read.
 User-agent: *
 Allow: /
-Disallow: /admin
 Disallow: /api/
-# Dev-lab routes (cosmetic preview sandboxes) — not for the index.
-Disallow: /podiumlab
-Disallow: /lockerlab
-Disallow: /rewardslab
-Disallow: /gunlab
-Disallow: /fxlab
-Disallow: /customgunlab
 
 Sitemap: https://instagib.win/sitemap.xml

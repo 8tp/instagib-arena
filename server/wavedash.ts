@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
 import { sqlite } from './sqlite';
-import { createUser, findUserById, findUserByName } from './db';
+import { createUser, findUserById } from './db';
+import { nameTaken } from './gone';
+import { claimGuest } from './guests';
 import { containsProfanity, isReservedName } from './profanity';
 
 const jwks = createRemoteJWKSet(new URL('https://auth.wavedash.com/.well-known/jwks.json'));
@@ -38,6 +40,14 @@ export function wavedashIdForAccount(userId: string): string | null {
   return row?.wavedash_id ?? null;
 }
 
+// The player's platform name if it is free and fit to show, else one made from their id.
+function usernameFor(displayName: string, digest: string): string {
+  const proposed = displayName.replace(/[^a-zA-Z0-9_]/g, '').slice(0,20);
+  const staff = (process.env.ADMIN_USERNAMES ?? '').toLowerCase().split(/[,\s]+/);
+  const safeName = proposed.length >= 3 && !containsProfanity(proposed) && !isReservedName(proposed) && !staff.includes(proposed.toLowerCase());
+  return safeName && !nameTaken(proposed.toLowerCase()) ? proposed : `Wavedash_${digest.slice(0,11)}`;
+}
+
 // SDK usernames are cosmetic, never identity or permission. Collisions create
 // a distinct account; an existing account requires an explicit authenticated link.
 export const wavedashAccount = sqlite.transaction((wavedashId: string, displayName: string, linkUserId?: string) => {
@@ -46,19 +56,20 @@ export const wavedashAccount = sqlite.transaction((wavedashId: string, displayNa
     if (linkUserId && existing.user_id !== linkUserId) throw new Error('already_linked');
     return findUserById(existing.user_id)!;
   }
+  const digest = createHash('sha256').update(wavedashId).digest('hex');
   if (linkUserId) {
     if (hasWavedashAccount(linkUserId)) throw new Error('already_linked');
     const account = findUserById(linkUserId);
     if (!account) throw new Error('invalid_account');
     sqlite.prepare('INSERT INTO instagib_wavedash_accounts VALUES (?, ?, ?)').run(wavedashId, linkUserId, Date.now());
-    return account;
+    if (!account.isGuest) return account;
+    // A guest signs up by linking: same row, so what they own stays theirs.
+    const claimed = claimGuest(linkUserId, { username: usernameFor(displayName, digest), pwHash: '', pwSalt: '', email: null });
+    if (claimed !== 'ok') throw new Error('invalid_account');
+    return findUserById(linkUserId)!;
   }
-  const digest = createHash('sha256').update(wavedashId).digest('hex');
   const id = `wd_${digest.slice(0,32)}`;
-  const proposed = displayName.replace(/[^a-zA-Z0-9_]/g, '').slice(0,20);
-  const staff = (process.env.ADMIN_USERNAMES ?? '').toLowerCase().split(/[,\s]+/);
-  const safeName = proposed.length >= 3 && !containsProfanity(proposed) && !isReservedName(proposed) && !staff.includes(proposed.toLowerCase());
-  const username = safeName && !findUserByName(proposed.toLowerCase()) ? proposed : `Wavedash_${digest.slice(0,11)}`;
+  const username = usernameFor(displayName, digest);
   // No password credential is created for a platform-only account.
   createUser({ id, username, usernameLower: username.toLowerCase(), pwHash: '', pwSalt: '', email: null, createdAt: Date.now() });
   sqlite.prepare('INSERT INTO instagib_wavedash_accounts VALUES (?, ?, ?)').run(wavedashId, id, Date.now());

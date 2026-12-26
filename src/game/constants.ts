@@ -23,18 +23,19 @@ export const EYE_HEIGHT = 1.6;
 //                      (0.10·walk); 1.6 (0.16·walk) is noticeably MORE
 //                      steerable than TF2 — what the user asked for. Strafe-
 //                      jumping still gains unbounded speed by turning.
-//   AIR_CONTROL  0.35 — CPM-style magnitude-preserving steering (rotates
-//                      velocity toward wishdir without adding speed) so you
-//                      can carve a rocket-jump arc by just holding W + mouse,
-//                      not only the strafe technique. 0 = off, 0.3 = CPM,
-//                      0.35–0.5 = generous. See Player.airControl().
+//   AIR_CONTROL  2.0 — turns the flight toward the keys without adding speed,
+//                      so W + mouse carves the arc. Measured over one hop with
+//                      a 90° mouse turn and W held: 74° at run speed, 29° at
+//                      16 m/s, 16° at 22 m/s (0.35, before: 10°, 6°, 4°; CPM is
+//                      about 4.7). The strafe-jump ceiling is the same at both.
+//                      See Player.airControl().
 //   STOP_SPEED   3   — matches Q3's 100 ups. Friction transitions
 //                      smoothly to a stop instead of sliding forever.
 export const WALK_SPEED = 10;
 export const GROUND_ACCEL = 14;
 export const AIR_ACCEL = 12;
 export const AIR_WISHSPEED_CAP = 1.6;
-export const AIR_CONTROL = 0.35;
+export const AIR_CONTROL = 2.0;
 export const FRICTION = 6;
 export const STOP_SPEED = 3.0;
 export const GRAVITY = 25;
@@ -100,7 +101,14 @@ export const NUM_BOTS = 4;
 export const BOT_RADIUS = 0.45;
 export const BOT_HEIGHT = 1.8;
 export const BOT_EYE_FRAC = 0.85; // bot "eye" height as a fraction of BOT_HEIGHT
-export const BOT_HEADSHOT_THRESHOLD = 0.72; // fraction of height above which a hit counts as headshot
+// A hit above this share of the body's height is a headshot: 1.40 m of 1.8, just
+// under every robot's head. The one number for the server, bots and training.
+export const HEADSHOT_FRAC = 0.78;
+export const BOT_HEADSHOT_THRESHOLD = HEADSHOT_FRAC;
+// The one box shots are tested against: players, bots and practice targets, whatever
+// robot they are. Never read from a model. (Bots walk with BOT_RADIUS.)
+export const HIT_RADIUS = PLAYER_RADIUS;
+export const HIT_HEIGHT = PLAYER_HEIGHT;
 export const BOT_RESPAWN_DELAY = 1.5;
 
 // Bot AI. Per-difficulty knobs that scale how dangerous — and how human — a
@@ -132,7 +140,9 @@ export const BOT_RESPAWN_DELAY = 1.5;
 //   juke        — seconds between strafe reversals (min/max)
 //   tactics     — 0..1 map knowledge: power positions, spawn reads, pre-aim,
 //                 taking high ground mid-fight
-export type BotDifficulty = 'easy' | 'medium' | 'hard';
+// Difficulty is ONE number: -1 rookie, 0 easy, 0.5 medium, 1 hard, anything in
+// between blended (botSkillAt). The names are stops on that scale.
+export type BotDifficulty = 'rookie' | 'easy' | 'medium' | 'hard';
 export type BotSkill = {
   sightRange: number;
   fov: number;
@@ -156,6 +166,14 @@ export type BotSkill = {
   tactics: number;
 };
 export const BOT_DIFFICULTY: Record<BotDifficulty, BotSkill> = {
+  // Rookie: for somebody's first matches. Slow to notice, slow to shoot, easy
+  // to track.
+  rookie: {
+    sightRange: 40, fov: 0.9, nearSense: 3, reaction: 0.8, hearing: 24, memory: 3,
+    aimTime: 0.2, aimSpeed: 8, trackLag: 0.4, lead: 0, aimNoise: 0.05, flickErr: 0.28,
+    fireTol: 0.5, clickDelay: [0.12, 0.3], patience: 0.5, fireCooldown: 3.2,
+    moveSpeed: 5.5, strafeSpeed: 4, juke: [1.8, 3.5], tactics: 0.1,
+  },
   // Easy: a real beginner — narrow attention, slow reactions, a tracker that
   // trails anything moving, loose trigger discipline. Wanders the map.
   easy: {
@@ -174,7 +192,7 @@ export const BOT_DIFFICULTY: Record<BotDifficulty, BotSkill> = {
   },
   // Hard: a strong player, not an aimbot — quick but human reactions, leads
   // strafes, patient trigger, and plays the map (spawns, power spots, pre-aim).
-  // Good movement still beats its tracking. (Also the weekly-challenge opponent.)
+  // Good movement still beats its tracking.
   hard: {
     sightRange: 76, fov: 1.3, nearSense: 7, reaction: 0.25, hearing: 62, memory: 9,
     aimTime: 0.1, aimSpeed: 16, trackLag: 0.15, lead: 0.3, aimNoise: 0.012, flickErr: 0.1,
@@ -182,7 +200,21 @@ export const BOT_DIFFICULTY: Record<BotDifficulty, BotSkill> = {
     moveSpeed: 9, strafeSpeed: 7.5, juke: [0.35, 1.1], tactics: 0.9,
   },
 };
-export const DEFAULT_BOT_DIFFICULTY: BotDifficulty = 'medium';
+export const DEFAULT_BOT_DIFFICULTY: BotDifficulty = 'easy';
+export const BOT_LEVEL: Record<BotDifficulty, number> = { rookie: -1, easy: 0, medium: 0.5, hard: 1 };
+
+// Blend a table of per-difficulty values (numbers, or lists of them) at `level`.
+export function atBotLevel<T extends object>(table: Record<BotDifficulty, T>, level: number): T {
+  const l = Math.max(-1, Math.min(1, level));
+  const [a, b, t] =
+    l < 0 ? [table.rookie, table.easy, l + 1] : l <= 0.5 ? [table.easy, table.medium, l * 2] : [table.medium, table.hard, l * 2 - 1];
+  if (t === 0) return a;
+  if (t === 1) return b;
+  const mix = (x: unknown, y: unknown): unknown =>
+    Array.isArray(x) ? x.map((v, i) => mix(v, (y as unknown[])[i])) : (x as number) + ((y as number) - (x as number)) * t;
+  if (Array.isArray(a)) return mix(a, b) as T;
+  return Object.fromEntries(Object.entries(a).map(([k, v]) => [k, mix(v, (b as Record<string, unknown>)[k])])) as T;
+}
 
 // Match config
 export const MAX_PLAYERS = 8; // total slots (you + bots) in a match
@@ -193,37 +225,28 @@ export const LOCAL_WARMUP_SEC = 3; // offline pre-match countdown (no fragging y
 // ── Game modes ─────────────────────────────────────────────────────────────
 // Shared client+server. FFA is the original mode; duel + tdm build on the same
 // room/snapshot machinery (see server/instagib-game.ts).
-export type GameMode = 'ffa' | 'duel' | 'tdm';
+export type GameMode = 'ffa' | 'duel' | 'tdm' | 'hill';
 export const DEFAULT_GAME_MODE: GameMode = 'ffa';
 export const GAME_MODES: ReadonlyArray<{
   id: GameMode;
   label: string;
   blurb: string;
 }> = [
-  { id: 'ffa', label: 'Free-for-all', blurb: 'Everyone for themselves — first to the frag limit.' },
-  { id: 'duel', label: 'Duel (1v1)', blurb: 'One on one — first to the frag limit.' },
-  { id: 'tdm', label: 'Team Deathmatch', blurb: 'Red vs Blue — first team to the frag limit.' },
+  { id: 'ffa', label: 'Free-for-all', blurb: 'Everyone for themselves. First to the kill limit.' },
+  { id: 'duel', label: 'Duel (1v1)', blurb: 'One on one. First to the kill limit.' },
+  { id: 'tdm', label: 'Team Deathmatch', blurb: 'Red vs Blue. First team to the kill limit.' },
+  { id: 'hill', label: 'King of the Hill', blurb: 'Hold the hill alone: a point a second.' },
 ];
+// What came after the first three: a client says it knows them (server/known-maps.ts).
+export const LATER_MODES: readonly GameMode[] = ['hill'];
 
 // Duel (casual + ranked share one format): a single continuous 1v1 race to the
-// frag limit — no rounds, no between-round pauses (anti-camp spawns do the rest).
+// frag limit, five minutes at most and then the next kill wins (server/match-rules.ts).
 // Casual ends in the usual end-of-match map vote; ranked ends in an Elo update +
-// room dissolve (server/instagib-game.ts). Two constants so they can diverge.
-export const DUEL_FRAG_LIMIT = 15; // casual 1v1 target
-export const RANKED_DUEL_FRAG_LIMIT = 15; // ranked 1v1 target (login-only)
-
-// Weekly Challenge: a solo SPEEDRUN — an 8-player FFA (you + 7 EASY bots) race to
-// WEEKLY_CHALLENGE_FRAG_LIMIT on a fixed arena. You "win" by reaching the cap
-// before any bot; your score is then how FAST you did it. If a bot beats you to
-// the cap you "lose" and your score is your total kills instead. Its own weekly
-// leaderboard (fastest win first, then most kills among non-winners); never
-// touches career K/D. Every run is the same map/bots/cap so they're comparable,
-// and the whole run is recorded to a rewatchable replay (anti-cheat + flexing).
-export const WEEKLY_CHALLENGE_MAP = 'causeway';
-export const WEEKLY_CHALLENGE_BOTS = 7; // you + 7 bots = 8-player FFA
-export const WEEKLY_CHALLENGE_DIFFICULTY: BotDifficulty = 'easy';
-export const WEEKLY_CHALLENGE_MODE: GameMode = 'ffa';
-export const WEEKLY_CHALLENGE_FRAG_LIMIT = 20; // first to this many frags ends the run
+// room dissolve (server/instagib-game.ts). 15 by simulation: the better one of two
+// close players wins 85 % in three minutes; 20 would be 89 % in four.
+export const DUEL_FRAG_LIMIT = 15;
+export const RANKED_DUEL_FRAG_LIMIT = DUEL_FRAG_LIMIT;
 
 // Ranked Elo tiers (purely cosmetic — there is NO rating gate to play ranked).
 // Shared client+server so the ladder, the playercard, and the dynamic rank title
@@ -251,8 +274,6 @@ export const TDM_FRAG_LIMIT = 40;
 export const TEAM_COUNT = 2;
 export const TEAM_NAMES = ['Red', 'Blue'] as const;
 export const TEAM_COLORS = ['#ff5a5a', '#5a9bff'] as const; // index 0 = red, 1 = blue
-// Highlight a friendly teammate this color in TDM (foes use their team color).
-export const TDM_FRIEND_COLOR = '#43d17a';
 
 // Total slot capacity for a room of the given mode.
 export function modeCapacity(mode: GameMode): number {
@@ -345,6 +366,8 @@ export const VIEWMODEL_MOTION = {
   bobAmpX: 0.006,
   bobAmpY: 0.005,
   bobRoll: 0.008, // 0.45°
+  bobPitch: 0.005, // the muzzle nods with each step…
+  bobYaw: 0.006, // …and swings with each stride
   bobStrideM: 8,
   bobInTau: 0.12, // s, envelope fade-in
   bobOutTau: 0.045, // s, envelope fade-out (leaving the ground)
@@ -379,6 +402,23 @@ export const VIEWMODEL_MOTION = {
   dashZeta: 0.55,
   dashKick: 0.37,
   dashRollKick: 1.35,
+  // Carried lower, and pointing a little outward, at a run.
+  run: { x: 0.004, y: -0.007, pitch: -0.012, yaw: -0.018, roll: -0.03 },
+  // Off the ground: up to 12 mm behind a rise, 7 mm above a fall.
+  airPerSpeed: 0.0011,
+  airUp: 0.012,
+  airDown: 0.003, // falling lifts it toward the crosshair: barely
+  airOmega: 9,
+  airZeta: 0.8,
+  airPitch: 1.6, // rad per unit
+  // Boost brace: 1 = pulled in 30 mm. Peak ~70 ms after the push.
+  braceOmega: 16,
+  braceZeta: 0.6,
+  braceReady: 0.35,
+  // The jolt of the last part locking home when the rail is ready.
+  lockKick: 42,
+  lockOmega: 30,
+  lockZeta: 0.42,
   // Two-stage fire kick. A: sharp back+up, exponential bleed (t½ ≈ 38 ms).
   // B: velocity impulse into an underdamped spring — rises to its peak ~60 ms
   // later, settles with a small forward overshoot and an alternating-side roll.
@@ -400,8 +440,9 @@ export function cm360(sensitivity: number, dpi: number): number {
   return (360 / (sensitivity * M_YAW_DEG * dpi)) * 2.54;
 }
 
-// Rebindable keyboard actions (fire/boost stay on the mouse). Values are
-// KeyboardEvent.code strings.
+// Rebindable actions. Values are KeyboardEvent.code strings, or 'Mouse0'…'Mouse4'
+// (MouseEvent.button) for a mouse button. Fire and boost have a second slot, so a
+// trackpad player can add a key and keep the click.
 export type KeybindAction =
   | 'forward'
   | 'back'
@@ -414,9 +455,17 @@ export type KeybindAction =
   | 'chat'
   | 'taunt'
   | 'inspect'
-  | 'restart';
+  | 'view'
+  | 'restart'
+  | 'fire'
+  | 'fireAlt'
+  | 'boost'
+  | 'boostAlt'
+  | 'nextSong';
 
-export const KEYBIND_ACTIONS: ReadonlyArray<{ id: KeybindAction; label: string }> = [
+export const KEYBIND_ACTIONS: ReadonlyArray<{ id: KeybindAction; label: string; alt?: KeybindAction }> = [
+  { id: 'fire', label: 'Fire', alt: 'fireAlt' },
+  { id: 'boost', label: 'Boost jump', alt: 'boostAlt' },
   { id: 'forward', label: 'Move forward' },
   { id: 'back', label: 'Move back' },
   { id: 'left', label: 'Strafe left' },
@@ -428,7 +477,9 @@ export const KEYBIND_ACTIONS: ReadonlyArray<{ id: KeybindAction; label: string }
   { id: 'chat', label: 'Chat' },
   { id: 'taunt', label: 'Taunt (equipped emote)' },
   { id: 'inspect', label: 'Inspect weapon' },
-  { id: 'restart', label: 'Restart challenge (training range)' },
+  { id: 'view', label: 'First or third person (Drive-in)' },
+  { id: 'restart', label: 'Restart drill (training range)' },
+  { id: 'nextSong', label: 'Next song' }, // src/music hears it by itself
 ];
 
 // Saved binds merged over the defaults. An action missing from the save (one
@@ -446,7 +497,7 @@ export function mergeKeybinds(saved: Partial<Record<KeybindAction, string>> | un
     }
   }
   for (const a of Object.keys(DEFAULT_KEYBINDS) as KeybindAction[]) {
-    if (typeof saved[a] !== 'string' && used.has(DEFAULT_KEYBINDS[a])) out[a] = '';
+    if (typeof saved[a] !== 'string' && DEFAULT_KEYBINDS[a] && used.has(DEFAULT_KEYBINDS[a])) out[a] = '';
   }
   return out;
 }
@@ -463,5 +514,11 @@ export const DEFAULT_KEYBINDS: Record<KeybindAction, string> = {
   chat: 'KeyY',
   taunt: 'KeyG',
   inspect: 'KeyF',
+  view: 'KeyV',
   restart: 'KeyR',
+  fire: 'Mouse0',
+  fireAlt: '',
+  boost: 'Mouse2',
+  boostAlt: '',
+  nextSong: '',
 };

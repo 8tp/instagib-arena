@@ -3,12 +3,14 @@
 // - An admin creates a CODE carrying a reward bundle (credits, free rolls, and/or
 //   items minted fresh on redemption). A player redeems it once; the grant is one
 //   transaction and leaves a receipt in their inbox.
-// - An admin sends a GIFT (to one player or to everyone): an inbox message whose
-//   attachments the player claims (one transaction; minted on claim).
+// - A LETTER (letters.ts) is one row, whoever it is for. A player's own copy is
+//   made when they next ask for their mail, and holds what they collect.
 // Bundles are validated when they're created (prepareAdminItem) AND re-validated
 // on redemption / claim, so a catalog change can't mint something stale.
 
 import { randomInt } from 'node:crypto';
+import { nameOf } from './gone';
+import { ensureLettersSchema, takeLetters } from './letters';
 import { sqlite } from './sqlite';
 import {
   addCredits,
@@ -16,6 +18,7 @@ import {
   audit,
   econState,
   ensureOnboarded,
+  grantBoundOnce,
   mintPrepared,
   prepareAdminItem,
   q,
@@ -23,6 +26,8 @@ import {
   getItemRow,
   type PreparedItem,
 } from './economy';
+import { itemDef } from '../src/game/items/catalog';
+import type { LetterGo, LetterPic, MailCount } from '../src/game/letters';
 import { levelForXp } from '../src/game/progression';
 import { containsProfanity } from './profanity';
 import {
@@ -33,6 +38,7 @@ import {
   type RedeemCodeWire,
   type RedeemResult,
   type RewardBundle,
+  type RewardItemSpec,
 } from '../src/game/items/types';
 
 export function ensureRewardsSchema(): void {
@@ -71,6 +77,7 @@ CREATE TABLE IF NOT EXISTS instagib_inbox (
 );
 CREATE INDEX IF NOT EXISTS idx_inbox_player ON instagib_inbox(player_id, id);
 `);
+  ensureLettersSchema();
 }
 
 const json = <T>(s: string, fallback: T): T => {
@@ -108,21 +115,29 @@ export function prepareBundle(raw: unknown): { ok: true; bundle: PreparedBundle 
   return { ok: true, bundle: { credits, rolls, items } };
 }
 
-const bundleWire = (b: PreparedBundle): RewardBundle => ({
+export const bundleWire = (b: PreparedBundle): RewardBundle => ({
   ...(b.credits ? { credits: b.credits } : {}),
   ...(b.rolls ? { rolls: b.rolls } : {}),
   ...(b.items.length ? { items: b.items.map((i) => ({ def: i.def, quality: i.quality, attrs: i.attrs, bound: i.bound })) } : {}),
 });
 
+// A title isn't an item anybody can make: `prepareBundle` refuses it. Only a letter
+// the game wrote itself has one in it (letters.ts), and it comes once, bound.
+const isTitle = (i: RewardItemSpec): boolean => itemDef(i.def)?.slot === 'title';
+
 // Grant a (re-validated) bundle to a player. Call inside a transaction; throws on
 // a stale bundle so the caller's transaction rolls back.
 function grantBundle(playerId: string, stored: RewardBundle, origin: 'code' | 'gift', actor: string, meta: unknown): { credits: number; rolls: number; items: ItemInstanceWire[] } {
-  const prep = prepareBundle(stored);
+  const prep = prepareBundle({ ...stored, items: stored.items?.filter((i) => !isTitle(i)) });
   if (!prep.ok) throw new Error(`stale reward bundle: ${prep.error}`);
   const b = prep.bundle;
   if (b.credits && !addCredits(playerId, b.credits)) throw new Error('grant credits failed');
   if (b.rolls && !addRolls(playerId, b.rolls)) throw new Error('grant rolls failed');
   const items = b.items.map((it) => mintPrepared(playerId, it, origin, actor, meta));
+  for (const t of stored.items?.filter(isTitle) ?? []) {
+    const got = grantBoundOnce(playerId, t.def, origin, [], meta);
+    if (got) items.push(got);
+  }
   return { credits: b.credits, rolls: b.rolls, items };
 }
 
@@ -140,6 +155,8 @@ type InboxRow = {
   read_at: number;
   claimed_at: number;
   expires_at: number;
+  pic: string;
+  go: string;
 };
 
 function wireMessage(r: InboxRow): InboxMessageWire {
@@ -156,12 +173,14 @@ function wireMessage(r: InboxRow): InboxMessageWire {
     expiresAt: r.expires_at,
     reward: json<RewardBundle>(r.reward, {}),
     granted: uids.map((u) => getItemRow(u)).filter((x): x is NonNullable<typeof x> => !!x).map(toWire),
+    ...(r.pic ? { pic: r.pic as LetterPic } : {}),
+    ...(r.go ? { go: r.go as LetterGo } : {}),
   };
 }
 
-const hasAttachments = (b: RewardBundle): boolean => !!(b.credits || b.rolls || (b.items && b.items.length));
+export const hasAttachments = (b: RewardBundle): boolean => !!(b.credits || b.rolls || (b.items && b.items.length));
 
-function insertMessage(
+export function insertMessage(
   playerId: string,
   m: { kind: InboxKind; title: string; body?: string; sender?: string; reward?: RewardBundle; granted?: string[]; claimedAt?: number; expiresAt?: number },
   now = Date.now(),
@@ -184,20 +203,27 @@ function insertMessage(
   return Number(info.lastInsertRowid);
 }
 
-export function inboxOf(playerId: string): { messages: InboxMessageWire[]; unread: number; unclaimed: number } {
-  if (!playerId) return { messages: [], unread: 0, unclaimed: 0 };
-  const rows = q(`SELECT * FROM instagib_inbox WHERE player_id = ? ORDER BY id DESC LIMIT 60`).all(playerId) as InboxRow[];
-  return { messages: rows.map(wireMessage), ...inboxCounts(playerId) };
+export type InboxCounts = { unread: number; unclaimed: number } & MailCount;
+
+export function inboxOf(playerId: string): { messages: InboxMessageWire[] } & InboxCounts {
+  const counts = inboxCounts(playerId); // first: letters nobody has asked for yet come in here
+  if (!playerId) return { messages: [], ...counts };
+  const rows = q(`SELECT * FROM instagib_inbox WHERE player_id = ? ORDER BY created_at DESC, id DESC LIMIT 60`).all(playerId) as InboxRow[];
+  return { messages: rows.map(wireMessage), ...counts };
 }
 
-export function inboxCounts(playerId: string, now = Date.now()): { unread: number; unclaimed: number } {
-  if (!playerId) return { unread: 0, unclaimed: 0 };
+export function inboxCounts(playerId: string, now = Date.now()): InboxCounts {
+  if (!playerId) return { unread: 0, unclaimed: 0, waiting: 0, newest: 0 };
+  takeLetters(playerId, now);
+  const open = `claimed_at = 0 AND reward != '{}' AND (expires_at = 0 OR expires_at > @now)`;
   const r = q(
-    `SELECT SUM(read_at = 0) AS unread,
-            SUM(claimed_at = 0 AND reward != '{}' AND (expires_at = 0 OR expires_at > ?)) AS unclaimed
-       FROM instagib_inbox WHERE player_id = ?`,
-  ).get(now, playerId) as { unread: number | null; unclaimed: number | null };
-  return { unread: r.unread ?? 0, unclaimed: r.unclaimed ?? 0 };
+    `SELECT COALESCE(SUM(read_at = 0), 0) AS unread,
+            COALESCE(SUM(${open}), 0) AS unclaimed,
+            COALESCE(SUM(read_at = 0 OR (${open})), 0) AS waiting,
+            COALESCE(MAX(CASE WHEN read_at = 0 THEN id END), 0) AS newest
+       FROM instagib_inbox WHERE player_id = @playerId`,
+  ).get({ playerId, now }) as InboxCounts;
+  return r;
 }
 
 export function markRead(playerId: string, id: unknown): { ok: boolean; error?: string } {
@@ -257,9 +283,6 @@ type CodeRow = {
 const CODE_RE = /^[A-Z0-9][A-Z0-9-]{2,31}$/;
 export const normCode = (v: unknown): string => (typeof v === 'string' ? v.trim().toUpperCase().replace(/\s+/g, '') : '');
 
-const nameOf = (id: string): string =>
-  (q(`SELECT username FROM instagib_users WHERE id = ?`).get(id) as { username: string } | undefined)?.username ?? id;
-
 function wireCode(r: CodeRow): RedeemCodeWire {
   return {
     code: r.code,
@@ -316,7 +339,7 @@ export function redeemCode(playerId: string, rawCode: unknown, rateKey: string, 
       playerId,
       {
         kind: 'code',
-        title: `Code redeemed: ${code}`,
+        title: code,
         body: c.note ? c.note : 'Thanks for playing Instagib Arena.',
         reward,
         granted: granted.items.map((i) => i.uid),
@@ -384,34 +407,4 @@ export function adminCodeRedemptions(rawCode: unknown): { player: string; at: nu
     player: nameOf(r.player_id),
     at: r.at,
   }));
-}
-
-export type GiftInput = { playerId?: string; all?: boolean; title?: unknown; body?: unknown; reward?: unknown; expiresAt?: unknown };
-
-// Send an inbox message (optionally with claimable attachments) to one player or
-// to every account. Rewards are validated now and re-validated on claim.
-export function adminSendGift(actor: string, i: GiftInput, now = Date.now()): { ok: true; sent: number } | { ok: false; error: string } {
-  const title = typeof i.title === 'string' ? i.title.trim().slice(0, 80) : '';
-  const body = typeof i.body === 'string' ? i.body.trim().slice(0, 1000) : '';
-  if (!title) return { ok: false, error: 'no_title' };
-  if (containsProfanity(title) || containsProfanity(body)) return { ok: false, error: 'profanity' };
-  let reward: RewardBundle = {};
-  if (i.reward != null && !(typeof i.reward === 'object' && Object.keys(i.reward as object).length === 0)) {
-    const prep = prepareBundle(i.reward);
-    if (!prep.ok) return prep;
-    reward = bundleWire(prep.bundle);
-  }
-  const expiresAt = i.expiresAt == null || i.expiresAt === '' ? 0 : Number(i.expiresAt);
-  if (!Number.isFinite(expiresAt) || expiresAt < 0 || (expiresAt > 0 && expiresAt <= now)) return { ok: false, error: 'bad_expiry' };
-  const targets: string[] = i.all
-    ? (q(`SELECT id FROM instagib_users`).all() as { id: string }[]).map((r) => r.id)
-    : i.playerId && q(`SELECT 1 FROM instagib_users WHERE id = ?`).get(i.playerId)
-      ? [i.playerId]
-      : [];
-  if (targets.length === 0) return { ok: false, error: 'no_player' };
-  sqlite.transaction(() => {
-    for (const pid of targets) insertMessage(pid, { kind: hasAttachments(reward) ? 'gift' : 'system', title, body, reward, expiresAt: Math.floor(expiresAt) }, now);
-  })();
-  audit({ event: 'admin.gift', actorId: actor, targetId: i.all ? '*' : (i.playerId ?? ''), detail: { title, reward, sent: targets.length, expiresAt } });
-  return { ok: true, sent: targets.length };
 }

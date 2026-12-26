@@ -11,22 +11,24 @@ import {
   challengeResets,
   claimChallenge,
   findUserById,
+  firstStepsOf,
   getChallenges,
   getProfile,
   getStats,
   logEvent,
   recordMatch,
 } from './db';
-import { accountId } from './auth';
+import { ownerId } from './auth';
 
-// The progression identity for a request: the logged-in account, or '' (guest).
+// The progression identity for a request: the logged-in account, a guest who
+// owns something (see guests.ts), or '' (nothing is saved).
 function playerId(req: Request): string {
-  return accountId(req);
+  return ownerId(req);
 }
 
 // Rate-limit key: the account when logged in, else the client IP.
 export function rateKeyFor(req: Request): string {
-  return accountId(req) || clientIp(req);
+  return ownerId(req) || clientIp(req);
 }
 
 // Clamp client-reported integers into a sane range — these are unranked,
@@ -131,11 +133,12 @@ statsRouter.post('/stats', (req, res) => {
   const bestStreak = Math.min(clampInt(body.bestStreak, 200), kills);
   const wins = body.won === true ? 1 : 0;
   const offline = true; // enforced above
+  const durationMs = clampInt(body.durationMs, 45 * 60_000);
   const accuracy = shotsFired > 0 ? (shotsHit / shotsFired) * 100 : 0;
   // Game mode is metadata for the audit row only (drives the admin dashboard's
   // mode breakdown). Whitelisted so a forged body can't pollute the breakdown.
   const mode =
-    typeof body.mode === 'string' && ['ffa', 'duel', 'tdm', 'ranked'].includes(body.mode)
+    typeof body.mode === 'string' && ['ffa', 'duel', 'tdm', 'hill', 'ranked'].includes(body.mode)
       ? body.mode
       : undefined;
 
@@ -155,6 +158,8 @@ statsRouter.post('/stats', (req, res) => {
     shotsHit,
     accuracy,
     offline,
+    finished: body.finished === true,
+    boosts: clampInt(body.boosts, 1_000),
     now: Date.now(),
   });
 
@@ -172,6 +177,7 @@ statsRouter.post('/stats', (req, res) => {
       offline,
       xp: result.xpGained,
       credits: id ? result.creditsGained : 0, // guests: a preview only
+      ...(durationMs ? { durationMs } : {}), // the client's own count, for the metrics only
       mode,
       src: 'post',
     },
@@ -207,7 +213,8 @@ statsRouter.get('/challenges', (req, res) => {
   const id = playerId(req);
   const now = Date.now();
   // resetsAt: ms epoch when the daily (00:00 UTC) / weekly (Monday 00:00 UTC) sets rotate.
-  res.json({ challenges: getChallenges(id, now), resetsAt: challengeResets(now) });
+  // steps: the four First Steps, until they are all done.
+  res.json({ challenges: getChallenges(id, now), resetsAt: challengeResets(now), steps: firstStepsOf(id) });
 });
 
 // Claim a completed challenge's reward. Rate-limited + server-validated.

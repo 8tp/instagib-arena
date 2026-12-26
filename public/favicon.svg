@@ -1,9 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="6" fill="#0a0a0b" />
-  <circle cx="16" cy="16" r="9" fill="none" stroke="#22d3ee" stroke-width="2" />
-  <line x1="16" y1="3" x2="16" y2="11" stroke="#22d3ee" stroke-width="2" />
-  <line x1="16" y1="21" x2="16" y2="29" stroke="#22d3ee" stroke-width="2" />
-  <line x1="3" y1="16" x2="11" y2="16" stroke="#22d3ee" stroke-width="2" />
-  <line x1="21" y1="16" x2="29" y2="16" stroke="#22d3ee" stroke-width="2" />
-  <circle cx="16" cy="16" r="1.6" fill="#22d3ee" />
+  <path d="M16 0C7.4 0 2 5.9 2 13.6L3.6 25c.6 4.4 3 7 7.4 7h10c4.400 0 6.800-2.600 7.400-7L30 13.600C30 5.900 24.600 0 16 0Z" fill="#fbf0dc" />
+  <path d="M16 2.200C8.700 2.200 4.200 7 4.200 13.600L5.800 24.800c.5 3.300 2.200 5 5.400 5h9.600c3.200 0 4.900-1.700 5.400-5L27.800 13.600C27.800 7 23.300 2.200 16 2.200Z" fill="#241630" />
+  <path d="M16 4.600c-5.800 0-9.400 3.700-9.400 9l1.400 10.200c.3 2.300 1.300 3.400 3.500 3.400h9c2.200 0 3.200-1.100 3.500-3.400l1.400-10.200c0-5.300-3.600-9-9.400-9Z" fill="#b4ea35" />
+  <rect x="6.800" y="11" width="18.400" height="8" rx="2" fill="#241630" />
+  <rect x="9.800" y="13" width="4.300" height="4" rx="1" fill="#fff" />
+  <rect x="17.900" y="13" width="4.300" height="4" rx="1" fill="#fff" />
 </svg>

@@ -1,0 +1,85 @@
+/* Every letter in the menu and the match, in one file: the two faces, their
+   weights, sizes, letter spacing and line heights.
+
+   Big: words and numbers that shout. It has capitals only, so write sentence
+   case in the code and it turns out right. No accents: text that isn't ours goes
+   through bigWord() of ./big-word, which gives the whole word to Text instead.
+   Text: everything else, one weight. Player names keep the player's own face.
+
+   After a change, bake podium-empty.webp again (its 1, 2 and 3 are in Big). */
+
+@font-face {
+  font-family: 'Arena Big';
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/kit/ArenaBig.woff2') format('woff2');
+  unicode-range: U+0020-007E, U+00B0, U+00B7, U+00D7, U+2013-2014, U+2018-2019, U+201C-201D, U+2022, U+2026;
+}
+@font-face {
+  font-family: 'Sofia Sans Condensed';
+  font-weight: 800;
+  font-display: swap;
+  src: url('/fonts/kit/SofiaSansCondensed-800.woff2') format('woff2');
+  unicode-range: U+0020-007E, U+00A0, U+00D7, U+2013, U+2018-2019, U+201C-201D, U+2022, U+2026;
+}
+@font-face {
+  font-family: 'Sofia Sans Condensed';
+  font-weight: 800;
+  font-display: swap;
+  src: url('/fonts/kit/SofiaSansCondensed-800-lat.woff2') format('woff2');
+  unicode-range: U+00A1-00D6, U+00D8-00FF, U+0131, U+0152-0153, U+2014, U+201A, U+201E, U+20AC, U+2122, U+2191, U+2193, U+2212;
+}
+@font-face {
+  font-family: 'Sofia Sans Condensed';
+  font-weight: 800;
+  font-display: swap;
+  src: url('/fonts/kit/SofiaSansCondensed-800-ext.woff2') format('woff2');
+  unicode-range: U+0100-0130, U+0132-0151, U+0154-017F, U+0218-021B, U+1E9E;
+}
+
+.k {
+  --k-font: 'Sofia Sans Condensed', 'Arial Narrow', system-ui, sans-serif;
+  --k-font-big: 'Arena Big', 'Sofia Sans Condensed', 'Arial Narrow', system-ui, sans-serif;
+  --k-bold: 800; /* labels */
+  --k-medium: 800; /* small words: the same weight, only smaller */
+  --k-big-w: 400; /* the big face */
+
+  /* Letter spacing */
+  --k-track: 0em;
+  --k-track-l: 0em; /* 27px labels */
+  --k-track-big: 0em;
+
+  /* Line height where a line can wrap; single lines in a fixed box use 1 */
+  --k-lead: 1.1;
+  --k-lead-big: 1;
+
+  /* Sizes: big face */
+  --k-huge: calc(118 * var(--u)); /* Play */
+  --k-loud: calc(98 * var(--u)); /* Next map */
+  --k-title: calc(52 * var(--u)); /* a screen's name */
+  --k-resume: calc(76 * var(--u));
+  --k-score: calc(66 * var(--u)); /* your kills */
+  --k-score-goal: max(18px, calc(32 * var(--u)));
+  --k-clock: max(30px, calc(58 * var(--u)));
+  --k-map: max(23px, calc(42 * var(--u))); /* the board's head */
+  --k-kills: max(23px, calc(40 * var(--u))); /* the board's first number */
+  --k-run: max(20px, calc(34 * var(--u))); /* kills in a row */
+  /* Sizes: text face, with the smallest they may get */
+  --k-group: max(19px, calc(28 * var(--u)));
+  --k-label-l: max(19px, calc(29 * var(--u)));
+  --k-label: max(16px, calc(21 * var(--u)));
+  --k-mid: max(18px, calc(26 * var(--u)));
+  --k-stat: max(17px, calc(22 * var(--u))); /* level, coins */
+  --k-control: max(15px, calc(19 * var(--u))); /* lists, keys */
+  --k-text: max(14px, calc(18 * var(--u)));
+  --k-menu: max(16px, calc(23 * var(--u))); /* pause */
+  --k-player: max(16px, calc(25 * var(--u))); /* a name on the board, in its own face */
+  --k-cell: max(15px, calc(22 * var(--u))); /* the board's numbers */
+  --k-cell-s: max(14px, calc(19 * var(--u)));
+  --k-cell-head: max(13px, calc(16.5 * var(--u)));
+  --k-tiny: max(12.5px, calc(15.5 * var(--u))); /* Reset only */
+}
+/* A phone on its side: little height, so the big labels come down. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .k { --k-label-l: 16px; --k-label: 15px; --k-mid: 16px; --k-menu: 15px; --k-player: 14px; --k-cell: 14px; --k-cell-s: 13px; --k-cell-head: 12.5px; --k-kills: 20px; }
+}

@@ -20,7 +20,7 @@ per-tier odds each ~4–5× rarer). Research notes: see the PR description.
   cases drop it. Ids are stable forever (`hat.tophat`, `face.aviators`, `back.cape.crimson`…).
 - **ItemInstance** (DB row, `instagib_items`): one owned copy — `uid` (random 12-char id), `def`,
   `mint` (serial per def: "#37"), `quality`, `attrs`, `origin`, `tradable`, `created_at`,
-  `owner_id`, `state` (`owned | listed | traded-away | salvaged | revoked`).
+  `owner_id`, `state` (`owned | listed | traded-away | salvaged | revoked`, and `battle`: won, while it is still being shown).
 - **Defaults** (bare head, stock finish, cyan beam, pulse finisher, cheer emote, slate card…) are
   *virtual*: everyone has them, they're not instances, not tradable.
 - **Player cards** stay **unlockable by level** (entitlements, not instances, not tradable, not in cases) — like titles.
@@ -29,7 +29,7 @@ per-tier odds each ~4–5× rarer). Research notes: see the PR description.
 
 ### Slots
 `hat · face · back · dye · finish (railgun skin) · beam (rail colour) · finisher · spawn · emote ·
-card · nameColor · title`. The old `unusual` slot is **gone**: an unusual effect is an
+intro · card · nameColor · title · car`. A `car` is parked at the Drive-in (docs/hub.md): always bound, in no case, no Salvage, and in nobody's Looks. The old `unusual` slot is **gone**: an unusual effect is an
 **attribute of a hat (or emote) instance** (TF2 style). Face = visor/mask/goggles/moustache on the
 head bone's front; back = backpacks, jetpacks, wings, quivers, **capes** (spring-simulated).
 
@@ -40,40 +40,56 @@ looks). Data: `src/game/dyes.ts` (THREE-free); renderer: the character shader
 Default `dye.none` = the natural name-keyed skin. Tiers: Common gloss solids → Uncommon
 matte/metal → Rare two-tones/stripes → Epic chrome/pearl → Legendary animated (Chroma Cycle,
 Hardlight, Aurora, Mainframe) → Relic (Magma Core, Spectre, Vantablack, Nebula) →
-Unobtainable (Event Horizon, Vault only). Drops from the Accessory + Vault cases.
+Unobtainable (Event Horizon, one achievement). Drops from the Gear + Vault cases.
 **Fairness:** solids stay in the natural skins' luminance band; dark patterns carry a bright
 fresnel rim / glowing detail; nothing is actually transparent; TDM team colours and the
 viewer's bright-enemy colour always override a dye. Animated dyes run off one shared wall
 clock and slow down under reduced effects.
 
 ### Tiers (7)
-| tier | colour | case odds | salvage (⛁) |
-|---|---|---|---|
-| Common | `#b0b7c3` grey | 60% | 3 |
-| Uncommon | `#5ec46b` green | 25% | 8 |
-| Rare | `#4b8dff` blue | 10% | 25 |
-| Epic | `#a855f7` purple | 3.5% | 90 |
-| Legendary | `#f59e0b` orange | 1.2% | 350 |
-| Relic | `#ef4444` red | 0.3% | 1,500 |
-| Unobtainable | `#ff4fd8` pink→iridescent | 0 (Vault case 0.02%) | 10,000 |
+Every price, odd, promise and payout in this document is one line in `src/game/economy-numbers.ts`.
+The admin page (Economy, "New players, hour by hour") shows cases opened, repeats and ⛁ an hour for real
+new players next to what `scripts/economy-sim.mts` predicts for these numbers.
 
-**No pity** — fixed rates, like TF2/Krunker. Every case's tier odds AND quality odds
-(unusual / strange / killstreak / professional) are published in-game to all players.
+| tier | colour | standard case | Vault | salvage (⛁) | buy outright (⛁) |
+|---|---|---|---|---|---|
+| Common | `#b0b7c3` grey | 50% | 20% | 20 | 75 |
+| Uncommon | `#5ec46b` green | 27% | 30% | 26 | 150 |
+| Rare | `#4b8dff` blue | 12.5% | 27% | 40 | 300 |
+| Epic | `#a855f7` purple | 6.5% | 15% | 100 | 800 |
+| Legendary | `#f59e0b` orange | 3% | 6% | 350 | 2,000 |
+| Relic | `#ef4444` red | 1% | 2% | 1,500 | 6,000 |
+| Unobtainable | `#ff4fd8` pink→iridescent | never | never | 10,000 | no |
+
+**Promises**, on top of the odds (`CASE_PROMISES`, all counted across every case and shown live as
+"Legendary within 12"): Epic or better at least every 10 opens, Legendary or better every 40, a Relic
+every 150, and no repeats in the first 6. After those 6, a roll that lands on an item the player
+already holds is picked **again once from the same tier**, so the tier odds do not change. Counters
+were started from the opens people had already made. Every case's tier odds, quality odds and promises
+are published in-game to everyone and tested against the roller (`tests/progression.test.ts`).
+
+**Buying outright** (`POST /api/items/buy {def}`) is for anything the current cases drop, Relics
+included, so bad luck never keeps anyone from an item. A bought item rolls no qualities: Anomalous
+stays luck only.
+
+**Unobtainables** come from no case and no shop. Each is the reward of one Black achievement:
+Oblivion (25 frags without dying), Voidcrown (end 150 streaks of 5), Celestial (200 frags from 50 m),
+Event Horizon (300 frags mid-boost). Copies owned from before stay as they are.
 
 ### Qualities & attributes (rolled per instance at mint)
 Internal quality ids are stable (stored in DB rows, listings, codes); players see
 `QUALITY_LABEL` — `unusual` is shown as **Anomalous**, `strange` as **Tracked**.
-- **Anomalous** (`unusual`; hats, emotes): an `effect` id from `UNUSUAL_EFFECTS`. Hat case: 1.5% per
-  hat roll (Legendary+ hats 5%); Taunt case emotes 2%. Shown as "Anomalous <Hat>" with the effect name.
-- **Tracked** (`strange`; finishes, finishers, beams): 10%. Carries `kills` (server-counted, on the
-  item, survives trades) and a rank name from `STRANGE_RANKS` (Tracked → Zeroed-In → … → Kilofrag →
-  … → Instagib Incarnate). A Tracked finish carries a kill-counter module on the gun model that
+- **Anomalous** (`unusual`; hats, emotes): an `effect` id from `UNUSUAL_EFFECTS`. Hat case: 5% per
+  hat roll (Legendary+ hats 12%); Moves case emotes 5%. Shown as "Anomalous <Hat>" with the effect name.
+- **Tracked** (`strange`; finishes, finishers, beams): 20%. Carries `kills` (server-counted, on the
+  item, survives trades) and a rank name from `STRANGE_RANKS` (Tracked → Warm → Bright → Molten → Gold at
+  10 / 100 / 500 / 2,500). A Tracked finish carries a kill-counter module on the gun model that
   ticks up live in-match and faces the camera during weapon inspect.
-- **Killstreak** (finishes only): 6%. Sheens (Arc Blue, Solar Gold, Afterburn, Radium, Neon Mint, Ultraviolet,
-  Magenta Surge) and professional effects (Ember Crown, Neural Arc, Vortex, Wildfire, Gravity Well, Meltdown,
-  Mesmer Beam) — `KS_SHEENS` / `KS_EFFECTS`, ids stable. `sheen` (colour glow on the gun while on a ≥5 streak) and,
-  at 1.5%, **Professional**: `sheen` + `ksEffect` (eye/visor particles while on a streak, like TF2).
-- **Festive** (finishes, hats): only from seasonal cases or admin — festive lights / wrapping.
+- **Hot Streak** (`killstreak`; finishes only): 12%. Sheens (Arc Blue, Solar Gold, Afterburn, Radium, Neon Mint, Ultraviolet,
+  Magenta Surge) and streak eyes (Ember Crown, Wildfire, Mesmer Beam drop; four older ones are only
+  owned) — `KS_SHEENS` / `KS_EFFECTS`, ids stable. `sheen` (colour glow on the gun while on a ≥5 streak) and,
+  at 4%, **Blazing Streak** (`professional`): `sheen` + `ksEffect` (eye/visor particles while on a streak).
+- **String Lights** (`festive`; finishes, hats): only from seasonal cases or admin — festive lights / wrapping.
 - **Pattern** (finishes): `seed` 0–999 (pattern offset/scale variation). (Wear bands were retired;
   the old `wear` attribute is stripped from stored items at boot.)
 - **Name tag** (admin or future item): `nameTag` string (profanity-filtered, 24 chars).
@@ -90,38 +106,80 @@ silently drops the rest (so codes/gifts saved before a rule change still grant).
 ### Equipped look (broadcast)
 Equipped = `slot → uid` (server-validated: you own it and it's `owned`). What other players see is
 a compact **Look** per slot: `{ d: defId, e?: effect, s?: sheen, k?: ksEffect, f?: 1 (festive),
-p?: seed, t?: tint }` carried in the room `meta`. Tracked kill counts are NOT broadcast
-per tick; the killcam card may show "Kilofrag Railgun — 1,234 kills".
+p?: seed, t?: tint, r?: rank }` carried in the room `meta`. Tracked kill counts are NOT broadcast
+per tick; the killcam card may show "Molten Railgun — 1,234 kills".
 
 ## 2. Cases ("rolls")
 
-Cases are opened directly with credits or a **free roll** token (no keys). Standard 150 ⛁,
-Vault 600 ⛁. Families:
+Cases are opened directly with credits or a **free roll** token (no keys). Standard 100 ⛁,
+Vault 400 ⛁. Families:
 | case | pool |
 |---|---|
 | Hat Case | hats (Anomalous chance) |
-| Weapon Case | finishes + beams |
-| Accessory Case | face + back + dye + name colour |
-| Taunt Case | emotes + finishers + spawn effects |
-| Vault Case (premium) | everything; tier odds shifted up; Unobtainable 0.02% |
+| Gun Case (`weapon`) | finishes + beams |
+| Gear Case (`accessory`) | face + back + dye + name colour |
+| Moves Case | emotes + finishers + spawn effects + intros |
+| Vault Case (premium) | everything; tier odds shifted up |
 Roll = tier (fixed odds) → def uniformly among that tier in the pool → qualities → mint. RNG:
 `crypto.randomInt`. Every open is logged (`item_events` + audit).
-Duplicates are allowed (it's an economy now); salvage or sell them.
+Duplicates are allowed; five spare Commons salvage into a case. What an achievement gave can't be
+salvaged (it comes once).
 
 ### Custom gun models
 High-tier finishes carry `data.model` (cosmetics.ts) → a CUSTOM railgun model + signature VFX
 (src/game/gun/custom/): Legendary (Spectrum, Wyrmfang, Tesla Coilgun), Relic (Reaper, Seraph),
-Unobtainable (Oblivion, Celestial — the most extreme VFX; Vault 0.02% or admin mint) and the staff
+Unobtainable (Oblivion, Celestial — the most extreme VFX; one achievement each, or admin mint) and the staff
 **Sovereign Regalia**. Same screen footprint/fairness as the standard gun.
 
 ### Staff "Sovereign" set (bound, admin-only, Unobtainable)
 Sovereign Crown (hat), Sovereign Mantle (back), Sovereign Visor (face), Sovereign Regalia (gun),
 Sovereign beam (gilded), Sovereign card, name colour, title. Granted to staff as bound instances.
 
-## 3. Credits in / out
-In: matches (existing formula), **daily challenges** (raised: 40–60 ⛁ + XP each), weekly
-(200–300 ⛁), Career Road credits + **free rolls** (road "case key" → 1 free roll), first win.
-Out: cases, market tax, listing fee. Salvage returns credits below case EV (~12%).
+## 3. Credits and free cases, in / out
+Earned only, never sold for money.
+
+**Free standard cases**
+| from | cases |
+|---|---|
+| a new account | 1, and one more after its first finished match |
+| the daily free case | 1 a UTC day |
+| **the case meter** (`src/game/case-meter.ts`) | 1 every 3 finished matches, any mode |
+| levels | level 2, every 3rd to 50, every 5th after; 2 more at 37, 41, 44, 47 |
+| all three dailies / both weeklies | 1 / 2, once per period |
+| achievements | Gold 1, Black 3 |
+
+The meter counts a match on the server only if the player finished it, was there for at least half of
+it (and a minute), fired 10 shots and moved 100 m. Practice in the browser counts too: 10 shots, a
+minute apart. Together, practice and matches with nobody but server bots fill it at most 6 times
+(2 cases) a UTC day. It never empties.
+
+**Credits**: a tenth of match XP; dailies 25–40 ⛁, weeklies 150–200 ⛁; some levels; achievements
+10 / 25 / 50 / 100 ⛁ by tier; 100 ⛁ to start. Salvage gives back about half a case's price on
+average (54 of 100 ⛁), so salvaging everything always loses.
+Out: cases, buying outright, market tax, listing fee.
+
+### What that adds up to
+`node --import tsx scripts/economy-sim.mts` plays 240 made-up accounts of each kind through the real
+server code for 20 one-hour days (about a minute). Before = the same script on the code before v2.
+Repeats are salvaged at once and everything goes into standard cases, so this is the upper end.
+
+| | opens | Legendary+ | Relic | Anomalous | repeats | different items |
+|---|---|---|---|---|---|---|
+| **Half people, half bots** 1 h | 7 → 18 | 8% → 52% | 2% → 22% | 7% → 33% | 7% → 5% | 7 → 17 |
+| 5 h | 19 → 63 | 26% → 100% | 5% → 48% | 15% → 80% | 16% → 24% | 16 → 48 |
+| 20 h | 64 → 247 | 58% → 100% | 18% → 100% | 36% → 99% | 40% → 58% | 38 → 103 |
+| **Always people** 1 h | 8 → 20 | 12% → 53% | 3% → 23% | 6% → 39% | 7% → 6% | 7 → 19 |
+| 5 h | 25 → 69 | 30% → 100% | 9% → 53% | 19% → 80% | 21% → 26% | 20 → 51 |
+| 20 h | 87 → 290 | 68% → 100% | 23% → 100% | 53% → 100% | 47% → 63% | 46 → 108 |
+| **Always alone with bots** 1 h | 6 → 12 | 8% → 34% | 3% → 7% | 6% → 23% | 5% → 2% | 6 → 12 |
+| 5 h | 11 → 44 | 17% → 99% | 5% → 32% | 11% → 63% | 9% → 16% | 10 → 37 |
+| 20 h | 34 → 162 | 38% → 100% | 10% → 98% | 24% → 97% | 25% → 47% | 26 → 85 |
+
+"Alone with bots" is a public room nobody else came to; only the first six such matches of a day fill
+the meter and move goals. Free cases a day, without the bought ones: 4.8 alone with bots, 6.7 with people.
+
+The first hour is spread out: 3 cases before playing, 6 after the first match, then one or two a match.
+The second pick on a repeat takes about a quarter of the repeats away (measured at 5 hours, always people).
 
 ## 3b. Daily free case + Seasons
 - **Daily free case** — one free open of any STANDARD case (not the Vault) per UTC day per account
@@ -134,6 +192,30 @@ Out: cases, market tax, listing fee. Salvage returns credits below case EV (~12%
   season rotates the whole case pool: older items stop dropping but stay owned/tradable/equippable and
   show their season tag. To start one: add a `SeasonDef` to `SEASONS`, tag the new defs `season: N`,
   bump `CURRENT_SEASON` (client + server ship together).
+
+## 3c. Events
+The calendar is `server/events.ts` (UTC); what of it shows is `src/game/events.ts`. Two repeat by rule,
+the others staff put on once (Send, Events), and either can be stopped there.
+
+| event | when | what |
+|---|---|---|
+| Double XP weekend | every second Friday 18:00 to Monday 00:00 | twice the XP of a match |
+| Rush hour | every day 20:00 to 21:00 | twice the coins of a match |
+| Double XP, Coin day | staff | twice the XP, or the coins, of a match |
+| Map of the week | staff | nothing extra: it is in every vote |
+| Hill night | staff | nothing extra: Play leads into the hill |
+
+- **Only the match itself**: goals, first steps, levels, achievements, salvage, sales and gifts pay what
+  they always do. Double XP does not double the coins. The daily practice allowance stays what it is.
+- **Never more than twice**: two events at once are a yes, not a factor.
+- It counts if the event was on at any moment of the match. The "2x" beside a kill comes from the server
+  with the kill, so it only shows where the match will pay it.
+- **No conditions**: on for everybody online, without a limit and without having to know anything. Whoever
+  plays exactly that hour every day for 20 days, always against people, gets 57 % more coins (38 % if half
+  of it is against bots only) and opens 377 cases instead of 287 (made-up accounts through the real server
+  code, as in `economy-sim.mts`, which itself plays without events). That is meant to be generous; it is set by its
+  length or how often it comes (`byRule` in `server/events.ts`), not who gets it.
+- Given out: `event.xp`, `event.coins` (and `.n`, matches) in the day totals.
 
 ## 4. Market (fixed-price listings)
 - List an owned tradable instance for a price ≥ floor (= tier salvage × 1.5, min 5) and ≤
@@ -148,12 +230,53 @@ Anti-abuse (security review): a seller receives ≤ 10,000 ⛁ / 24 h from sales
 the same (hashed) network can't deal; public market GETs are rate-limited per IP; suggested prices
 come from `def`/`quality` snapshotted on the listing row (indexed) and are memoised.
 
+## 4b. Top Shelf (earned, then bought, then yours for good)
+A tab of its own in the Market. Each row (`src/game/top-shelf.ts`) names an item, a goal and a price.
+Meet the goal once and the thing may be bought; from then on it is bound.
+- **Bound means bound:** never traded, listed, given or salvaged, in no case, one per account
+  (`BOUND(id)`). Locked things are shown whole, with how far one is.
+- **Goals are the server's.** They read the same career counts as the achievements
+  (`shelfStats`), so what people did before counts from the first day. Reaching a goal is written once
+  (`instagib_shelf`) and stays, also if a rank falls later.
+- **A perfect match** = won, played to the end, never hit, 10 kills or more, at least half of them on
+  people, in a public or ranked room. Private and offline matches don't count.
+- **Ranked goals** count from 5 ranked games on, best of the current and past seasons.
+- **First Wave Hat** (price 0) goes to accounts that played a match before 2.0, to its end or not. Who that is gets decided
+  once, at the first start after the release, from the match log and the stats, and is written down
+  (`first_wave_at` in `instagib_meta`). Accounts made through Wavedash count like any other.
+  - **On release day** set `RELEASED_2_0` in `server/top-shelf.ts` to the moment of the release, in ms (UTC);
+    0 = not set, nobody has the hat. A start before that moment gives
+    nothing yet; it happens at that moment, or at the next start after it.
+  - It is checked against `letter_v2_at` in `instagib_meta`: the moment this database first ran 2.0, written
+    by 2.0 itself. If the two are 3 days or more apart, the server logs an error, gives nobody the hat and
+    tries again at the next start. That catches a typo, nothing else.
+  - Setting it later works too: the match log keeps every match, and only those before `RELEASED_2_0` count.
+  - Guests from before 2.0 were logged without an id, so they can't be recognized.
+- **Cars** for the Drive-in (docs/hub.md, "Your car is your booth"). Everybody has the hatchback.
+
+  | Car | Goal | Price |
+  |---|---|---|
+  | Pickup | level 10 | 300 |
+  | Muscle Car | level 40 | 1,500 |
+  | Sports Car | level 60 | 3,000 |
+  | Supercar | level 100, or Master in ranked once | 8,000 |
+  | Monster Truck | 10 Rush hours | free |
+
+  A Rush hour counts once, however many matches: one finished online while it was on, by the same rule that
+  pays twice the coins. Counted from the first Rush hour on (`rush` in the career, `server/achievements.ts`).
+- **News:** a line in the results, a dot on the Market until the tab was opened.
+
 ## 5. Trading (direct offers)
 - Offer = `{ to, giveItems[], giveCredits, getItems[], getCredits, note? }` (≤ 8 items per side).
   Recipient accepts or declines; the sender can cancel. Accept re-validates every item/credit and
   swaps atomically; any change = a new offer (offers are immutable). Offers expire after 48 h.
 - Gates (both sides): logged in, **level ≥ 5 and ≥ 10 recorded matches**, account age ≥ 24 h.
-  Max 20 accepted trades/day; credits in trades ≤ 5,000/day per account.
+  Max 20 accepted trades/day; an **allowance of 5,000 coins/day** per account. It counts the coins of a trade
+  (either way) and what comes in in things, at what Salvage pays for their tier: less what goes out, and less the
+  coins paid for it, which count already. A gift counts, a fair swap or purchase does not count twice, and nobody
+  gains more than 5,000 a day, from however many accounts. One thing never counts more than the whole 5,000, so an
+  Unobtainable can be given away: to somebody who has had nothing else that day, one. A case battle (docs/hub.md) is one of the 20, and what
+  one side paid counts toward the 5,000. People of one house may trade and give: nothing goes by network.
 - Bound items (titles, founder, road rewards, admin items flagged bound) never trade/list.
 
 ## 6. Reset + onboarding (migration)
@@ -174,26 +297,46 @@ Admin API + dashboard tab: search a player's inventory; mint any def with chosen
 (or a custom one-off: name, description, tint, effect, tier incl. Unobtainable, bound or not);
 grant credits / free rolls; revoke an item (state `revoked`, logged); view an item's provenance.
 
-## 7b. Redeem codes + inbox
-Server `server/rewards.ts`; types `RewardBundle` / `InboxMessageWire` / `RedeemCodeWire` / `RedeemResult`.
+## 7b. Redeem codes + mail
+Server `server/rewards.ts`, `server/letters.ts`; types `RewardBundle` / `InboxMessageWire` / `RedeemCodeWire` / `RedeemResult`.
 - **Reward bundle** — `{credits?, rolls?, items?: [{def, quality?, attrs?, tier?, bound?}]}` (≤1M ⛁, ≤1000 rolls,
   ≤10 items). Validated at creation (`prepareBundle` → `prepareAdminItem`) and re-validated at grant time.
 - **Codes** (`instagib_codes`, `instagib_code_redemptions`) — admin creates (custom `A-Z0-9-` 3–32 chars, or a random
   `XXXX-XXXX-XXXX`), with max uses (0 = ∞), expiry, min level, note; can deactivate. A player redeems once
   (`POST /api/codes/redeem {code}`): credits/rolls/items (origin `code`) granted in ONE transaction + an inbox receipt.
   Brute-force guard: 10 failed attempts / 10 min per account and per IP.
-- **Inbox** (`instagib_inbox`) — `GET /api/inbox` (`?summary=1` → unread/unclaimed counts),
+- **Inbox** (`instagib_inbox`) — `GET /api/inbox` (`?summary=1` → the counts, with `waiting` and `newest`),
   `POST /api/inbox/:id/read` (`all` ok), `POST /api/inbox/:id/claim` (attachments minted, origin `gift`, once).
   Kinds: `gift` (claimable), `code` (receipt), `system` (text only).
 - **Admin** — `GET/POST /api/admin/codes`, `POST /api/admin/codes/:code/active`, `GET /api/admin/codes/:code/redemptions`,
-  `POST /api/admin/gifts {player | all:true, title, body, reward?, expiresAt?}`, `POST /api/admin/rewards/validate`.
+  `POST /api/admin/rewards/validate`.
   Staff defs are always bound. Everything is audited.
+- **Letters** (`instagib_letters`) — one row per letter from us, to everybody who had an account when it was
+  sent (`all`), to those who had played in the last N days by then (`active`), or to `one` player. Sending
+  writes that row and nothing else. A player's copy is made in `instagib_inbox` when they next ask for their
+  mail, once per player and letter (unique index). Guests get none, unless one is addressed to them. It can
+  have an end date; Stop means no further copies. Pictures and the one button come from `src/game/letters.ts`.
+  `GET/POST /api/admin/letters`, `/letters/count`, `/letters/:id/stop`; `to: 'me'` sends it to yourself.
+- **Right now** — `POST /api/admin/now {text, minutes}`: one line over every socket, in memory, 10 minutes at
+  most, shown in the menu, the results and the pause menu, never over the arena (`server/letters-live.ts`).
+- **The letter of 2.0** goes out by itself, once, at the first start with that version (`sendReleaseLetter`): two free
+  cases and the title First Wave, which has no other source.
 
 ## 8. In-game taunts
 Taunt key (default `G`) plays your equipped emote in-match: the camera swings to a third-person
 orbit around you for the clip, you can't fire while taunting (movement locked for the clip,
 cancel by jumping), the server relays a `taunt` event to the room so everyone sees it, and an
 **unusual taunt** plays its effect around you. 3 s cooldown.
+
+## 8b. Intros
+What opens your play of the game, for everybody in the room (`intro` slot, `Look` with only an id). Everyone
+has Portrait (`intro.plain`, the opening there always was); six more drop from the Moves and the Vault case:
+High Noon, Gunsmoke (Rare), Tea Break, Comic (Epic), Touchdown, Statue (Legendary). They are 2.6 s long like
+Portrait, are skipped like it, and give way to it with less motion or when one isn't ready in time.
+Picking one in the Locker or the Market plays it with your own robot. A new one: `src/game/intros/defs/`,
+its item in `catalog.ts`, its pictures with `scripts/intro-pictures.mjs`, its sounds in `sounds/intro/`;
+look at it with `?introlab=`.
+Six more items moved nothing in `scripts/economy-sim.mts` beyond its own noise (20 h: 248 / 287 / 160 opens).
 
 ## 9. Tables (server)
 - `instagib_items(uid PK, owner_id, def, mint, quality TEXT(json array), attrs TEXT(json),
@@ -204,6 +347,8 @@ cancel by jumping), the server relays a `taunt` event to the room so everyone se
 - `instagib_market(id PK, uid, seller_id, price, created_at, state, buyer_id, sold_at)`.
 - `instagib_trades(id PK, from_id, to_id, give TEXT, get TEXT, give_credits, get_credits, note,
   state, created_at, resolved_at)`.
+- `instagib_shelf(player_id, id, reached_at, seen, bought_at, PK(player_id, id))` — Top Shelf goals
+  reached and things bought.
 - `instagib_stats` new cols: `free_rolls INT`, `econ_v3 INT`,
   `legacy_unlocked TEXT`, `equipped_items TEXT(json slot→uid)`.
 
@@ -216,6 +361,8 @@ cancel by jumping), the server relays a `taunt` event to the room so everyone se
 - `GET /api/market?slot&tier&quality&q&sort&page` · `GET /api/market/history/:def` ·
   `POST /api/market/list {uid, price}` · `POST /api/market/unlist {id}` ·
   `POST /api/market/buy {id}` · `GET /api/market/mine`
+- `GET /api/shelf` → goals, progress, what is owned · `POST /api/shelf/buy {id}` · `POST /api/shelf/seen`
+  (`GET /api/inventory` adds `shelf` = number of new things)
 - `GET /api/trades` · `POST /api/trades/offer {…}` · `POST /api/trades/:id/accept|decline|cancel`
 - `GET /api/players/:name/inventory` (public, tradable items only, for building offers)
 - Admin: `POST /api/admin/items/mint`, `POST /api/admin/items/revoke`, `POST /api/admin/grant`
@@ -252,12 +399,13 @@ admin routes in `server/admin.ts`, WS in `server/instagib-game.ts`, shared conne
   and buying is capped at **5,000 ⛁ of purchases per rolling 24 h** (`daily_spend`, `need` = remaining),
   so alts can't funnel credits past the trade cap.
 - **Trades.** Gates at offer *and* accept for both parties; max 10 pending outgoing per sender;
-  credits per offer ≤ 5,000; 20 accepted trades / rolling 24 h and 5,000 credits moved / rolling 24 h
-  per account. Items are not escrowed (an offer whose item was listed/moved fails at accept as
+  credits per offer ≤ 5,000; 20 accepted trades / rolling 24 h and 5,000 credits / rolling 24 h
+  per account, coins and things that came in together (`daily_credits`; `gains` in `server/trades.ts`, kept with the trade as
+  `from_gain`, `to_gain`), looked at when it is accepted. Items are not escrowed (an offer whose item was listed/moved fails at accept as
   `offer_stale`). Expiry sweep every minute + lazily.
 - **Origin** on the instance row is updated on transfer (`market` / `trade`); the full history is in
   `instagib_item_events` (mint / list / unlist / sale / trade / salvage / revoke).
-- **New accounts** get the same onboarding as migrated ones (level-1 bundle: 325 ⛁ + 3 rolls) the
+- **New accounts** get 100 ⛁ + 1 roll (a second after their first finished match), through the same onboarding call as migrated ones, the
   moment they register (`createUser`).
 - **Admin promotion** mints the staff instances (bound, origin `admin`); demotion revokes them.
 

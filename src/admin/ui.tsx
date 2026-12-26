@@ -1,16 +1,9 @@
 // Shared atoms for the /admin console: plates, fields, toggles, segmented
-// controls, banners, stat tiles, loading / empty / error states. Styles live in
+// controls, banners, loading / empty states. Styles live in
 // ./admin.css (tokens under .adm).
 import { useEffect, useState, type ReactNode } from 'react';
-import { Sparkline } from './charts';
-import { avatarColor, pct } from './format';
+import { avatarColor } from './format';
 import { toLocalInput } from './time';
-
-// Class names for native controls (kept as exports so forms read the same).
-export const inputCls = 'adm-input';
-export const btnCls = 'adm-btn';
-export const primaryCls = 'adm-btn primary';
-export const dangerCls = 'adm-btn sm danger';
 
 export function Plate({
   title,
@@ -74,7 +67,7 @@ export function Field({
         {hint && <span className='hint'>{hint}</span>}
       </span>
       {children}
-      {error && <span className='text-[12px] text-[var(--adm-bad)]'>{error}</span>}
+      {error && <span className='text-[14px] text-[var(--adm-bad)]'>{error}</span>}
     </Tag>
   );
 }
@@ -106,15 +99,13 @@ export function Toggle({
       data-field={field}
     >
       <span className='adm-switch' data-on={checked ? '' : undefined} aria-hidden />
-      <span className={`text-[13px] ${disabled ? 'text-[var(--adm-ink-3)]' : 'text-[var(--adm-ink)]'}`}>
+      <span className={`text-[14px] ${disabled ? 'text-[var(--adm-ink-3)]' : 'text-[var(--adm-ink)]'}`}>
         {children}
-        {hint && <span className='ml-2 text-[12px] text-[var(--adm-ink-3)]'>{hint}</span>}
+        {hint && <span className='ml-2 text-[14px] text-[var(--adm-ink-3)]'>{hint}</span>}
       </span>
     </button>
   );
 }
-// Back-compat name used by older forms.
-export const Check = Toggle;
 
 export function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: { id: T; label: ReactNode }[]; onChange: (v: T) => void; label: string }) {
   return (
@@ -135,7 +126,7 @@ export function Banner({ msg, onClose }: { msg: Msg; onClose?: () => void }) {
     <div role={msg.tone === 'err' ? 'alert' : 'status'} className='adm-banner' data-tone={msg.tone}>
       <span className='min-w-0 flex-1'>{msg.text}</span>
       {onClose && (
-        <button type='button' className='text-[12px] opacity-60 hover:opacity-100' onClick={onClose} aria-label='Dismiss'>
+        <button type='button' className='text-[14px] opacity-60 hover:opacity-100' onClick={onClose} aria-label='Dismiss'>
           ✕
         </button>
       )}
@@ -192,65 +183,6 @@ export function ExpiryField({ value, onChange, label = 'Expires' }: { value: str
 }
 
 // ── Figures ─────────────────────────────────────────────────────────────────
-// A credit amount: the game's ⛁ glyph as a small amber prefix.
-export function Cr({ n }: { n: string | number }) {
-  return (
-    <span className='whitespace-nowrap'>
-      <span className='adm-cr' aria-hidden>
-        ⛁
-      </span>
-      <span className='sr-only'>credits </span>
-      {typeof n === 'number' ? n.toLocaleString() : n}
-    </span>
-  );
-}
-
-// Signed change vs the previous period. `good` says which direction is good.
-export function Delta({ value, good = 'up', vs }: { value: number | null; good?: 'up' | 'down' | 'none'; vs?: string }) {
-  if (value == null) return <span className='adm-delta' data-tone='flat' title={vs ? `no baseline ${vs}` : undefined}>new</span>;
-  const flat = Math.abs(value) < 0.005;
-  const up = value > 0;
-  const tone = flat || good === 'none' ? 'flat' : (up ? good === 'up' : good === 'down') ? 'good' : 'bad';
-  return (
-    <span className='adm-delta' data-tone={tone} title={vs}>
-      {flat ? '±0%' : `${up ? '▲' : '▼'} ${pct(Math.abs(value), Math.abs(value) < 0.1 ? 1 : 0)}`}
-    </span>
-  );
-}
-
-export function StatTile({
-  label,
-  value,
-  sub,
-  delta,
-  good,
-  vs,
-  spark,
-  accent,
-}: {
-  label: ReactNode;
-  value: ReactNode;
-  sub?: ReactNode;
-  delta?: number | null;
-  good?: 'up' | 'down' | 'none';
-  vs?: string;
-  spark?: number[];
-  accent?: boolean;
-}) {
-  return (
-    <div className='adm-tile' data-accent={accent ? '' : undefined} data-tile>
-      <div className='adm-tile-label'>{label}</div>
-      <div className='flex items-end justify-between gap-2'>
-        <div className='adm-tile-value'>{value}</div>
-        {spark && <Sparkline points={spark} />}
-      </div>
-      <div className='flex min-w-0 items-center gap-2'>
-        {delta !== undefined && <Delta value={delta} good={good} vs={vs} />}
-        {sub && <span className='adm-tile-sub'>{sub}</span>}
-      </div>
-    </div>
-  );
-}
 
 // ── States ──────────────────────────────────────────────────────────────────
 export function Loading({ rows = 3, label = 'Loading' }: { rows?: number; label?: string }) {
@@ -259,20 +191,6 @@ export function Loading({ rows = 3, label = 'Loading' }: { rows?: number; label?
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className='adm-skel h-9' style={{ opacity: 1 - i * 0.2 }} />
       ))}
-    </div>
-  );
-}
-
-export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
-  return (
-    <div className='adm-state' role='alert'>
-      <strong>Couldn’t load this.</strong>
-      <span>{message}</span>
-      {onRetry && (
-        <button type='button' className='adm-btn sm mt-2' onClick={onRetry}>
-          Retry
-        </button>
-      )}
     </div>
   );
 }

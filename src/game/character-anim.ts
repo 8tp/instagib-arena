@@ -3,8 +3,9 @@ import { DEFAULT_KILL_EFFECT, type KillEffectStyle } from './cosmetics';
 import { Character } from './character/character';
 import { B } from './character/rig';
 import { PoseSpec, SIDE_L, SIDE_R, solvePose } from './character/pose';
-import { evalClip, type Clip } from './character/clip';
-import { HOLD, PALM_OFFSET } from './character/gun';
+import { clipTime, evalClip, type Clip } from './character/clip';
+import { STANCE, carry, closed, frontHand, frontLive, opened } from './character/hold';
+import { heroPose } from './character/hero';
 import { GibBurst, type GibFloor } from './character/gibs';
 import { Locomotion, type FootfallListener, type LocoInput } from './locomotion';
 import { emoteClip, emoteStance, type AnyEmoteKind as EmoteKind } from './emotes';
@@ -35,6 +36,8 @@ export type CharacterAnimInput = {
   pitch: number;
   // World-space feet position of the entity this frame (read, never written).
   pos: THREE.Vector3;
+  // The floor under it moves this way (carry.ts): the legs only walk what is left.
+  floor?: { x: number; z: number } | null;
 };
 
 const DEG = Math.PI / 180;
@@ -51,7 +54,6 @@ const GROUND_COMMIT_SEC = 0.08;
 const LAND_IMPACT_VY = -2.0;
 const LAND_IMPACT_WINDOW_SEC = 0.05;
 const AIM_PITCH_LIMIT = 70 * DEG;
-const RIFLE_TWIST = 16 * DEG; // chest bladed to the right; head/gun stay on the aim
 const EMOTE_BLEND_HZ = 7;
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
@@ -80,6 +82,7 @@ export class CharacterAnimator {
   readonly loco = new Locomotion();
   private readonly spec = new PoseSpec();
   private readonly emoteSpec = new PoseSpec();
+  private readonly legs = new PoseSpec(); // for a clip that leaves them alone
   private readonly driveYaw: boolean;
   private readonly holdGun: boolean;
   private readonly gibs: GibBurst;
@@ -104,6 +107,8 @@ export class CharacterAnimator {
   private prevYaw = 0;
   private hasYaw = false;
   private aimPitch = 0;
+  // Seconds into the hero pose (character/hero.ts); null = the live stance.
+  hero: number | null = null;
 
   // Emote override.
   private emote: Clip | null = null;
@@ -113,6 +118,9 @@ export class CharacterAnimator {
   private emoteTarget = 0;
   // Pending clip swap: blend out the old one first.
   private nextEmote: EmoteKind | null = null;
+  // On a seat one clip goes over into the next: the one before, and how far it is.
+  private seated: { clip: Clip; t: number; w: number } | null = null;
+  private readonly seatedSpec = new PoseSpec();
   // The emote's props (L glyph, sign, mic…), made on the first clip that has any.
   private props: EmoteProps | null = null;
 
@@ -140,13 +148,22 @@ export class CharacterAnimator {
 
   // ── Emotes ─────────────────────────────────────────────────────────────────
   // Play a full-body emote (null = back to the live/idle pose). Blends in/out.
-  playEmote(kind: EmoteKind | null, restart = false): void {
+  // `at`: s into the clip to begin with.
+  playEmote(kind: EmoteKind | null, restart = false, at = 0): void {
     if (kind === this.emoteKind && !restart) return;
     if (kind === null) {
       this.emoteTarget = 0;
       this.nextEmote = null;
+      this.seated = null;
       return;
     }
+    if (this.emote?.seat && this.emoteTarget === 1 && emoteClip(kind).seat) {
+      this.seated = this.emoteW > 0.9 ? { clip: this.emote, t: this.emoteT, w: 0 } : null;
+      this.startEmote(kind);
+      this.emoteT = at;
+      return;
+    }
+    this.seated = null;
     if (this.emote && this.emoteW > 0.05 && kind !== this.emoteKind) {
       // Blend the current clip out, then start the new one.
       this.nextEmote = kind;
@@ -154,6 +171,7 @@ export class CharacterAnimator {
       return;
     }
     this.startEmote(kind);
+    this.emoteT = at;
   }
 
   // Jump an active emote to time t (lab / deterministic previews).
@@ -163,12 +181,23 @@ export class CharacterAnimator {
     this.emoteTarget = weight;
   }
 
+  // A clip that is nobody's taunt (an intro, intros/stage.ts): the body exactly as it is
+  // at `t`, nothing blended in. null = back to how it was before.
+  perform(clip: Clip | null, t = 0, dt = 0): void {
+    this.emote = clip;
+    this.emoteKind = null;
+    this.nextEmote = null;
+    if (clip?.props.length && !this.props) this.props = new EmoteProps(this.character);
+    this.setEmoteTime(Math.max(0, t - dt), clip ? 1 : 0);
+    this.updateStatic(dt);
+  }
+
   get currentEmote(): EmoteKind | null {
     return this.emoteKind;
   }
 
   get emoteShowsGun(): boolean {
-    return !!this.emote?.gun && this.emoteW > 0.5;
+    return !!this.emote?.gun && (this.holdGun || this.emoteW > 0.5);
   }
 
   private startEmote(kind: EmoteKind) {
@@ -244,7 +273,9 @@ export class CharacterAnimator {
       this.gibs.update(dt);
       return;
     }
-    this.trackMotion(inp.pos, dt);
+    const fx = inp.floor?.x ?? 0;
+    const fz = inp.floor?.z ?? 0;
+    this.trackMotion(inp.pos, dt, fx, fz);
 
     // Aim yaw rate (for turn-in-place steps); the root carries the aim yaw.
     let yawRate = 0;
@@ -256,8 +287,8 @@ export class CharacterAnimator {
     // World velocity → model space.
     const cy = Math.cos(inp.yaw);
     const sy = Math.sin(inp.yaw);
-    const mvx = this.vx * cy - this.vz * sy;
-    const mvz = this.vx * sy + this.vz * cy;
+    const mvx = (this.vx - fx) * cy - (this.vz - fz) * sy;
+    const mvz = (this.vx - fx) * sy + (this.vz - fz) * cy;
 
     const target = clamp(inp.pitch, -AIM_PITCH_LIMIT, AIM_PITCH_LIMIT);
     this.aimPitch += (target - this.aimPitch) * (1 - Math.exp(-PITCH_SMOOTH_HZ * dt));
@@ -274,7 +305,9 @@ export class CharacterAnimator {
     li.yawRate = clamp(yawRate, -30, 30);
     li.time = this.time;
     this.loco.update(li, spec);
-    if (this.holdGun) this.applyAim(spec, this.aimPitch);
+    if (this.emote?.legs) this.legs.copy(spec);
+    if (this.hero !== null) heroPose(spec, this.character.hold, this.hero);
+    else if (this.holdGun) this.applyAim(spec, this.aimPitch);
     this.solve(dt);
   }
 
@@ -301,39 +334,34 @@ export class CharacterAnimator {
 
   // Aim layer: pitch spread through the spine, rifle-bladed chest, gun hold.
   private applyAim(spec: PoseSpec, pitch: number) {
+    // Only the chest turns: the head and the gun stay on the aim.
+    const down = clamp(-pitch / AIM_PITCH_LIMIT, 0, 1);
+    const twist = STANCE.twist + STANCE.down.twist * down;
+    const tip = STANCE.tip[this.character.body];
     spec.addR(B.spine, pitch * 0.2, 0, 0);
-    spec.addR(B.chest, pitch * 0.3, -RIFLE_TWIST, 0);
-    spec.addR(B.neck, pitch * 0.15, RIFLE_TWIST * 0.4, 0);
-    spec.addR(B.head, pitch * 0.35, RIFLE_TWIST * 0.6, 0);
+    spec.addR(B.chest, pitch * 0.3, -twist, 0);
+    spec.addR(B.neck, pitch * 0.15, twist * 0.4, 0);
+    spec.addR(B.head, pitch * 0.35, twist * 0.6, 0);
+    spec.addR(B.clavicleL, 0, -STANCE.down.forward * down, STANCE.down.drop * down);
     spec.handSpace = 'aim';
     spec.aimPitch = pitch;
-    // Hand orientations in the aim frame: right = the gun's own frame (the
-    // socket has no rotation), left = palm up under the barrel, fingers
-    // wrapping toward the right.
-    spec.handQOn[SIDE_R] = true;
-    spec.handQ[SIDE_R].identity();
-    _e.set(0, 0, 90 * DEG, 'YXZ');
-    spec.handQ[SIDE_L].setFromEuler(_e);
-    const air = this.loco.air;
-    spec.handQOn[SIDE_L] = air < 0.5;
-    // Wrist targets = palm targets − handQ·palmOffset.
-    _v.copy(PALM_OFFSET).applyQuaternion(spec.handQ[SIDE_R]);
-    spec.hand[SIDE_R].copy(HOLD.grip).sub(_v);
-    _v.copy(PALM_OFFSET).applyQuaternion(spec.handQ[SIDE_L]);
-    spec.hand[SIDE_L].copy(HOLD.support).sub(_v);
-    // Air: the support hand lets go for balance, the gun stays on the aim.
-    if (air > 0.01) {
-      const k = air * 0.85;
-      const h = spec.hand[SIDE_L];
-      h.x += (-0.36 - h.x) * k;
-      h.y += (-0.02 - h.y) * k;
-      h.z += (0.02 - h.z) * k;
+    // The gun sits on the aim line; both hands hold it where hold.ts says.
+    const { gunAt, wrist, handQ } = this.character.hold;
+    const out = tip.up * clamp(pitch / AIM_PITCH_LIMIT, 0, 1) + tip.down * down;
+    const aside = tip.aside * Math.min(1, down * 2);
+    spec.anchor.copy(STANCE.pocket[this.character.body]);
+    for (let s = 0; s < 2; s++) {
+      spec.hand[s].copy(gunAt).add(wrist[s]);
+      spec.hand[s].x += aside;
+      spec.hand[s].z -= out;
+      spec.handQ[s].copy(handQ[s]);
+      spec.handQOn[s] = true;
     }
     // Landing: the gun dips with the body.
     spec.hand[SIDE_R].y -= 0.05 * this.loco.land;
     spec.hand[SIDE_L].y -= 0.05 * this.loco.land;
-    spec.elbow[SIDE_R].set(0.55, -1, 0.35);
-    spec.elbow[SIDE_L].set(-0.7, -1, -0.1);
+    spec.elbow[SIDE_R].set(0.4, -1, 0.15);
+    spec.elbow[SIDE_L].set(0.1, -1, 0.3);
   }
 
   private relaxedArms(spec: PoseSpec) {
@@ -361,15 +389,47 @@ export class CharacterAnimator {
     const rig = this.character.rig;
     if (this.emote && this.emoteW > 0.001) {
       this.emoteT += dt;
-      emoteStance(this.emoteSpec);
+      if (this.emote.legs) this.emoteSpec.copy(this.legs);
+      else emoteStance(this.emoteSpec);
       evalClip(this.emote, this.emoteT, this.emoteSpec);
-      solvePose(rig, this.spec, this.emoteSpec, this.emoteW);
+      this.front = 0;
+      if (this.emote.gun) {
+        this.front = Math.max(this.holdGun ? frontLive(this.emoteW) : 0, frontHand(this.emote.both, clipTime(this.emote, this.emoteT)));
+        carry(this.emoteSpec, this.character.hold, this.front);
+      }
+      const was = this.seated;
+      if (was && (was.w += (1 - was.w) * (1 - Math.exp(-EMOTE_BLEND_HZ * dt))) < 0.98) {
+        if (was.clip.legs) this.seatedSpec.copy(this.legs);
+        else emoteStance(this.seatedSpec);
+        evalClip(was.clip, (was.t += dt), this.seatedSpec);
+        solvePose(rig, this.seatedSpec, this.emoteSpec, was.w);
+      } else {
+        this.seated = null;
+        solvePose(rig, this.spec, this.emoteSpec, this.emoteW);
+      }
     } else {
       solvePose(rig, this.spec);
     }
     rig.writeBones();
     this.props?.update(this.emote, this.emoteT, this.emoteW);
+    this.bendFingers();
   }
+
+  // Only a robot shown large has fingers.
+  private bendFingers() {
+    const hands = this.character.fingers;
+    if (!hands) return;
+    const w = this.emote ? this.emoteW : 0;
+    const live = this.holdGun ? 1 - w : 0;
+    const { onGun } = this;
+    if (this.emote?.gun) {
+      onGun[SIDE_L] = closed(this.front) * (this.holdGun ? 1 : w);
+      onGun[SIDE_R] = this.holdGun ? 1 : w;
+    } else onGun[SIDE_L] = onGun[SIDE_R] = live;
+    hands.update(onGun, this.emote?.gun ? opened(this.front) : 0, this.props);
+  }
+  private readonly onGun: [number, number] = [0, 0];
+  private front = 0; // a taunt with the gun: how far the front hand has come
 
   // ── Motion tracking ────────────────────────────────────────────────────────
   private lastGroundY = 0;
@@ -384,7 +444,7 @@ export class CharacterAnimator {
     return null;
   }
 
-  private trackMotion(pos: THREE.Vector3, dt: number): void {
+  private trackMotion(pos: THREE.Vector3, dt: number, fx: number, fz: number): void {
     if (dt <= 0) return;
     if (!this.hasPrev) {
       this.prev.copy(pos);
@@ -406,7 +466,8 @@ export class CharacterAnimator {
     this.prevVz = this.vz;
     this.vx = dx / dt;
     this.vz = dz / dt;
-    this.speed += (hs - this.speed) * (1 - Math.exp(-SPEED_SMOOTH_HZ * dt));
+    const walked = fx || fz ? Math.hypot(this.vx - fx, this.vz - fz) : hs;
+    this.speed += (walked - this.speed) * (1 - Math.exp(-SPEED_SMOOTH_HZ * dt));
     const vy = Math.abs(vyRaw) > VERTICAL_SNAP_SPEED ? this.prevVy : vyRaw;
     this.vyNow = vy;
     this.sinceFastFall = vy < LAND_IMPACT_VY ? 0 : this.sinceFastFall + dt;
@@ -439,10 +500,12 @@ export class CharacterAnimator {
         this.minVy = 0;
       } else if (vy > TAKEOFF_VY && vy - this.prevVy > TAKEOFF_VY) {
         // Mid-air relaunch: double jump / boost / wall jump. A sharp
-        // horizontal redirect at the same instant means a wall kicked us.
+        // horizontal redirect at the same instant means a wall kicked us. The
+        // push (8 m/s) is often split over two frames; steering alone stays
+        // under 2.5 m/s a frame.
         const dvx = this.vx - this.prevVx;
         const dvz = this.vz - this.prevVz;
-        const wall = Math.hypot(dvx, dvz) > 4.5;
+        const wall = Math.hypot(dvx, dvz) > 2.5;
         const yaw = this.character.root.rotation.y;
         const c = Math.cos(yaw);
         const s = Math.sin(yaw);

@@ -1,0 +1,94 @@
+/* The Controller tab: a controller with a street for a screen, everything you feel under it. */
+.s-body.is-pad { --k-fade: calc(34 * var(--u)); --s-cols: 516fr 516fr; --s-gap: 68; scroll-padding-top: calc(420 * var(--u)); }
+.is-pad > .s-both { margin-bottom: calc(26 * var(--u)); }
+.sp-top { padding-bottom: calc(4 * var(--u)); }
+.sp-top + .sp-feel { margin-top: calc(12 * var(--u)); }
+.sp-feel { display: grid; grid-template-columns: var(--s-cols); column-gap: calc(var(--s-gap) * var(--u)); align-items: start; }
+.sp-feel > [data-row='pad-curve'] { grid-row: 1 / span 20; align-self: stretch; }
+.sp-feel .sv { position: sticky; top: calc(424 * var(--u)); }
+.sp-feel > :not([data-row='pad-curve']) { grid-column: 2; }
+.sp-feel > [data-row='pad-turn'] { padding-top: calc(12 * var(--u)); } /* in line with the buttons beside it */
+/* Name, track, number in one line: as many of them as can be under the picture. */
+.sp-feel.s-keys .k-row { min-height: max(38px, calc(42 * var(--u))); }
+.sp-feel .k-slide { flex-wrap: nowrap; }
+.sp-feel .k-slide > .k-slider { order: 1; flex: 0 0 39%; }
+.sp-feel .k-slide > .k-num-in { order: 2; flex: none; width: 4.1em; }
+.sp-note { margin: calc(12 * var(--u)) 0 0; font: var(--k-medium) var(--k-text) / 1.35 var(--k-font); opacity: 0.85; }
+
+/* ── The controller ── */
+.sc { position: relative; width: min(100%, calc(1100 * var(--u))); margin: 0 auto; border-radius: calc(40 * var(--u)); outline: none; }
+.sc > svg { display: block; width: 100%; overflow: visible; touch-action: none; }
+.sc .pad-key { width: auto; height: auto; }
+.sc-rim { fill: var(--k-plum-hi); stroke: var(--k-plum-lip); stroke-width: 5; stroke-linejoin: round; }
+/* Where you are: its outline lights up, no frame around all of it. */
+:is(.pad-on .sc:focus, .sc:focus-visible) .sc-rim { stroke: var(--k-paper); }
+.sc-lip { fill: var(--k-plum-lip); }
+.sc-well { fill: #1b1024; }
+.sc-top { fill: var(--k-plum-lip); }
+.sc-cross { fill: var(--k-paper); }
+.sc-arm { fill: transparent; }
+.sc-way { fill: none; stroke: rgba(251, 240, 220, 0.18); stroke-width: 2; }
+.sc-full { fill: none; stroke: var(--k-yellow); stroke-width: 3; stroke-dasharray: 9 7; }
+.sc-full[data-fixed] { stroke: rgba(251, 240, 220, 0.4); stroke-width: 2; }
+.sc-dead { fill: rgba(217, 72, 58, 0.45); stroke: #ff8a70; stroke-width: 2.5; }
+.sc-trail { fill: none; stroke: var(--k-yellow); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; opacity: 0.35; }
+.sc-rest { stroke: #ff8a70; stroke-width: 2.5; visibility: hidden; }
+.is-off > .sc-rest { visibility: visible; }
+.sc-made { fill: var(--k-paper); stroke: var(--k-ink); stroke-width: 2.5; }
+.sc-raw { fill: var(--k-yellow); stroke: var(--k-ink); stroke-width: 2; }
+.sc-pull { fill: var(--k-yellow); }
+.sc-point { stroke: var(--k-cream); stroke-width: 5; stroke-linecap: round; }
+.sc-click { fill: none; stroke: transparent; stroke-width: 6; }
+.sc .sc-click.is-on { fill: none; stroke: var(--k-yellow); }
+.sc .is-on, .sc .is-on > .c { fill: var(--k-yellow); }
+.sc-word { fill: var(--k-cream); font: var(--k-bold) 19px / 1 var(--k-font); paint-order: stroke; stroke: var(--k-ink); stroke-width: 6; stroke-linejoin: round; }
+.sc > svg:not([data-there]) :is([data-b], [data-raw], [data-made]) { opacity: 0.5; }
+.sc > svg:not([data-there]) .sc-click { opacity: 1; }
+[data-drag] > svg { cursor: grab; }
+[data-drag='trigger'] > svg { cursor: ew-resize; }
+[data-drag='thumb'] > svg { cursor: move; }
+.sc > svg:active { cursor: grabbing; }
+.sc-screen { position: absolute; left: 28.9%; top: 19.8%; width: 42.2%; height: 68.75%; display: grid; place-items: center; overflow: hidden; border-radius: calc(6 * var(--u)); background: #2a1a36; pointer-events: none; }
+.sc-screen > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sc-aim { position: relative; display: block; }
+.sc-aim > svg { display: block; overflow: visible; }
+.sc-aim > .o-hit { --r: 23px; position: absolute; left: 50%; top: 50%; translate: -50% -50%; animation: s-hit 340ms linear both; }
+.sc-tag, .sc-said { position: absolute; padding: calc(6 * var(--u)) calc(10 * var(--u)); border-radius: var(--k-round); background: rgba(var(--k-ink-rgb), 0.72); font: var(--k-bold) var(--k-text) / 1 var(--k-font); white-space: nowrap; }
+.sc-tag { right: calc(8 * var(--u)); top: calc(8 * var(--u)); }
+.sc-said { left: calc(8 * var(--u)); bottom: calc(8 * var(--u)); display: flex; align-items: center; gap: calc(8 * var(--u)); font-size: var(--k-control); }
+.sc-said > .pad-key { width: 1.5em; height: 1.5em; }
+.sc-said.is-wait { left: 50%; bottom: auto; top: 50%; translate: -50% -50%; padding: calc(9 * var(--u)) calc(14 * var(--u)); background: var(--k-paper); color: var(--k-ink); }
+
+/* ── The curve ── */
+.sv { display: grid; gap: calc(16 * var(--u)); padding-top: calc(4 * var(--u)); }
+.sv-pic { position: relative; border-radius: var(--k-round); background: rgba(var(--k-ink-rgb), 0.62); }
+.sv-pic > svg { display: block; width: 100%; }
+.sv-none { fill: rgba(217, 72, 58, 0.38); }
+.sv-under { fill: rgba(251, 240, 220, 0.12); }
+.sv-full { stroke: var(--k-yellow); stroke-width: 2.5; stroke-dasharray: 9 7; fill: none; }
+.sv-edge { stroke: rgba(251, 240, 220, 0.45); stroke-width: 3; stroke-dasharray: 3 6; fill: none; }
+.sv-line { fill: none; stroke: var(--k-paper); stroke-width: 5; stroke-linejoin: round; }
+.sv-word { fill: var(--k-cream); opacity: 0.72; font: var(--k-medium) 13px / 1 var(--k-font); }
+.sv-floor { stroke: rgba(251, 240, 220, 0.3); stroke-width: 2; }
+.sv-dot > path { stroke: rgba(251, 240, 220, 0.25); stroke-width: 2; }
+.sv-dot > circle { fill: var(--k-paper); stroke: var(--k-ink); stroke-width: 3; }
+.sv-dot.is-on > circle { fill: var(--k-yellow); }
+.sv-now { position: absolute; left: calc(76 * var(--u)); top: calc(10 * var(--u)); font: var(--k-bold) var(--k-label) / 1 var(--k-font); font-feature-settings: 'tnum'; }
+.sv-now > b { font-size: calc(46 * var(--u)); font-weight: inherit; }
+.sv-grip { position: absolute; width: max(30px, calc(34 * var(--u))); margin: 0; translate: -50% 0; appearance: none; writing-mode: vertical-lr; direction: rtl; background: none; cursor: ns-resize; }
+.sv-grip::-webkit-slider-runnable-track { width: 100%; background: none; }
+.sv-grip::-webkit-slider-thumb { appearance: none; width: max(20px, calc(24 * var(--u))); height: max(14px, calc(16 * var(--u))); border-radius: var(--k-round); background: var(--k-yellow); box-shadow: 0 max(3px, calc(4 * var(--u))) 0 var(--k-yellow-lip); }
+.sv-grip::-moz-range-track { background: none; }
+.sv-grip::-moz-range-thumb { width: 24px; height: 16px; border: 0; border-radius: 5px; background: var(--k-yellow); box-shadow: 0 4px 0 var(--k-yellow-lip); }
+.sv-picks { display: grid; grid-template-columns: repeat(4, 1fr); gap: calc(10 * var(--u)); }
+.sv-picks .k-slab { min-height: max(36px, calc(42 * var(--u))); padding: 0; justify-content: center; font-size: var(--k-control); }
+.sv-picks .k-name { display: flex; align-items: center; gap: calc(7 * var(--u)); }
+.sv-picks svg { width: calc(32 * var(--u)); fill: none; stroke: currentColor; stroke-width: 4.5; stroke-linecap: round; }
+
+.s-keys .sp-key { width: calc(96 * var(--u)); padding: 0; }
+.sp-key .pad-key { width: 1.55em; height: 1.55em; }
+@media (max-width: 700px) and (orientation: portrait) {
+  .s-body.is-pad { --s-cols: 1fr; scroll-padding-top: 46vw; }
+  .sp-feel > [data-row='pad-curve'], .sp-feel > :not([data-row='pad-curve']) { grid-row: auto; grid-column: auto; }
+  .sp-feel .sv { position: static; }
+}

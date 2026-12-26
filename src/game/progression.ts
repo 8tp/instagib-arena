@@ -13,8 +13,16 @@
 // inputs are client-reported, so it is server-clamped, scaled down and capped
 // per UTC day (OFFLINE_DAILY_XP_CAP). The XP number itself is never client-sent.
 
+import { hillXp } from './hill/worth';
 import { ALL_COSMETICS } from './cosmetics';
 import { itemDef } from './items/catalog';
+import { ENTITLED_SLOTS } from './items/types';
+import { CREDITS_PER_XP, levelHasCase, MEDAL_XP, roadFillerCredits, roadMilestoneCredits } from './economy-numbers';
+import { MEDAL_LABELS } from './medals';
+import type { Medal } from './types';
+import type { FirstStepView } from './first-steps';
+import type { AchievementEarned } from './achievements';
+import type { MeterView } from './case-meter';
 
 export const MAX_LEVEL = 100;
 
@@ -86,10 +94,10 @@ export type MatchXpInput = {
   // 0..1 share of the flat base XP earned — online matches scale it by time
   // present (full at 3 min) so join/leave spam earns ~nothing.
   presence?: number;
-  // 0..1 multiplier on the kill / headshot / streak XP: the server's repeat-
-  // victim decay (fragging the same player over and over in one FFA/TDM match
-  // is worth less). Omitted = 1.
-  killWeight?: number;
+  // Online: what the kills paid as they happened (kill-xp.ts), repeat-victim
+  // decay included, and the medals among it. Omitted = worked out from the counts.
+  earned?: { paid: { kills: number; headshots: number; streak: number; medals: number }; won: Partial<Record<Medal, number>>; each?: number };
+  hill?: number; // seconds on the hill that were fought for (hill/worth.ts)
 };
 
 export type MatchXpContext = {
@@ -102,7 +110,8 @@ export type MatchXpContext = {
 
 export const XP_BASE = 25;
 export const XP_PER_KILL = 10;
-export const XP_PER_HEADSHOT = 6;
+export const XP_PER_HEADSHOT = 10;
+export const headshotXp = (kill: number): number => (XP_PER_HEADSHOT * kill) / XP_PER_KILL; // on top, where a kill pays `kill`
 export const XP_PER_STREAK = 4;
 export const XP_WIN_BONUS = 60;
 export const XP_ACCURACY_MAX = 40;
@@ -113,7 +122,6 @@ export const ACCURACY_MIN_SHOTS = 20; // accuracy bonus + best-accuracy stat nee
 export const OFFLINE_XP_SCALE = 0.3;
 export const OFFLINE_DAILY_XP_CAP = 1500; // per account per UTC day, then 0
 export const PER_MATCH_XP_CAP = 1500; // backstop against pathological inputs
-export const CREDITS_PER_XP = 0.1; // match credits ≈ match xp / 10
 
 export function creditsForXp(xp: number): number {
   return Math.floor(Math.max(0, xp) * CREDITS_PER_XP);
@@ -129,10 +137,15 @@ export type XpLineKey =
   | 'kills'
   | 'headshots'
   | 'streak'
+  | 'medals' // multi-kills, first blood, long streaks (MEDAL_XP)
+  | 'hill' // time on the hill
   | 'win'
   | 'accuracy'
   | 'firstWin'
   | 'challenge'
+  | 'bots' // frags on bots in a match with people
+  | 'steps' // a First Steps task (first-steps.ts), once per account
+  | 'event' // the same again, while double XP is on (events.ts)
   | 'offline' // the offline scale-down (a negative line)
   | 'cap'; // a per-match/per-day cap trim (a negative line)
 
@@ -145,6 +158,13 @@ export type XpLine = {
 };
 
 const fmt = (n: number): string => n.toLocaleString('en-US');
+// "Double Kill × 2 · First Blood", the best two.
+const medalNames = (won: Partial<Record<Medal, number>>): string =>
+  (Object.entries(won) as [Medal, number][])
+    .sort((a, b) => (MEDAL_XP[b[0]] ?? 0) - (MEDAL_XP[a[0]] ?? 0))
+    .slice(0, 2)
+    .map(([m, n]) => MEDAL_LABELS[m].title + (n > 1 ? ` × ${n}` : ''))
+    .join(' · ');
 
 // The itemized XP for one match, in display order (base → kills → headshots →
 // streak → win → accuracy → offline scale → first win → caps). `xp` is the sum
@@ -164,24 +184,19 @@ export function matchXpLines(d: MatchXpInput, ctx: MatchXpContext): { xp: number
     xp: base,
     detail: presence < 1 ? `${Math.round(presence * 100)}% of a full match` : undefined,
   });
-  const w = d.killWeight == null ? 1 : Math.max(0, Math.min(1, d.killWeight));
-  const decay = w < 1 ? ` · repeat victims ×${w.toFixed(2)}` : '';
-  if (kills > 0)
-    lines.push({ key: 'kills', label: 'Kills', xp: Math.round(kills * XP_PER_KILL * w), detail: `${kills} × ${XP_PER_KILL}${decay}` });
-  if (headshots > 0)
-    lines.push({
-      key: 'headshots',
-      label: 'Headshots',
-      xp: Math.round(headshots * XP_PER_HEADSHOT * w),
-      detail: `${headshots} × ${XP_PER_HEADSHOT}${decay}`,
-    });
-  if (streak > 0)
-    lines.push({
-      key: 'streak',
-      label: 'Best streak',
-      xp: Math.round(streak * XP_PER_STREAK * w),
-      detail: `${streak} × ${XP_PER_STREAK}${decay}`,
-    });
+  const paid = d.earned?.paid;
+  const counted = (key: XpLineKey, label: string, n: number, each: number, got: number | undefined) => {
+    if (n <= 0) return;
+    const xp = got ?? n * each;
+    lines.push({ key, label, xp, detail: `${n} × ${each}${xp < n * each ? ' · repeat victims' : ''}` });
+  };
+  const each = d.earned?.each ?? XP_PER_KILL;
+  counted('kills', 'Kills', kills, each, paid?.kills);
+  counted('headshots', 'Headshots', headshots, headshotXp(each), paid?.headshots);
+  counted('streak', 'Best streak', streak, XP_PER_STREAK, paid?.streak);
+  if (paid && paid.medals > 0) lines.push({ key: 'medals', label: 'Medals', xp: paid.medals, detail: medalNames(d.earned!.won) });
+  const held = int(d.hill ?? 0);
+  if (hillXp(held) > 0) lines.push({ key: 'hill', label: 'On the hill', xp: hillXp(held), detail: `${held} s` });
   if (d.won) lines.push({ key: 'win', label: 'Victory', xp: XP_WIN_BONUS });
   const acc = Math.max(0, Math.min(100, Number.isFinite(d.accuracy) ? d.accuracy : 0));
   const enoughShots = d.shotsFired == null || d.shotsFired >= ACCURACY_MIN_SHOTS;
@@ -211,6 +226,15 @@ export function matchXpLines(d: MatchXpInput, ctx: MatchXpContext): { xp: number
     }
   }
   return { xp: Math.max(0, xp), lines };
+}
+
+// Frags on server bots in a match against people: worth what practice frags are,
+// out of the same daily allowance (`left`). A match with nobody but bots in it is
+// paid as practice from top to bottom instead (matchXpLines, `offline`).
+export function botFragLine(kills: number, headshots: number, left: number): XpLine | null {
+  const full = Math.max(0, kills) * XP_PER_KILL + Math.max(0, headshots) * XP_PER_HEADSHOT;
+  const xp = Math.min(Math.floor(full * OFFLINE_XP_SCALE), Math.max(0, Math.floor(left)));
+  return xp > 0 ? { key: 'bots', label: 'Bots', xp, detail: `${kills} × ${Math.round(XP_PER_KILL * OFFLINE_XP_SCALE)}` } : null;
 }
 
 // The unscaled per-match XP (no offline scale, first win or caps). Kept for
@@ -243,33 +267,28 @@ export type RewardExtras = {
   // behind the XP-derived level, e.g. after a curve change).
   roadRewards: RoadStep[];
   challenges: ChallengeCompletion[];
+  achievements?: AchievementEarned[]; // earned by this match (credits already in the total)
+  // First Steps as they stand after this match; absent once they were all done.
+  steps?: FirstStepView[];
+  meter?: MeterView; // the case meter after this match (accounts only)
+  // Free cases this match paid besides the road's and the meter's, and for what.
+  extraCases?: { label: string; n: number }[];
+  twice?: { xp: number; coins: number }; // how much of it an event added (events.ts)
+  shelf?: string[]; // what this match put on the Top Shelf for them (item ids)
 };
 
 // ── Career Road ──────────────────────────────────────────────────────────────
 // Level → rewards, levels 2..MAX_LEVEL, every level grants ≥ 1 reward. The road
 // is DERIVED from the cosmetic manifest: every `{ type: 'level', level: N }`
 // cosmetic sits at exactly level N (move an item by editing its source in
-// cosmetics.ts). Other levels are filled with credits, every CASE_KEY_EVERY-th
-// level adds a free hat-case key, and every ROAD_BONUS_EVERY-th level adds a
-// milestone credit bonus. Asserted at module load (see buildRoad).
-export const CASE_KEY_EVERY = 10;
-export const ROAD_BONUS_EVERY = 25;
-
-// Credits for a road level that has no cosmetic: scales with level, doubled on
-// every 5th level so the rhythm has beats.
-export function roadFillerCredits(level: number): number {
-  const raw = 40 + 3 * level;
-  const amt = Math.round(raw / 10) * 10;
-  return level % 5 === 0 ? amt * 2 : amt;
-}
-// Milestone bonus at L25/50/75/100 (on top of whatever else the level holds).
-export function roadMilestoneCredits(level: number): number {
-  return level % ROAD_BONUS_EVERY === 0 ? (level / ROAD_BONUS_EVERY) * 500 : 0;
-}
-
+// cosmetics.ts). Other levels are filled with credits, level 2, every 3rd level
+// to 50 and every 5th after it add a free case, and every ROAD_BONUS_EVERY-th
+// level adds a milestone credit bonus. Asserted at module load (see buildRoad).
+export { CREDITS_PER_XP };
+export const ROAD_LAST_ITEM = 50; // no cosmetic sits above this level
 // Economy v3: how a level-sourced cosmetic is delivered.
 //  - 'item'        → minted as a BOUND item instance (untradable, origin 'road')
-//  - 'entitlement' → cards / titles / announcer packs stay level-gated
+//  - 'entitlement' → cards and their parts / titles / announcer packs stay level-gated
 //                    entitlements (owned live from the level; nothing minted)
 //  - 'replaced'    → no item def any more (the old per-slot `unusual.*` items —
 //                    an unusual is now an attribute of a hat / emote): the road
@@ -280,7 +299,7 @@ export function roadRewardKind(cosmeticId: string): 'item' | 'entitlement' | 're
   if (cosmeticId.startsWith('announcer.')) return 'entitlement';
   const d = itemDef(cosmeticId);
   if (!d || d.default) return 'replaced';
-  return d.slot === 'card' || d.slot === 'title' ? 'entitlement' : 'item';
+  return ENTITLED_SLOTS.has(d.slot) ? 'entitlement' : 'item';
 }
 
 function buildRoad(): RoadStep[] {
@@ -288,8 +307,8 @@ function buildRoad(): RoadStep[] {
   for (const c of ALL_COSMETICS) {
     if (c.source.type !== 'level') continue;
     const l = c.source.level;
-    if (!Number.isInteger(l) || l < 2 || l > MAX_LEVEL) {
-      throw new Error(`[progression] ${c.id}: level source ${l} is off the Career Road (2..${MAX_LEVEL})`);
+    if (!Number.isInteger(l) || l < 2 || l > ROAD_LAST_ITEM) {
+      throw new Error(`[progression] ${c.id}: level source ${l} is off the Career Road (2..${ROAD_LAST_ITEM})`);
     }
     const list = byLevel.get(l) ?? [];
     list.push(c.id);
@@ -298,7 +317,7 @@ function buildRoad(): RoadStep[] {
   const road: RoadStep[] = [];
   for (let level = 2; level <= MAX_LEVEL; level++) {
     const rewards: RoadReward[] = [];
-    let rolls = level % CASE_KEY_EVERY === 0 ? 1 : 0;
+    let rolls = levelHasCase(level) ? 1 : 0;
     let hasCosmetic = false;
     for (const id of byLevel.get(level) ?? []) {
       if (roadRewardKind(id) === 'replaced') rolls += ROAD_REPLACED_ROLLS;

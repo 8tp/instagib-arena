@@ -4,6 +4,7 @@ node_modules/
 # build output
 dist/
 dist-wavedash/
+dist-server/
 .vite/
 
 # runtime data (SQLite stats DB lives here)
@@ -35,3 +36,8 @@ design/shots/**/*.png
 design/sounds/
 # Third-party reference previews (Ratz workshop) — local critique only, never committed.
 design/refs/ratz/*.jpg
+
+# recorded sound clips: not ours to hand out (docs/audio.md)
+/sounds/
+/public/sounds/sfx/
+/public/sounds/voice/

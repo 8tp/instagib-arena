@@ -1,0 +1,3 @@
+/* The menu's own frame: one stage, the page over it. */
+.n-root { position: fixed; inset: 0; z-index: 50; overflow: hidden; background: #6b4a68; }
+.n-note { max-width: calc(420 * var(--u)); margin: 0; text-align: right; font: var(--k-medium) var(--k-text) / 1.2 var(--k-font); }

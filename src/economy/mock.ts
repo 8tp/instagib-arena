@@ -3,20 +3,30 @@
 // screen: rolls use the real tier + quality odds, listings/trades/salvage
 // mutate real state, and everything resets on reload. Never used in prod
 // unless the URL asks for it.
-import { CARD_STYLES } from '../game/cosmetics';
+import { ACHIEVEMENTS, type AchievementsResp } from '../game/achievements';
+import { statsFrom } from '../game/card-stats';
+import { CARD_STYLES, cosmeticById, titleById } from '../game/cosmetics';
+import { EARNED_RANKS, rankFrom } from '../game/earned-looks';
+import type { CardPayload } from '../game/types';
 import { ITEM_DEFS, casePoolFor, itemDef, vaultUnobtainables, type ItemDef } from '../game/items/catalog';
 import {
+  BUY_PRICE,
   CASES,
-  KS_EFFECTS,
+  DROP_EFFECTS,
+  DROP_KS_EFFECTS,
+  ENTITLED_SLOTS,
   KS_SHEENS,
   MARKET,
+  NO_LUCK,
   QUALITY_ODDS,
   TIERS,
   TIER_META,
   TRADE,
-  UNUSUAL_EFFECTS,
   REWARD_LIMITS,
+  luckAfter,
+  promisedTier,
   type CaseId,
+  type CaseLuck,
   type InboxMessageWire,
   type ItemAttrs,
   type ItemInstanceWire,
@@ -30,7 +40,9 @@ import {
 } from '../game/items/types';
 import type {
   AdminInvResp,
+  BuyItemResp,
   BuyResp,
+  CardSheet,
   CaseInfo,
   CasesResp,
   Equipped,
@@ -50,7 +62,6 @@ import type {
   CasePay,
   ClaimResp,
   CreateCodeBody,
-  GiftBody,
   Granted,
   InboxResp,
   InboxSummary,
@@ -63,8 +74,9 @@ import type {
   Trade,
   TradesResp,
 } from './api';
-import { instBaseName, instTier, marketFloor, listingFee, instLook } from './display';
-import { specQualities } from '../inbox/reward';
+import { effectName, instBaseName, instTier, ksEffectName, marketFloor, listingFee, instLook } from './display';
+import { specQualities, summarize } from '../inbox/reward';
+import { shelfThing, TOP_SHELF, type ShelfResp } from '../game/top-shelf';
 
 const ok = <T>(d: T): Res<T> => ({ ...d, ok: true }) as unknown as Res<T>;
 const fail = (status: number, reason: string): Res<never> => ({ ok: false, status, reason });
@@ -101,7 +113,7 @@ function make(def: string, over: Partial<ItemInstanceWire> = {}): ItemInstanceWi
   };
 }
 
-// ── Rolls (fixed odds, no pity) ─────────────────────────────────────────────
+// ── Rolls (fixed odds; the server's two promises are not mocked) ─────────────────────────────────────────────
 function rollTier(odds: Record<Tier, number>): Tier {
   let r = Math.random();
   for (const t of TIERS) {
@@ -117,11 +129,11 @@ function rollQualities(def: ItemDef, roll = Math.random): { quality: Quality[]; 
     const p = def.tier === 'legendary' || def.tier === 'relic' || def.tier === 'unobtainable' ? QUALITY_ODDS.unusualHatLegendaryPlus : QUALITY_ODDS.unusualHat;
     if (roll() < p) {
       quality.push('unusual');
-      attrs.effect = UNUSUAL_EFFECTS[Math.floor(roll() * UNUSUAL_EFFECTS.length)].id;
+      attrs.effect = DROP_EFFECTS[Math.floor(roll() * DROP_EFFECTS.length)].id;
     }
   }
   if (def.slot === 'emote' && roll() < QUALITY_ODDS.unusualEmote) {
-    const em = UNUSUAL_EFFECTS.filter((e) => e.taunt);
+    const em = DROP_EFFECTS.filter((e) => e.taunt);
     quality.push('unusual');
     attrs.effect = em[Math.floor(roll() * em.length)].id;
   }
@@ -136,7 +148,7 @@ function rollQualities(def: ItemDef, roll = Math.random): { quality: Quality[]; 
       attrs.sheen = KS_SHEENS[Math.floor(roll() * KS_SHEENS.length)].id;
       if (roll() < QUALITY_ODDS.professional / QUALITY_ODDS.killstreak) {
         quality.push('professional');
-        attrs.ksEffect = KS_EFFECTS[Math.floor(roll() * KS_EFFECTS.length)].id;
+        attrs.ksEffect = DROP_KS_EFFECTS[Math.floor(roll() * DROP_KS_EFFECTS.length)].id;
       }
     }
   }
@@ -294,15 +306,53 @@ const log = (uid: string, kind: string, extra: Partial<ItemEvent> = {}) => {
 function entitlements(): string[] {
   const out = ITEM_DEFS.filter((d) => d.default).map((d) => d.id);
   for (const c of CARD_STYLES) if (c.source.type === 'level' && c.source.level <= S.level) out.push(c.id);
+  for (const d of ITEM_DEFS) {
+    const s = cosmeticById(d.id)?.source;
+    if (!ENTITLED_SLOTS.has(d.slot) || !s) continue;
+    if ((s.type === 'level' && s.level <= S.level) || (s.type === 'feat' && mockFeats().includes(s.feat))) out.push(d.id);
+  }
   for (const t of ['title.veteran', 'title.centurion', 'title.headhunter', 'title.founder']) out.push(t);
   return out;
 }
+
+// Achievements and the card: half of the easier ones are earned.
+const mockFeats = (): string[] => ACHIEVEMENTS.filter((a, i) => a.tier <= 2 && i % 3 !== 2).map((a) => a.id);
+const ranks = (): Record<string, number> => Object.fromEntries(Object.keys(EARNED_RANKS).map((id) => [id, rankFrom(id, new Set(mockFeats()))]).filter(([, r]) => r));
+const cardPrefs = { stats: ['kills', 'wins', 'streak'], pins: ['streak_10', 'win_1', 'odd_fell'] };
+function feats(): AchievementsResp {
+  const got = new Set(mockFeats());
+  const list = ACHIEVEMENTS.filter((a) => got.has(a.id) || !a.hidden).map((a, i) => ({
+    id: a.id, ...(got.has(a.id) ? { at: Date.now() - i * 4e7 } : {}), have: got.has(a.id) ? a.goal : (a.goal * ((i * 37) % 97)) / 100, share: Math.max(0.002, (5 - a.tier) ** 2 / 28 - (i % 7) / 90),
+  }));
+  return { list, hiddenLeft: ACHIEVEMENTS.length - list.length, pins: cardPrefs.pins };
+}
+const numbers = { kills: 4210, deaths: 3344, wins: 87, games: 402, streak: 14, headshots: 611, accuracy: 38, rating: 1312, far: 41, metres: 88_000, speed: 24.3, boostKills: 17, feats: 31 };
+const cardOf = (name: string): CardPayload => {
+  const l = looksOf(S.equipped);
+  return { name, level: S.level, style: l.card?.d ?? 'card.slate', stats: statsFrom(cardPrefs.stats, numbers), title: titleById(l.title?.d ?? 'title.none').text, border: l.cardBorder?.d, fx: l.cardFx?.d, emblem: l.emblem?.d, font: l.nameFont?.d, nameColor: l.nameColor?.d, pins: cardPrefs.pins };
+};
+export function card(): Promise<Res<CardSheet>> {
+  ensure();
+  return delay(ok({ prefs: { ...cardPrefs }, saved: true, numbers, feats: feats(), card: cardOf('MockPlayer') }));
+}
+export function saveCard(p: Partial<CardSheet['prefs']>): Promise<Res<{ prefs: CardSheet['prefs'] }>> {
+  Object.assign(cardPrefs, p);
+  return delay(ok({ prefs: { ...cardPrefs } }), 60);
+}
+export const achievements = (): Promise<Res<AchievementsResp>> => {
+  ensure();
+  return delay(ok(feats()));
+};
+export const playerCard = (name: string): Promise<Res<{ card: CardPayload }>> => {
+  ensure();
+  return delay(ok({ card: cardOf(name) }), 60);
+};
 
 const looksOf = (eq: Equipped): Loadout => {
   const looks: Loadout = {};
   for (const [sl, tok] of Object.entries(eq)) {
     if (!tok) continue;
-    if (tok.startsWith('def:')) looks[sl as ItemSlot] = { d: tok.slice(4) };
+    if (tok.startsWith('def:')) looks[sl as ItemSlot] = { d: tok.slice(4), ...(ranks()[tok.slice(4)] ? { r: ranks()[tok.slice(4)] } : {}) };
     else {
       const it = byUid(tok);
       if (it) looks[sl as ItemSlot] = instLook(it);
@@ -314,7 +364,7 @@ const looksOf = (eq: Equipped): Loadout => {
 // ── Inventory ───────────────────────────────────────────────────────────────
 export function inventory(): Promise<Res<InventoryResp>> {
   ensure();
-  return delay(ok({ items: owned().map((i) => ({ ...i })), equipped: { ...S.equipped }, looks: looksOf(S.equipped), credits: S.credits, freeRolls: S.freeRolls, entitlements: entitlements() }));
+  return delay(ok({ items: owned().map((i) => ({ ...i })), equipped: { ...S.equipped }, looks: looksOf(S.equipped), credits: S.credits, freeRolls: S.freeRolls, entitlements: entitlements(), ranks: ranks() }));
 }
 export function equip(slot: ItemSlot, token: string | null): Promise<Res<EquipResp>> {
   ensure();
@@ -351,7 +401,7 @@ export function salvage(uids: string[]): Promise<Res<SalvageResp>> {
 function poolCounts(c: (typeof CASES)[number]): Record<Tier, number> {
   const pool = casePoolFor(c.slots);
   const out = {} as Record<Tier, number>;
-  for (const t of TIERS) out[t] = t === 'unobtainable' ? vaultUnobtainables().filter((d) => c.slots.includes(d.slot)).length : pool.filter((d) => d.tier === t).length;
+  for (const t of TIERS) out[t] = c.odds[t] <= 0 ? 0 : t === 'unobtainable' ? vaultUnobtainables().filter((d) => c.slots.includes(d.slot)).length : pool.filter((d) => d.tier === t).length;
   return out;
 }
 // Empty tiers fold into the nearest lower tier (as the server reports it).
@@ -390,8 +440,9 @@ export function cases(): Promise<Res<CasesResp>> {
     return { ...c, odds: effectiveOdds(c), nominalOdds: c.odds, pool: poolCounts(c), qualityOdds: qo };
   });
   const used = mockDailyUsed();
-  return delay(ok({ cases: list, freeRolls: S.freeRolls, credits: S.credits, dailyAvailable: !used, nextDailyAt: used ? mockNextDaily() : 0, season: { id: 0, name: 'Season 0' } }), 60);
+  return delay(ok({ cases: list, freeRolls: S.freeRolls, credits: S.credits, dailyAvailable: !used, nextDailyAt: used ? mockNextDaily() : 0, season: { id: 0, name: 'Season 0' }, luck: mockLuck, meter: { have: 2, of: 3 } }), 60);
 }
+let mockLuck: CaseLuck = NO_LUCK;
 // The mock's daily-case day (in-memory; ?mockDaily=used starts it spent).
 let mockDailyDay: string | null = null;
 const mockDailyUsed = (): boolean => {
@@ -416,6 +467,8 @@ export function openCase(caseId: CaseId, pay: CasePay): Promise<Res<OpenCaseResp
   // ?mockTier=relic|unobtainable|… forces the roll (screenshots / QA of the reveals).
   const forced = new URLSearchParams(window.location.search).get('mockTier') as Tier | null;
   let tier = forced && TIERS.includes(forced) ? forced : rollTier(effectiveOdds(c));
+  const floor = promisedTier(mockLuck);
+  if (!forced && floor && TIER_META[floor].rank > TIER_META[tier].rank) tier = floor;
   const pool = casePoolFor(c.slots);
   let list = tier === 'unobtainable' ? vaultUnobtainables().filter((d) => c.slots.includes(d.slot)) : pool.filter((d) => d.tier === tier);
   let ti = TIERS.indexOf(tier);
@@ -432,7 +485,45 @@ export function openCase(caseId: CaseId, pay: CasePay): Promise<Res<OpenCaseResp
   const it = make(def.id, { quality, attrs, origin: 'case', createdAt: Date.now() });
   S.items.push(it);
   log(it.uid, 'mint', { meta: { case: caseId } });
-  return delay(ok({ item: { ...it }, tier, credits: S.credits, freeRolls: S.freeRolls, usedRoll: useRoll, pay, nextDailyAt: mockDailyUsed() ? mockNextDaily() : 0 }), 200);
+  mockLuck = luckAfter(mockLuck, tier);
+  return delay(ok({ item: { ...it }, tier, luck: mockLuck, credits: S.credits, freeRolls: S.freeRolls, usedRoll: useRoll, pay, nextDailyAt: mockDailyUsed() ? mockNextDaily() : 0 }), 200);
+}
+
+export function buyItem(def: string): Promise<Res<BuyItemResp>> {
+  ensure();
+  const d = itemDef(def);
+  const price = d && d.inCases && d.tradable ? BUY_PRICE[d.tier] : undefined;
+  if (price == null) return delay(fail(400, 'not_for_sale'));
+  if (S.credits < price) return delay(fail(400, 'insufficient'));
+  S.credits -= price;
+  const it = make(def, { origin: 'shop', createdAt: Date.now() });
+  S.items.push(it);
+  return delay(ok({ item: { ...it }, credits: S.credits, price }), 160);
+}
+
+// ── The Top Shelf ───────────────────────────────────────────────────────────
+let shelfSaw = false;
+const SHELF_HAVE: Record<string, number> = { 'hat.firstwave': 1, 'face.incognito': 10, 'back.windup': 64, 'hat.beehive': 2052, 'dye.kintsugi': 2, 'hat.laurels': 2, 'gun.shipinabottle': 5, 'gun.repeater': 31, 'gun.pencil': 10, 'hat.colander': 38, 'hat.nightcap': 1, 'spawn.parcel': 3, 'rail.stitch': 6, 'car.pickup': 10, 'car.muscle': 31, 'car.sports': 31, 'car.super': 31, 'car.monster': 4 };
+export function shelf(): Promise<Res<ShelfResp>> {
+  ensure();
+  const mine = new Set(owned().map((i) => i.def));
+  return delay(ok({ credits: S.credits, list: TOP_SHELF.map((t) => ({ id: t.id, have: SHELF_HAVE[t.id] ?? 0, ...(mine.has(t.id) ? { own: true } : (SHELF_HAVE[t.id] ?? 0) >= t.goal && !shelfSaw ? { fresh: true } : {}) })) }));
+}
+export function shelfSeen(): Promise<Res<object>> {
+  shelfSaw = true;
+  return delay(ok({}));
+}
+export function shelfBuy(id: string): Promise<Res<BuyItemResp>> {
+  ensure();
+  const t = shelfThing(id);
+  if (!t) return delay(fail(400, 'unknown_def'));
+  if ((SHELF_HAVE[id] ?? 0) < t.goal) return delay(fail(400, 'not_earned'));
+  if (owned().some((i) => i.def === id)) return delay(fail(400, 'already_owned'));
+  if (S.credits < t.price) return delay(fail(400, 'insufficient'));
+  S.credits -= t.price;
+  const it = make(id, { origin: 'shop', tradable: false, createdAt: Date.now() });
+  S.items.push(it);
+  return delay(ok({ item: { ...it }, credits: S.credits, price: t.price }), 160);
 }
 
 // ── Market ──────────────────────────────────────────────────────────────────
@@ -448,7 +539,7 @@ export function market(q: MarketQuery): Promise<Res<MarketResp>> {
   if (q.tier) list = list.filter((l) => l.tier === q.tier);
   if (q.quality) list = list.filter((l) => l.item.quality.includes(q.quality as Quality));
   if (q.effect) list = list.filter((l) => l.item.attrs.effect === q.effect);
-  if (text) list = list.filter((l) => instBaseName(l.item).toLowerCase().includes(text));
+  if (text) list = list.filter((l) => [instBaseName(l.item), effectName(l.item.attrs.effect), ksEffectName(l.item.attrs.ksEffect)].some((n) => n?.toLowerCase().includes(text)));
   const sort = q.sort ?? 'newest';
   list = [...list].sort((a, b) => (sort === 'price_asc' ? a.price - b.price : sort === 'price_desc' ? b.price - a.price : b.id - a.id));
   const size = 30;
@@ -624,7 +715,7 @@ const IB = {
 };
 const HOUR = 3600_000;
 function ibMsg(m: Partial<InboxMessageWire> & Pick<InboxMessageWire, 'kind' | 'title'>): InboxMessageWire {
-  return { id: IB.seq++, body: '', sender: 'Instagib Staff', createdAt: Date.now(), readAt: 0, claimedAt: 0, expiresAt: 0, reward: {}, granted: [], ...m };
+  return { id: IB.seq++, body: '', sender: 'Instagib', createdAt: Date.now(), readAt: 0, claimedAt: 0, expiresAt: 0, reward: {}, granted: [], ...m };
 }
 function ibCode(c: Partial<RedeemCodeWire> & Pick<RedeemCodeWire, 'code' | 'reward'>): RedeemCodeWire {
   return { note: '', maxUses: 0, uses: 0, expiresAt: 0, minLevel: 0, active: true, createdBy: 'Huddled', createdAt: Date.now() - 2 * DAY, ...c };
@@ -647,7 +738,7 @@ function ibEnsure() {
   const receiptItem = make('face.aviators', { origin: 'code', createdAt: Date.now() - 3 * DAY });
   S.items.push(receiptItem);
   IB.messages.push(
-    ibMsg({ kind: 'code', title: 'Code redeemed: LAUNCH-2026', body: 'Thanks for playing Instagib Arena.', createdAt: Date.now() - 3 * DAY, readAt: Date.now() - 3 * DAY, claimedAt: Date.now() - 3 * DAY, reward: { credits: 250, items: [{ def: 'face.aviators' }] }, granted: [receiptItem] }),
+    ibMsg({ kind: 'code', title: 'LAUNCH-2026', body: 'Thanks for playing Instagib Arena.', createdAt: Date.now() - 3 * DAY, readAt: Date.now() - 3 * DAY, claimedAt: Date.now() - 3 * DAY, reward: { credits: 250, items: [{ def: 'face.aviators' }] }, granted: [receiptItem] }),
     ibMsg({ kind: 'system', title: 'Season 0 is live', body: 'Cases now drop the Origins collection. Older items stay yours forever — tradable, equippable, and tagged with their season.', createdAt: Date.now() - 26 * HOUR, readAt: Date.now() - 20 * HOUR }),
     ibMsg({
       kind: 'gift',
@@ -667,10 +758,7 @@ function ibEnsure() {
     ibMsg({ kind: 'gift', title: 'Weekend double-XP bonus', body: 'A few free rolls for the weekend grind.', createdAt: Date.now() - 20 * 60_000, reward: { rolls: 3 } }),
   );
 }
-const ibCounts = (): InboxSummary => ({
-  unread: IB.messages.filter((m) => !m.readAt).length,
-  unclaimed: IB.messages.filter((m) => !m.claimedAt && (m.reward.credits || m.reward.rolls || m.reward.items?.length) && (!m.expiresAt || m.expiresAt > Date.now())).length,
-});
+const ibCounts = (): InboxSummary => summarize(IB.messages);
 // Mint a bundle into the mock inventory (no validation beyond known defs).
 function ibGrant(b: RewardBundle, origin: 'code' | 'gift'): Granted {
   S.credits += b.credits ?? 0;
@@ -747,7 +835,7 @@ export function redeem(raw: string): Promise<Res<RedeemResp>> {
   const granted = ibGrant(c.reward, 'code');
   c.uses++;
   (IB.redemptions[code] ??= []).unshift({ player: ME, at: now });
-  const msg = ibMsg({ kind: 'code', title: `Code redeemed: ${code}`, body: c.note || 'Thanks for playing Instagib Arena.', reward: c.reward, granted: granted.items, claimedAt: now, readAt: now });
+  const msg = ibMsg({ kind: 'code', title: code, body: c.note || 'Thanks for playing Instagib Arena.', reward: c.reward, granted: granted.items, claimedAt: now, readAt: now });
   IB.messages.push(msg);
   return delay(ok({ code, granted, credits: S.credits, freeRolls: S.freeRolls, messageId: msg.id }), 520);
 }
@@ -782,22 +870,6 @@ export function adminCodeRedemptions(code: string): Promise<Res<{ redemptions: R
   ibEnsure();
   return delay(ok({ redemptions: IB.redemptions[code] ?? [] }), 80);
 }
-export function adminGift(b: GiftBody): Promise<Res<{ sent: number }>> {
-  ibEnsure();
-  if (!b.title?.trim()) return delay(fail(400, 'no_title'));
-  const hasReward = !!b.reward && Object.keys(b.reward).length > 0;
-  if (hasReward) {
-    const bad = mockValidate(b.reward);
-    if (bad) return delay(fail(400, bad));
-  }
-  if (b.expiresAt && b.expiresAt <= Date.now()) return delay(fail(400, 'bad_expiry'));
-  const known = [ME, ...Object.keys(S.people)];
-  if (!b.all && !known.some((k) => k.toLowerCase() === (b.player ?? '').toLowerCase())) return delay(fail(404, 'not_found'));
-  if (b.all || (b.player ?? '').toLowerCase() === ME.toLowerCase()) {
-    IB.messages.push(ibMsg({ kind: hasReward ? 'gift' : 'system', title: b.title.trim(), body: b.body ?? '', reward: hasReward ? b.reward! : {}, expiresAt: b.expiresAt ?? 0 }));
-  }
-  return delay(ok({ sent: b.all ? 1287 : 1 }), 220);
-}
 export function adminValidateReward(reward: RewardBundle): Promise<Res<object>> {
   const bad = mockValidate(reward);
   return delay(bad ? fail(400, bad) : ok({}), 90);
@@ -807,7 +879,4 @@ export function adminFindPlayers(q: string): Promise<Res<{ players: PlayerHit[] 
   const all: PlayerHit[] = [ME, ...Object.keys(S.people), ...SELLERS.filter((s) => !(s in S.people))].map((name, i) => ({ id: `acct-${name.toLowerCase()}`, userName: name, level: 40 - i * 4, lastSeen: Date.now() - i * 5 * HOUR }));
   const t = q.trim().toLowerCase();
   return delay(ok({ players: all.filter((p) => !t || p.userName.toLowerCase().includes(t)).slice(0, 8) }), 90);
-}
-export function adminAccountCount(): Promise<Res<{ overview: { totalAccounts: number } }>> {
-  return delay(ok({ overview: { totalAccounts: 1287 } }), 60);
 }

@@ -2,13 +2,11 @@
 // quality marks and attribute pills, the balance readout, a price sparkline.
 import { memo, type ReactNode } from 'react';
 import { uiHover } from '../deck-core';
-import { itemDef, type ItemDef } from '../game/items/catalog';
+import { type ItemDef } from '../game/items/catalog';
 import { TIER_META, type ItemInstanceWire, type ItemSlot, type Tier } from '../game/items/types';
-import { TicketGlyph } from '../menu/RewardTile';
 import { ItemTile } from '../ui/item-tile';
 import { TIER_COLOR, TIER_LABEL, isIridescent } from '../ui/rarity';
-import type { TradeGate } from './api';
-import { fmtCredits, gateRows, instBaseName, instFullName, instTags, instTier, instTileSub, qualityTone, thumbLook, type Tag } from './display';
+import { fmtCredits, instBaseName, instFullName, instTags, instTier, instTileSub, qualityTone, thumbLook, type Tag } from './display';
 
 // One thing that can sit on a tile: an owned instance, a virtual default, or a
 // level-unlocked entitlement (cards) — owned or still locked.
@@ -45,7 +43,7 @@ export function QualityMarks({ inst }: { inst: ItemInstanceWire }) {
         <span
           key={x}
           title={x}
-          className='px-[3px] py-[1px] font-display text-[11px] font-bold leading-none'
+          className='px-[3px] py-[1px] font-display text-[14px] font-bold leading-none'
           style={{ background: 'rgba(0,0,0,0.66)', color: qualityTone(x), boxShadow: `inset 0 0 0 1px ${qualityTone(x)}77` }}
         >
           {MARK[x]}
@@ -62,7 +60,7 @@ export function TagPills({ tags }: { tags: Tag[] }) {
       {tags.map((t, i) => (
         <span
           key={i}
-          className='inline-flex items-center px-2 py-[3px] font-sans text-[12px] font-semibold leading-tight'
+          className='inline-flex items-center px-2 py-[3px] font-sans text-[14px] font-semibold leading-tight'
           style={{ color: t.color, background: `${t.color}1f`, boxShadow: `inset 0 0 0 1px ${t.color}55` }}
         >
           {t.text}
@@ -140,74 +138,12 @@ export const InstTile = memo(function InstTile({
   );
 });
 
-// A virtual default / entitlement tile.
-export const DefTile = memo(function DefTile({
-  entry,
-  selected,
-  equipped,
-  tabbable,
-  onPick,
-  onHover,
-  spin = false,
-}: {
-  entry: Entry;
-  selected?: boolean;
-  equipped?: boolean;
-  tabbable?: boolean;
-  onPick: (e: Entry) => void;
-  onHover: (e: Entry) => void;
-  spin?: boolean;
-}) {
-  return (
-    <ItemTile
-      id={entry.def.id}
-      fluid
-      tier={entry.def.tier}
-      turntable={spin && !entry.def.default ? 'hover' : false}
-      selected={selected}
-      equipped={equipped}
-      locked={entry.locked}
-      hint={entry.locked && entry.lockNote ? <span className='font-display text-[12px] font-bold text-cyan-200'>{entry.lockNote}</span> : 'none'}
-      sub={entry.def.default ? 'Default' : undefined}
-      tabIndex={tabbable ? 0 : -1}
-      onClick={() => onPick(entry)}
-      onPointerEnter={(e) => {
-        uiHover(e);
-        onHover(entry);
-      }}
-      onFocus={() => onHover(entry)}
-      rootProps={{ 'data-tile': '', 'data-def': entry.def.id, 'aria-label': `${entry.def.name}${entry.def.default ? ', default' : ''}${entry.locked ? `, locked ${entry.lockNote ?? ''}` : ''}${equipped ? ', equipped' : ''}` }}
-    />
-  );
-});
-
-// Tile for a def id alone (case contents, road rewards).
-export function DefIdTile({ id, size = 44 }: { id: string; size?: number }) {
-  const d = itemDef(id);
-  return <ItemTile id={id} size={size} label={false} tier={d?.tier} />;
-}
-
-export function Balance({ credits, freeRolls, compact = false }: { credits: number | null; freeRolls?: number | null; compact?: boolean }) {
-  if (credits == null) return null;
-  return (
-    <div className='ec-balance' aria-label={`${credits} credits${freeRolls ? `, ${freeRolls} free rolls` : ''}`}>
-      <b title='Credits'>{fmtCredits(credits)}</b>
-      {freeRolls != null && (
-        <span className='ec-rolls' title={`${freeRolls} free roll${freeRolls === 1 ? '' : 's'} — open any case without credits`}>
-          <TicketGlyph /> {freeRolls}
-          {!compact && <small>free rolls</small>}
-        </span>
-      )}
-    </div>
-  );
-}
-
 // ── Price sparkline (inline SVG, one series) ───────────────────────────────
 export function Sparkline({
   points,
   width = 280,
   height = 64,
-  color = '#67e8f9',
+  color = '#ffc71f',
   label,
 }: {
   points: { ts: number; price: number }[];
@@ -216,7 +152,7 @@ export function Sparkline({
   color?: string;
   label: string;
 }) {
-  if (points.length < 2) return <div className='font-sans text-[13px] text-white/45'>Not enough sales yet.</div>;
+  if (points.length < 2) return <div className='font-sans text-[14px] text-white/45'>Not enough sales yet.</div>;
   const pad = 4;
   const min = Math.min(...points.map((p) => p.price));
   const max = Math.max(...points.map((p) => p.price));
@@ -233,7 +169,7 @@ export function Sparkline({
         <path d={line} fill='none' stroke={color} strokeWidth='1.8' strokeLinejoin='round' strokeLinecap='round' vectorEffect='non-scaling-stroke' />
         <circle cx={x(points.length - 1)} cy={y(last.price)} r='3' fill={color} />
       </svg>
-      <figcaption className='mt-1 flex justify-between font-mono text-[12px] tabular-nums text-white/50'>
+      <figcaption className='mt-1 flex justify-between font-mono text-[14px] tabular-nums text-white/50'>
         <span>low {fmtCredits(min)}</span>
         <span>last {fmtCredits(last.price)}</span>
         <span>high {fmtCredits(max)}</span>
@@ -242,25 +178,3 @@ export function Sparkline({
   );
 }
 
-export function EmptyNote({ children }: { children: ReactNode }) {
-  return <div className='lk-empty'>{children}</div>;
-}
-
-// "Trading and the market are locked until…" — the three gates as a checklist.
-export function GateBanner({ gate }: { gate: TradeGate | null }) {
-  if (!gate || gate.ok) return null;
-  const rows = gateRows(gate);
-  return (
-    <div className='ec-gatebanner' role='status'>
-      <b>Trading and the market are locked</b>
-      <span>Both need:</span>
-      <ul>
-        {rows.map((g) => (
-          <li key={g.label} className={g.ok === true ? 'is-ok' : g.ok === false ? 'is-no' : 'is-unk'}>
-            <span aria-hidden>{g.ok === true ? '✓' : g.ok === false ? '✕' : '·'}</span> {g.label}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}

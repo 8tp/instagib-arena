@@ -11,30 +11,38 @@
 // lazily (see `q`) because the tables it touches are created by db.ts / here.
 
 import { randomBytes, randomInt } from 'node:crypto';
-import path from 'node:path';
-import type { Statement } from 'better-sqlite3';
-import { databasePath, sqlite } from './sqlite';
+import type { RunResult, Statement } from 'better-sqlite3';
+import { sqlite } from './sqlite';
 import { ensureRewardsSchema } from './rewards';
 import { containsProfanity } from './profanity';
+import { achievementById } from '../src/game/achievements';
 import { ALL_COSMETICS, titleGrantsFrom } from '../src/game/cosmetics';
+import { EARNED_RANKS, growsWithRank, rankFrom } from '../src/game/earned-looks';
 import { levelForXp, roadRewardKind, roadStepsBetween, type RoadStep } from '../src/game/progression';
 import {
+  BUY_PRICE,
+  CASE_PROMISES,
   CASES,
   CURRENT_SEASON,
+  ENTITLED_SLOTS,
   ITEM_SLOTS,
   KS_EFFECTS,
   KS_SHEENS,
+  NO_LUCK,
   ONBOARDING,
   QUALITY_ODDS,
   TIER_META,
   TIERS,
   UNUSUAL_EFFECTS,
+  luckAfter,
+  promisedTier,
   slotAllows,
   nextUtcMidnight,
   seasonName,
   utcDayKey,
   type CaseDef,
   type CaseId,
+  type CaseLuck,
   type ItemAttrs,
   type ItemInstanceWire,
   type ItemOrigin,
@@ -46,7 +54,11 @@ import {
   type SlotAttr,
   type Tier,
 } from '../src/game/items/types';
-import { DEFAULT_LOADOUT, ITEM_DEFS, casePoolFor, itemDef, vaultUnobtainables, type ItemDef } from '../src/game/items/catalog';
+import { DEFAULT_LOADOUT, ITEM_DEFS, itemDef, vaultUnobtainables, type ItemDef } from '../src/game/items/catalog';
+import { caseDef, defsForTier, poolFor, rollCase as roll, rollQualities, rollTier, type CaseRoll, type Rng, type RollRules } from '../src/game/items/roll';
+import { ON_SHELF } from '../src/game/top-shelf';
+import { nameOf } from './gone';
+import { colorFromId, guestColor, NAMELESS } from './guest-color';
 
 // ── Hooks (set by db.ts) ─────────────────────────────────────────────────────
 export type AuditInput = {
@@ -64,20 +76,33 @@ export const audit = (e: AuditInput): void => hooks.logEvent(e);
 export const isAdminAccount = (id: string): boolean => !!id && hooks.isAdmin(id);
 
 // ── Lazy prepared statements ─────────────────────────────────────────────────
-const stmtCache = new Map<string, Statement<any[]>>();
-export function q(sql: string): Statement<any[]> {
-  let s = stmtCache.get(sql);
-  if (!s) {
-    s = sqlite.prepare(sql);
-    stmtCache.set(sql, s);
-  }
-  return s;
-}
+// One per text, shared by every module that asks for the same text. .pluck(),
+// .raw() and .expand() change a statement for good, for everybody: so what is
+// handed out can only be run, and the first column alone has statements of its own.
+export type Shared = Readonly<{
+  get: (...params: any[]) => unknown;
+  all: (...params: any[]) => unknown[];
+  run: (...params: any[]) => RunResult;
+}>;
+const shared = (prepare: (sql: string) => Statement<any[]>) => {
+  const made = new Map<string, Shared>();
+  return (sql: string): Shared => {
+    let s = made.get(sql);
+    if (!s) {
+      const st = prepare(sql);
+      s = Object.freeze({ get: (...p: any[]) => st.get(...p), all: (...p: any[]) => st.all(...p), run: (...p: any[]) => st.run(...p) });
+      made.set(sql, s);
+    }
+    return s;
+  };
+};
+export const q = shared((sql) => sqlite.prepare(sql)); // whole rows
+export const pluck = shared((sql) => sqlite.prepare(sql).pluck()); // the first column of each
 
 // ── Schema ───────────────────────────────────────────────────────────────────
 // Slots whose entries are ENTITLEMENTS (owned-def set computed from level /
 // achievements / staff flag / legacy purchases), never minted instances.
-const ENTITLEMENT_SLOTS: ReadonlySet<ItemSlot> = new Set<ItemSlot>(['card', 'title']);
+export const ENTITLEMENT_SLOTS = ENTITLED_SLOTS;
 
 export function ensureEconomySchema(): void {
   sqlite.exec(`
@@ -158,6 +183,12 @@ CREATE TABLE IF NOT EXISTS instagib_meta (
   add('equipped_items', `equipped_items TEXT NOT NULL DEFAULT '{}'`);
   add('last_spin_day', `last_spin_day TEXT NOT NULL DEFAULT ''`); // retired Daily Spin (kept: column drops need a rebuild)
   add('last_daily_case', `last_daily_case TEXT NOT NULL DEFAULT ''`);
+  // Case promises (CASE_PROMISES): lifetime opens, and opens since the last
+  // Epic, Legendary and Relic or better.
+  add('case_opens', 'case_opens INTEGER NOT NULL DEFAULT 0');
+  add('case_dry', 'case_dry INTEGER NOT NULL DEFAULT 0');
+  add('case_dry_leg', 'case_dry_leg INTEGER NOT NULL DEFAULT 0');
+  add('case_dry_relic', 'case_dry_relic INTEGER NOT NULL DEFAULT 0');
   // Listings carry their item's def + quality (snapshot at list time) so price
   // history / suggested prices are an index range, not a scan of every sale.
   const mcols = new Set((sqlite.prepare(`PRAGMA table_info(instagib_market)`).all() as { name: string }[]).map((r) => r.name));
@@ -170,6 +201,9 @@ CREATE TABLE IF NOT EXISTS instagib_meta (
     );
   }
   if (!mcols.has('seller_net')) sqlite.exec(`ALTER TABLE instagib_market ADD COLUMN seller_net TEXT NOT NULL DEFAULT ''`);
+  // What came in for each of the two in things, as the day's allowance counts it (trades.ts).
+  const tcols = new Set((sqlite.prepare(`PRAGMA table_info(instagib_trades)`).all() as { name: string }[]).map((r) => r.name));
+  for (const name of ['from_gain', 'to_gain']) if (!tcols.has(name)) sqlite.exec(`ALTER TABLE instagib_trades ADD COLUMN ${name} INTEGER NOT NULL DEFAULT 0`);
   sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_market_price_hist ON instagib_market(def, quality, state, sold_at)`);
   sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_market_def_hist ON instagib_market(def, state, sold_at)`);
 }
@@ -288,6 +322,7 @@ export type MintOpts = {
   actor?: string; // who caused the mint (admin id) — for the event row
   meta?: unknown;
   now?: number;
+  state?: 'battle'; // the winner's, but nobody may know yet (battles.ts)
 };
 
 // Mint one instance (per-def serial "#N"), logged in item_events. Throws on an
@@ -299,13 +334,13 @@ export const mintItem = sqlite.transaction((o: MintOpts): ItemInstanceWire => {
   q(`INSERT OR IGNORE INTO instagib_mint_counters (def, next) VALUES (?, 1)`).run(def.id);
   const mint = (q(`SELECT next FROM instagib_mint_counters WHERE def = ?`).get(def.id) as { next: number }).next;
   q(`UPDATE instagib_mint_counters SET next = next + 1 WHERE def = ?`).run(def.id);
-  const tradable = o.tradable ?? def.tradable;
+  const tradable = (o.tradable ?? def.tradable) && !ON_SHELF.has(def.id); // what stands on the Top Shelf is bound, whoever gives it
   let uid = newUid();
   while (getItemRow(uid)) uid = newUid();
   q(
     `INSERT INTO instagib_items (uid, owner_id, def, mint, quality, attrs, origin, tradable, state, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'owned', ?, ?)`,
-  ).run(uid, o.owner, def.id, mint, JSON.stringify(o.quality ?? []), JSON.stringify(o.attrs ?? {}), o.origin, tradable ? 1 : 0, now, now);
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(uid, o.owner, def.id, mint, JSON.stringify(o.quality ?? []), JSON.stringify(o.attrs ?? {}), o.origin, tradable ? 1 : 0, o.state ?? 'owned', now, now);
   itemEvent(uid, 'mint', o.actor ?? '', o.owner, { origin: o.origin, ...(o.meta && typeof o.meta === 'object' ? o.meta : {}) }, now);
   return toWire(getItemRow(uid)!);
 });
@@ -374,12 +409,37 @@ function founderCutoff(): number {
   return r ? Number(r.v) : Number.MAX_SAFE_INTEGER;
 }
 
+const featsOf = (playerId: string): Set<string> =>
+  new Set((q(`SELECT id FROM instagib_achievements WHERE player_id = ?`).all(playerId) as { id: string }[]).map((r) => r.id));
+// Looks that grow (earned-looks.ts) and the rank this account has reached in each.
+const ranksFrom = (feats: ReadonlySet<string>): Record<string, number> =>
+  Object.fromEntries(Object.keys(EARNED_RANKS).map((id) => [id, rankFrom(id, feats)]).filter(([, r]) => r));
+const ranksOf = (playerId: string): Record<string, number> => ranksFrom(featsOf(playerId));
+
+// What an account's entitlements follow from. Read for one account here, or for a
+// whole board in one query (loadoutsOf below).
+type EntFacts = { stats?: StatsForEnt; feats: ReadonlySet<string>; admin: boolean; founder: boolean };
+
 // Every def id this account may equip WITHOUT an instance: all defaults,
 // level-gated cards / announcer packs, achievement titles (live from career
 // stats), Founder (account predates the v3 deploy), staff-only card / title /
 // name colour (live from is_admin), and — grandfathered — credit-priced cards /
 // titles they had bought before the reset (legacy_unlocked).
 export function entitlementsFor(playerId: string): Set<string> {
+  if (!playerId) return entitlementsFrom(null);
+  const stats = q(
+    `SELECT total_xp, total_kills, headshots, total_wins, best_kill_streak, total_games, best_accuracy, legacy_unlocked
+       FROM instagib_stats WHERE player_id = ?`,
+  ).get(playerId) as StatsForEnt | undefined;
+  const u = q(`SELECT created_at FROM instagib_users WHERE id = ?`).get(playerId) as { created_at: number } | undefined;
+  return entitlementsFrom({ stats, feats: featsOf(playerId), admin: isAdminAccount(playerId), founder: !!u && u.created_at <= founderCutoff() });
+}
+
+// What nobody has to earn. Most of what people wear is in here, so look here first.
+let free: Set<string> | null = null;
+const everyones = (): Set<string> => (free ??= entitlementsFrom(null));
+
+function entitlementsFrom(f: EntFacts | null): Set<string> {
   const out = new Set<string>();
   for (const d of ITEM_DEFS) if (d.default) out.add(d.id);
   out.add('title.ranked');
@@ -390,14 +450,17 @@ export function entitlementsFor(playerId: string): Set<string> {
     const d = itemDef(c.id);
     if (!d || d.default) out.add(c.id);
   }
-  if (!playerId) return out;
-  const s = q(
-    `SELECT total_xp, total_kills, headshots, total_wins, best_kill_streak, total_games, best_accuracy, legacy_unlocked
-       FROM instagib_stats WHERE player_id = ?`,
-  ).get(playerId) as StatsForEnt | undefined;
+  if (!f) return out;
+  const { stats: s, admin } = f;
   const level = levelForXp(s?.total_xp ?? 0);
-  const admin = isAdminAccount(playerId);
   const legacy = new Set(json<string[]>(s?.legacy_unlocked, []));
+  // Titles and card parts that achievements gave (src/game/achievements.ts).
+  for (const feat of f.feats) {
+    for (const id of achievementById(feat)?.gives ?? []) {
+      const d = itemDef(id);
+      if (d && ENTITLEMENT_SLOTS.has(d.slot)) out.add(id);
+    }
+  }
   const earned = new Set(
     titleGrantsFrom({
       kills: s?.total_kills ?? 0,
@@ -430,8 +493,7 @@ export function entitlementsFor(playerId: string): Set<string> {
         break;
     }
   }
-  const u = q(`SELECT created_at FROM instagib_users WHERE id = ?`).get(playerId) as { created_at: number } | undefined;
-  if (u && u.created_at <= founderCutoff()) out.add('title.founder');
+  if (f.founder) out.add('title.founder');
   return out;
 }
 
@@ -468,15 +530,32 @@ export function lookOfRow(r: ItemRow): Look {
 
 type Resolved = { slot: ItemSlot; look: Look; uid: string | null; row?: ItemRow };
 
-// Validate one token for `playerId`. `ents` is lazily computed once by callers.
-function resolveToken(playerId: string, token: string, ents: () => Set<string>): Resolved | null {
+// Where the checks below read from: the tables (default), or rows read beforehand.
+type Wardrobe = {
+  item: (uid: string) => ItemRow | undefined;
+  holds: (defId: string) => boolean;
+  ranks: () => Record<string, number>;
+  color: () => string | null; // a nameless guest's (guest-color.ts)
+};
+function wardrobeOf(playerId: string): Wardrobe {
+  let ents: Set<string> | null = null;
+  return {
+    item: getItemRow,
+    holds: (id) => everyones().has(id) || (ents ??= entitlementsFor(playerId)).has(id),
+    ranks: () => ranksOf(playerId),
+    color: () => guestColor(playerId),
+  };
+}
+
+// Validate one token for `playerId`.
+function resolveToken(playerId: string, token: string, from: Wardrobe): Resolved | null {
   if (token.startsWith('def:')) {
     const id = token.slice(4);
     const d = itemDef(id);
-    if (!d || !ents().has(id)) return null;
-    return { slot: d.slot, look: { d: id }, uid: null };
+    if (!d || !from.holds(id)) return null;
+    return { slot: d.slot, look: growsWithRank(id) ? { d: id, r: from.ranks()[id] } : { d: id }, uid: null };
   }
-  const r = getItemRow(token);
+  const r = from.item(token);
   if (!r || r.owner_id !== playerId || r.state !== 'owned') return null;
   const d = itemDef(r.def);
   if (!d) return null;
@@ -485,7 +564,10 @@ function resolveToken(playerId: string, token: string, ents: () => Set<string>):
 
 export function equippedOf(playerId: string): EquippedMap {
   const r = q(`SELECT equipped_items FROM instagib_stats WHERE player_id = ?`).get(playerId) as { equipped_items: string } | undefined;
-  const raw = json<Record<string, unknown>>(r?.equipped_items, {});
+  return equippedFrom(r?.equipped_items);
+}
+function equippedFrom(stored: string | null | undefined): EquippedMap {
+  const raw = json<Record<string, unknown>>(stored, {});
   const out: EquippedMap = {};
   for (const [k, v] of Object.entries(raw)) if (isSlot(k) && typeof v === 'string') out[k] = v;
   return out;
@@ -506,33 +588,100 @@ export function resolveEquipped(playerId: string): ResolvedLoadout {
   return { equipped, looks: res.looks, strangeUids: res.strangeUids };
 }
 
-export function resolveTokens(playerId: string, tokens: readonly string[]): {
+const MAX_TOKENS = ITEM_SLOTS.length + 4;
+export function resolveTokens(playerId: string, tokens: readonly string[], from: Wardrobe = wardrobeOf(playerId)): {
   bySlot: Partial<Record<ItemSlot, Resolved>>;
   looks: Loadout;
   strangeUids: string[];
 } {
   const bySlot: Partial<Record<ItemSlot, Resolved>> = {};
-  let ents: Set<string> | null = null;
-  const getEnts = () => (ents ??= entitlementsFor(playerId));
-  for (const t of tokens.slice(0, 16)) {
+  for (const t of tokens.slice(0, MAX_TOKENS)) {
     if (typeof t !== 'string' || t.length > 40) continue;
-    const r = resolveToken(playerId, t, getEnts);
+    const r = resolveToken(playerId, t, from);
     if (r) bySlot[r.slot] = r;
   }
   const looks: Loadout = {};
   const strangeUids: string[] = [];
   for (const [slot, r] of Object.entries(bySlot)) {
     // Stock defaults carry no information — omit them from the broadcast.
-    if (DEFAULT_LOADOUT[slot as ItemSlot] === r.look.d) continue;
+    if (DEFAULT_LOADOUT[slot as ItemSlot] === r.look.d || slot === 'car') continue; // a car is seen where it's parked (carOf)
     looks[slot as ItemSlot] = r.look;
     if (r.row && (slot === 'finish' || slot === 'beam' || slot === 'finisher') && json<Quality[]>(r.row.quality, []).includes('strange')) {
       strangeUids.push(r.row.uid);
     }
   }
+  const given = looks.dye ? null : from.color();
+  if (given) looks.dye = { d: given };
   return { bySlot, looks, strangeUids };
 }
 
+// Somebody signed out has nothing saved and owns nothing, but may be any robot
+// and any color that is free for everyone. All else they ask for stays stock.
+export function guestLoadout(tokens: readonly string[]): { looks: Loadout; strangeUids: string[] } {
+  const { body, dye } = resolveTokens('', tokens).looks;
+  return { looks: { ...(body && { body }), ...(dye && { dye }) }, strangeUids: [] };
+}
+
+// The car they would park at the Drive-in.
+export function carOf(playerId: string): string {
+  const token = equippedOf(playerId).car;
+  const r = token ? resolveToken(playerId, token, wardrobeOf(playerId)) : null;
+  return r?.slot === 'car' ? r.look.d : DEFAULT_LOADOUT.car;
+}
+
 export const looksFor = (playerId: string): Loadout => (playerId ? resolveEquipped(playerId).looks : {});
+
+// The same looks for a list of players (a board, a friends list) in ONE query, by the
+// same checks as in a match. Only reads: a stale slot is left out here and pruned later.
+type LoadoutRow = StatsForEnt & {
+  player_id: string;
+  equipped_items: string | null;
+  feats: string;
+  items: string;
+  is_admin: number | null;
+  created_at: number | null;
+  cutoff: number | null;
+  nameless: number | null;
+};
+export function loadoutsOf(playerIds: readonly string[]): Map<string, Loadout> {
+  const ids = [...new Set(playerIds)].filter(Boolean);
+  const out = new Map<string, Loadout>();
+  if (!ids.length) return out;
+  const rows = q(
+    `SELECT want.value AS player_id, s.equipped_items, s.total_xp, s.total_kills, s.headshots, s.total_wins, s.best_kill_streak,
+            s.total_games, s.best_accuracy, s.legacy_unlocked, g.is_admin, g.created_at, ${NAMELESS} AS nameless,
+            (SELECT CAST(v AS INTEGER) FROM instagib_meta WHERE k = 'econ_v3_at') AS cutoff,
+            (SELECT json_group_array(a.id) FROM instagib_achievements a WHERE a.player_id = want.value) AS feats,
+            (SELECT json_group_array(json_object('uid', i.uid, 'owner_id', i.owner_id, 'def', i.def, 'state', i.state,
+                                                 'attrs', i.attrs, 'quality', i.quality))
+               FROM json_each(CASE WHEN json_valid(s.equipped_items) THEN s.equipped_items ELSE '{}' END) e
+               JOIN instagib_items i ON i.uid = e.value) AS items
+       FROM json_each(?) want
+       LEFT JOIN instagib_stats s ON s.player_id = want.value
+       LEFT JOIN instagib_users g ON g.id = want.value`,
+  ).all(JSON.stringify(ids)) as LoadoutRow[];
+  const byId = new Map(rows.map((r) => [r.player_id, r]));
+  for (const id of ids) {
+    const r = byId.get(id);
+    const feats = new Set(json<string[]>(r?.feats, []));
+    const items = new Map(json<ItemRow[]>(r?.items, []).map((i) => [i.uid, i]));
+    const founder = r?.created_at != null && r.created_at <= (r.cutoff ?? Number.MAX_SAFE_INTEGER);
+    let ents: Set<string> | null = null;
+    const from: Wardrobe = {
+      item: (uid) => items.get(uid),
+      holds: (id) => everyones().has(id) || (ents ??= entitlementsFrom({ stats: r, feats, admin: !!r?.is_admin, founder })).has(id),
+      ranks: () => ranksFrom(feats),
+      color: () => (r?.nameless ? colorFromId(id) : null),
+    };
+    out.set(id, resolveTokens(id, Object.values(equippedFrom(r?.equipped_items)) as string[], from).looks);
+  }
+  return out;
+}
+// Put `looks` on every row that has an account id. Null rows (no "you") are skipped.
+export function dressRows(rows: readonly ({ id: string; looks?: Loadout } | null | undefined)[]): void {
+  const looks = loadoutsOf(rows.flatMap((r) => (r ? [r.id] : [])));
+  for (const r of rows) if (r) r.looks = looks.get(r.id) ?? {};
+}
 
 export type EquipResult =
   | { ok: true; equipped: EquippedMap; looks: Loadout }
@@ -549,7 +698,7 @@ export function equipSlot(playerId: string, slot: unknown, token: string | null)
     const cur = resolveEquipped(playerId).equipped;
     if (token == null || token === '') delete cur[slot];
     else {
-      const r = resolveToken(playerId, token, () => entitlementsFor(playerId));
+      const r = resolveToken(playerId, token, wardrobeOf(playerId));
       if (!r) return { ok: false, error: 'not_owned' };
       if (r.slot !== slot) return { ok: false, error: 'slot_mismatch' };
       cur[slot] = r.uid ?? `def:${r.look.d}`;
@@ -589,18 +738,19 @@ export type InventoryReply = {
   freeRolls: number;
   // Defs equippable without an instance (defaults, cards, titles, announcers…).
   entitlements: string[];
+  ranks: Record<string, number>; // a look that grows → the rank reached (earned-looks.ts)
 };
 
 export function getInventory(playerId: string): InventoryReply {
-  if (!playerId) return { items: [], equipped: {}, looks: {}, credits: 0, freeRolls: 0, entitlements: [...entitlementsFor('')] };
+  if (!playerId) return { items: [], equipped: {}, looks: {}, credits: 0, freeRolls: 0, entitlements: [...entitlementsFor('')], ranks: {} };
   ensureOnboarded(playerId);
   const { equipped, looks } = resolveEquipped(playerId);
-  return { items: inventoryOf(playerId), equipped, looks, ...econState(playerId), entitlements: [...entitlementsFor(playerId)] };
+  return { items: inventoryOf(playerId), equipped, looks, ...econState(playerId), entitlements: [...entitlementsFor(playerId)], ranks: ranksOf(playerId) };
 }
 
 // ── Revoke / salvage ─────────────────────────────────────────────────────────
 function closeListings(uid: string, state: 'cancelled' | 'revoked' = 'cancelled'): void {
-  q(`UPDATE instagib_market SET state = ? WHERE uid = ? AND state = 'active'`).run(state, uid);
+  q(`UPDATE instagib_market SET state = ?, seller_net = '' WHERE uid = ? AND state = 'active'`).run(state, uid);
 }
 
 function revokeRow(r: ItemRow, actor: string, reason: string): void {
@@ -614,11 +764,11 @@ export type SalvageResult =
   | { ok: true; credits: number; gained: number; removed: string[] }
   | { ok: false; error: 'guest' | 'nothing' | 'not_owned' | 'not_salvageable'; uid?: string };
 
-// Titles and staff/founder items are never salvageable (they aren't tradable
-// goods either); other bound items (road rewards) are — they pay the tier value.
+// Titles, cars, staff/founder items and what an achievement gave are never salvageable
+// (they come once); other bound items (road rewards) are — they pay the tier value.
 function salvageBlocked(r: ItemRow): boolean {
   const d = itemDef(r.def);
-  if (!d || d.slot === 'title') return true;
+  if (!d || d.slot === 'title' || d.slot === 'car' || r.origin === 'feat' || ON_SHELF.has(r.def)) return true;
   const quality = json<Quality[]>(r.quality, []);
   return quality.includes('founder') || quality.includes('admin') || STAFF_INSTANCE_DEFS.includes(r.def);
 }
@@ -667,104 +817,31 @@ export function addStrangeKills(playerId: string, uids: readonly string[], n: nu
 }
 
 // ── Cases ────────────────────────────────────────────────────────────────────
-export type Rng = (maxExclusive: number) => number;
+export { caseDef, defsForTier, poolFor, rollQualities, rollTier, type CaseRoll, type Rng, type RollRules };
 const defaultRng: Rng = (n) => randomInt(n);
+export const rollCase = (c: CaseDef, rng: Rng = defaultRng, rules: RollRules = {}): CaseRoll | null => roll(c, rng, rules);
 
-const PPM = 1_000_000;
-
-export function caseDef(id: string): CaseDef | undefined {
-  return CASES.find((c) => c.id === id);
+export function caseLuck(playerId: string): CaseLuck {
+  const r = q(
+    `SELECT case_opens AS opens, case_dry AS epic, case_dry_leg AS legendary, case_dry_relic AS relic FROM instagib_stats WHERE player_id = ?`,
+  ).get(playerId) as CaseLuck | undefined;
+  return r ?? NO_LUCK;
 }
-
-export function poolFor(c: CaseDef): ItemDef[] {
-  return casePoolFor(c.slots);
+function saveLuck(playerId: string, l: CaseLuck): void {
+  q(`UPDATE instagib_stats SET case_opens = ?, case_dry = ?, case_dry_leg = ?, case_dry_relic = ? WHERE player_id = ?`).run(l.opens, l.epic, l.legendary, l.relic, playerId);
 }
+const heldDefs = (playerId: string): Set<string> =>
+  new Set((q(`SELECT DISTINCT def FROM instagib_items WHERE owner_id = ? AND state IN ('owned','listed')`).all(playerId) as { def: string }[]).map((r) => r.def));
 
-// Defs for a rolled tier; empty tier falls to the nearest LOWER tier that has
-// items, then the nearest higher (catalog note). The Vault's Unobtainable roll
-// draws from the tradable Unobtainable defs.
-export function defsForTier(c: CaseDef, tier: Tier, pool: ItemDef[]): { tier: Tier; defs: ItemDef[] } {
-  const at = (t: Tier): ItemDef[] =>
-    t === 'unobtainable' ? vaultUnobtainables().filter((d) => c.slots.includes(d.slot)) : pool.filter((d) => d.tier === t);
-  const start = TIERS.indexOf(tier);
-  for (let i = start; i >= 0; i--) {
-    const defs = at(TIERS[i]);
-    if (defs.length) return { tier: TIERS[i], defs };
-  }
-  for (let i = start + 1; i < TIERS.length; i++) {
-    const defs = at(TIERS[i]);
-    if (defs.length) return { tier: TIERS[i], defs };
-  }
-  return { tier, defs: [] };
-}
-
-export function rollTier(c: CaseDef, rng: Rng = defaultRng): Tier {
-  const ppm = TIERS.map((t) => Math.round(c.odds[t] * PPM));
-  const total = ppm.reduce((a, b) => a + b, 0);
-  let r = rng(total);
-  for (let i = 0; i < TIERS.length; i++) {
-    if (r < ppm[i]) return TIERS[i];
-    r -= ppm[i];
-  }
-  return TIERS[0];
-}
-
-const chance = (p: number, rng: Rng): boolean => rng(PPM) < Math.round(p * PPM);
-const pick = <T>(list: readonly T[], rng: Rng): T => list[rng(list.length)];
-
-export function rollQualities(def: ItemDef, tier: Tier, rng: Rng = defaultRng): { quality: Quality[]; attrs: ItemAttrs } {
-  const quality: Quality[] = [];
-  const attrs: ItemAttrs = {};
-  if (def.slot === 'hat') {
-    const p = TIERS.indexOf(tier) >= TIERS.indexOf('legendary') ? QUALITY_ODDS.unusualHatLegendaryPlus : QUALITY_ODDS.unusualHat;
-    if (chance(p, rng)) {
-      quality.push('unusual');
-      attrs.effect = pick(UNUSUAL_EFFECTS, rng).id;
-    }
-  } else if (def.slot === 'emote') {
-    if (chance(QUALITY_ODDS.unusualEmote, rng)) {
-      quality.push('unusual');
-      attrs.effect = pick(
-        UNUSUAL_EFFECTS.filter((e) => e.taunt),
-        rng,
-      ).id;
-    }
-  } else if (def.slot === 'finish' || def.slot === 'beam' || def.slot === 'finisher') {
-    if (chance(QUALITY_ODDS.strange, rng)) {
-      quality.push('strange');
-      attrs.kills = 0;
-    }
-    if (def.slot === 'finish') {
-      const r = rng(PPM);
-      if (r < Math.round(QUALITY_ODDS.professional * PPM)) {
-        quality.push('killstreak', 'professional');
-        attrs.sheen = pick(KS_SHEENS, rng).id;
-        attrs.ksEffect = pick(KS_EFFECTS, rng).id;
-      } else if (r < Math.round(QUALITY_ODDS.killstreak * PPM)) {
-        quality.push('killstreak');
-        attrs.sheen = pick(KS_SHEENS, rng).id;
-      }
-      attrs.seed = rng(1000);
-    }
-  }
-  return { quality, attrs };
-}
-
-export type CaseRoll = { tier: Tier; def: ItemDef; quality: Quality[]; attrs: ItemAttrs };
-export function rollCase(c: CaseDef, rng: Rng = defaultRng): CaseRoll | null {
-  const pool = poolFor(c);
-  if (pool.length === 0) return null;
-  const rolled = defsForTier(c, rollTier(c, rng), pool);
-  if (rolled.defs.length === 0) return null;
-  const def = pick(rolled.defs, rng);
-  return { tier: rolled.tier, def, ...rollQualities(def, rolled.tier, rng) };
+function rulesFor(held: Set<string>, luck: CaseLuck): RollRules {
+  return luck.opens < CASE_PROMISES.noDupes ? { avoid: held, minTier: promisedTier(luck) } : { held, minTier: promisedTier(luck) };
 }
 
 // How an open is paid for: credits, one banked free roll, or today's daily free case.
 export type CasePay = 'credits' | 'roll' | 'daily';
 
 export type CaseOpenResult =
-  | { ok: true; item: ItemInstanceWire; tier: Tier; credits: number; freeRolls: number; usedRoll: boolean; pay: CasePay; nextDailyAt: number }
+  | { ok: true; item: ItemInstanceWire; tier: Tier; credits: number; freeRolls: number; usedRoll: boolean; pay: CasePay; nextDailyAt: number; luck: CaseLuck }
   | { ok: false; error: 'guest' | 'unknown_case' | 'insufficient' | 'no_rolls' | 'roll_not_allowed' | 'empty_pool' | 'daily_used'; nextDailyAt?: number };
 
 const lastDailyCase = (playerId: string): string =>
@@ -789,11 +866,15 @@ export function openCase(playerId: string, caseId: string, pay: CasePay, now = D
       if (pay === 'roll' && st.freeRolls < 1) return { ok: false, error: 'no_rolls' };
       if (pay === 'daily' && lastDailyCase(playerId) === utcDayKey(now)) return { ok: false, error: 'daily_used', nextDailyAt: nextUtcMidnight(now) };
     } else if (st.credits < c.cost) return { ok: false, error: 'insufficient' };
-    const roll = rollCase(c);
+    const luck = caseLuck(playerId);
+    const held = heldDefs(playerId);
+    const roll = rollCase(c, defaultRng, rulesFor(held, luck));
     if (!roll) return { ok: false, error: 'empty_pool' };
     if (pay === 'roll') addRolls(playerId, -1);
     else if (pay === 'daily') q(`UPDATE instagib_stats SET last_daily_case = ? WHERE player_id = ?`).run(utcDayKey(now), playerId);
     else addCredits(playerId, -c.cost);
+    const luckNow = luckAfter(luck, roll.tier);
+    saveLuck(playerId, luckNow);
     const free = pay !== 'credits';
     const item = mintItem({
       owner: playerId,
@@ -801,16 +882,43 @@ export function openCase(playerId: string, caseId: string, pay: CasePay, now = D
       quality: roll.quality,
       attrs: roll.attrs,
       origin: 'case',
+      tradable: q(`SELECT 1 FROM instagib_users WHERE id = ? AND is_guest = 1`).get(playerId) ? false : undefined, // until they sign up (guests.ts)
       meta: { case: c.id, free, pay, season: CURRENT_SEASON },
     });
     audit({
       event: 'case.open',
       actorId: playerId,
       targetId: item.uid,
-      detail: { case: c.id, def: item.def, tier: roll.tier, quality: item.quality, free, pay, cost: free ? 0 : c.cost },
+      detail: { case: c.id, def: item.def, tier: roll.tier, quality: item.quality, free, pay, cost: free ? 0 : c.cost, ...(held.has(roll.def.id) ? { repeat: 1 } : {}) },
     });
     const after = econState(playerId);
-    return { ok: true, item, tier: roll.tier, credits: after.credits, freeRolls: after.freeRolls, usedRoll: pay === 'roll', pay, nextDailyAt: nextDailyCaseAt(playerId, now) };
+    return { ok: true, item, tier: roll.tier, credits: after.credits, freeRolls: after.freeRolls, usedRoll: pay === 'roll', pay, nextDailyAt: nextDailyCaseAt(playerId, now), luck: luckNow };
+  })();
+}
+
+export type BuyResult =
+  | { ok: true; item: ItemInstanceWire; credits: number; price: number }
+  | { ok: false; error: 'guest' | 'unknown_def' | 'not_for_sale' | 'insufficient' };
+
+// Buy one chosen item with earned credits. Only what the cases drop this season
+// is for sale, at the tier's fixed price, and it rolls no qualities.
+export function buyPriceOf(def: ItemDef | undefined): number | null {
+  if (!def || def.default || !def.tradable || !def.inCases || (def.season ?? 0) !== CURRENT_SEASON) return null;
+  if (!CASES.some((c) => c.slots.includes(def.slot))) return null;
+  return BUY_PRICE[def.tier] ?? null;
+}
+export function buyItem(playerId: string, defId: string): BuyResult {
+  if (!playerId) return { ok: false, error: 'guest' };
+  const def = itemDef(defId);
+  if (!def) return { ok: false, error: 'unknown_def' };
+  const price = buyPriceOf(def);
+  if (price == null) return { ok: false, error: 'not_for_sale' };
+  return sqlite.transaction((): BuyResult => {
+    ensureOnboarded(playerId);
+    if (!addCredits(playerId, -price)) return { ok: false, error: 'insufficient' };
+    const item = mintItem({ owner: playerId, def: def.id, attrs: def.slot === 'finish' ? { seed: randomInt(1000) } : {}, origin: 'shop', meta: { price } });
+    audit({ event: 'item.buy', actorId: playerId, targetId: item.uid, detail: { def: def.id, price } });
+    return { ok: true, item, credits: econState(playerId).credits, price };
   })();
 }
 
@@ -840,12 +948,19 @@ export type CaseInfo = {
   qualityOdds: Record<string, number>; // the quality chances that apply to this case's pool
 };
 
-export function casesInfo(): { cases: CaseInfo[]; qualityOdds: typeof QUALITY_ODDS; season: { id: number; name: string } } {
+export type CasesInfo = {
+  cases: CaseInfo[];
+  qualityOdds: typeof QUALITY_ODDS;
+  season: { id: number; name: string };
+  promises: typeof CASE_PROMISES;
+  prices: typeof BUY_PRICE;
+};
+export function casesInfo(): CasesInfo {
   const cases = CASES.map((c): CaseInfo => {
     const pool = poolFor(c);
     const count = {} as Record<Tier, number>;
     for (const t of TIERS) {
-      count[t] =
+      count[t] = c.odds[t] <= 0 ? 0 : // a tier this case never drops is not "inside" it
         t === 'unobtainable'
           ? vaultUnobtainables().filter((d) => c.slots.includes(d.slot)).length
           : pool.filter((d) => d.tier === t).length;
@@ -875,7 +990,13 @@ export function casesInfo(): { cases: CaseInfo[]; qualityOdds: typeof QUALITY_OD
       qualityOdds: qo,
     };
   });
-  return { cases, qualityOdds: QUALITY_ODDS, season: { id: CURRENT_SEASON, name: seasonName(CURRENT_SEASON) } };
+  return {
+    cases,
+    qualityOdds: QUALITY_ODDS,
+    season: { id: CURRENT_SEASON, name: seasonName(CURRENT_SEASON) },
+    promises: CASE_PROMISES,
+    prices: BUY_PRICE,
+  };
 }
 
 // ── Admin operations ─────────────────────────────────────────────────────────
@@ -971,7 +1092,7 @@ export function prepareAdminItem(i: ItemSpecInput): { ok: true; item: PreparedIt
   if (attrs.festive) quality.add('festive');
   if (attrs.customName || attrs.customDesc || attrs.tint || attrs.tier) quality.add('admin');
   if (quality.has('strange') && attrs.kills == null) attrs.kills = 0;
-  const bound = i.bound === true || (STAFF_INSTANCE_DEFS as readonly string[]).includes(def.id); // staff gear never reaches the market
+  const bound = i.bound === true || def.slot === 'car' || ON_SHELF.has(def.id) || (STAFF_INSTANCE_DEFS as readonly string[]).includes(def.id); // cars and staff gear never reach the market
   return { ok: true, item: { def: def.id, quality: [...quality], attrs, bound } };
 }
 
@@ -1026,13 +1147,17 @@ export function adminGrant(actor: string, player: string, credits: number, rolls
 export type ItemEventWire = { id: number; uid: string; ts: number; kind: string; from: string; to: string; meta: unknown };
 export function itemHistory(uid: string): { item: ItemInstanceWire; owner: string; events: ItemEventWire[] } | null {
   const r = getItemRow(uid);
-  if (!r) return null;
-  const name = (id: string): string => (id ? ((q(`SELECT username FROM instagib_users WHERE id = ?`).get(id) as { username: string } | undefined)?.username ?? id) : '');
+  if (!r || r.state === 'battle') return null; // nobody knows of it yet
+  const name = (id: string): string => id && nameOf(id); // '' = the game itself
+  const STAFF = ['actor', 'admin']; // who revoked or made it, by ID
+  const told = (meta: unknown): unknown => (meta && typeof meta === 'object'
+    ? Object.fromEntries(Object.entries(meta).map(([k, v]) => [k, STAFF.includes(k) && typeof v === 'string' ? name(v) : v]))
+    : meta);
   const events = (
     q(`SELECT * FROM instagib_item_events WHERE uid = ? ORDER BY id`).all(uid) as {
       id: number; uid: string; ts: number; kind: string; from_id: string; to_id: string; meta: string;
     }[]
-  ).map((e) => ({ id: e.id, uid: e.uid, ts: e.ts, kind: e.kind, from: name(e.from_id), to: name(e.to_id), meta: json<unknown>(e.meta, e.meta) }));
+  ).map((e) => ({ id: e.id, uid: e.uid, ts: e.ts, kind: e.kind, from: name(e.from_id), to: name(e.to_id), meta: told(json<unknown>(e.meta, e.meta)) }));
   return { item: toWire(r), owner: name(r.owner_id), events };
 }
 
@@ -1104,19 +1229,24 @@ export function ensureOnboarded(playerId: string): void {
   onboardAccount(playerId);
 }
 
-// One-time snapshot of the whole DB before the v3 reset first runs (no
-// `econ_v3_at` marker yet and accounts exist). VACUUM INTO is synchronous and
-// consistent; it runs once at boot, before the server accepts connections.
-function backupBeforeFirstMigration(now: number): void {
-  if (q(`SELECT 1 FROM instagib_meta WHERE k = 'econ_v3_at'`).get()) return;
-  if (!q(`SELECT 1 FROM instagib_users LIMIT 1`).get()) return;
-  const file = path.join(path.dirname(databasePath), `instagib-pre-econ-v3-${now}.sqlite`);
-  try {
-    sqlite.prepare(`VACUUM INTO ?`).run(file);
-    console.log(`[economy] pre-v3 backup written to ${file}`);
-  } catch (err) {
-    console.error('[economy] pre-v3 backup FAILED (continuing):', err);
-  }
+// One-time: count the case opens people already made, so the promises start
+// from where each account really is (someone 12 opens past their last Epic gets
+// one on the next). Reads the mint log; marked done in the same transaction.
+function backfillCaseLuck(): void {
+  if (q(`SELECT 1 FROM instagib_meta WHERE k = 'case_luck_at'`).get()) return;
+  sqlite.transaction(() => {
+    const rows = q(
+      `SELECT e.to_id AS id, i.def AS def, i.attrs AS attrs FROM instagib_item_events e JOIN instagib_items i ON i.uid = e.uid
+        WHERE e.kind = 'mint' AND i.origin = 'case' ORDER BY e.id`,
+    ).all() as { id: string; def: string; attrs: string }[];
+    const luck = new Map<string, CaseLuck>();
+    for (const r of rows) {
+      const tier = json<StoredAttrs>(r.attrs, {}).tier ?? itemDef(r.def)?.tier ?? 'common';
+      luck.set(r.id, luckAfter(luck.get(r.id) ?? NO_LUCK, tier));
+    }
+    for (const [id, l] of luck) saveLuck(id, l);
+    q(`INSERT INTO instagib_meta (k, v) VALUES ('case_luck_at', ?)`).run(String(Date.now()));
+  })();
 }
 
 export function initEconomy(h: Hooks): void {
@@ -1124,7 +1254,6 @@ export function initEconomy(h: Hooks): void {
   ensureEconomySchema();
   ensureRewardsSchema();
   const now = Date.now();
-  backupBeforeFirstMigration(now);
   q(`INSERT OR IGNORE INTO instagib_meta (k, v) VALUES ('econ_v3_at', ?)`).run(String(now));
   // Wear bands were retired: drop the leftover attribute (idempotent).
   q(`UPDATE instagib_items SET attrs = json_remove(attrs, '$.wear') WHERE json_extract(attrs, '$.wear') IS NOT NULL`).run();
@@ -1148,4 +1277,5 @@ export function initEconomy(h: Hooks): void {
     }
   }
   if (n > 0) console.log(`[economy] v3 reset + onboarding applied to ${n} account(s)`);
+  backfillCaseLuck();
 }

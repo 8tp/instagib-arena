@@ -1,0 +1,18 @@
+/* Sample pages only. The real screens belong to src/screens. */
+.jl-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+/* ?juicelab=match: just enough of a HUD around the feedback to judge it. */
+.ml-shade { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(30% 34% at 0 0, rgba(40, 20, 54, 0.55), rgba(40, 20, 54, 0)), radial-gradient(30% 32% at 100% 0, rgba(40, 20, 54, 0.4), rgba(40, 20, 54, 0)); }
+.ml-clock { position: absolute; left: 50%; top: 0; width: calc(132 * var(--u)); height: calc(52 * var(--u)); margin-left: calc(-66 * var(--u)); display: grid; place-items: center; border-radius: 0 0 calc(6 * var(--u)) calc(6 * var(--u)); background: #352146; font: 400 calc(34 * var(--u)) / 1 var(--k-font-big); }
+.ml-cross { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px; background: linear-gradient(#fbf0dc, #fbf0dc) 50% 50% / 2px 18px no-repeat, linear-gradient(#fbf0dc, #fbf0dc) 50% 50% / 18px 2px no-repeat; }
+.ml-hit { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px; transform: rotate(45deg); background: linear-gradient(#ff4d2e, #ff4d2e) 50% 0 / 4px 10px no-repeat, linear-gradient(#ff4d2e, #ff4d2e) 50% 100% / 4px 10px no-repeat, linear-gradient(#ff4d2e, #ff4d2e) 0 50% / 10px 4px no-repeat, linear-gradient(#ff4d2e, #ff4d2e) 100% 50% / 10px 4px no-repeat; animation: ml-hit 340ms ease-out both; }
+@keyframes ml-hit { from { transform: rotate(45deg) scale(1.5); } 70% { opacity: 1; } to { opacity: 0; } }
+
+/* ?juicelab=menu */
+.jl-cursor { position: absolute; left: 0; top: 0; z-index: 99; pointer-events: none; }
+.jl-cursor svg { display: block; width: 24px; height: 30px; transform-origin: 0 0; transition: transform 80ms; }
+.jl-cursor.down svg { transform: scale(0.82); }
+.jl-card { position: relative; display: block; width: calc(340 * var(--u)); height: calc(148 * var(--u)); padding: calc(16 * var(--u)); border-radius: 5px; font-size: calc(26 * var(--u)); }
+.jl-load { position: absolute; z-index: 61; left: calc(44 * var(--u)); bottom: calc(40 * var(--u)); display: grid; gap: calc(6 * var(--u)); font-size: calc(24 * var(--u)); text-shadow: 0 0.055em 0 #241630, 0 0 0.35em rgba(36, 22, 48, 0.6); pointer-events: none; animation: jl-load 0.12s 0.09s ease-out backwards; }
+@keyframes jl-load { from { opacity: 0; } }
+.jl-load b { font: 400 calc(92 * var(--u)) / 1 var(--k-font-big); }

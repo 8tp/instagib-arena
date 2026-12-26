@@ -2,47 +2,46 @@
 <html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
-    />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark" />
     <!-- ≤160 chars — Google truncates around 155–160. -->
     <meta
       name="description"
-      content="Play Instagib Arena free in your browser — a Quake-style instagib FPS. One railgun, one shot, one kill. No download. FFA, TDM, and ranked 1v1 duels."
+      content="Play Instagib Arena free in your browser: a fast first-person shooter. One railgun, one shot, one kill. No download. FFA, TDM, and ranked 1v1 duels."
     />
     <meta name="robots" content="index, follow" />
-    <meta name="theme-color" content="#0a0a0a" />
-    <title>Instagib Arena — Free Browser FPS, One Shot One Kill</title>
+    <meta name="theme-color" content="#6b4a68" />
+    <title>Instagib Arena: Free Browser FPS, One Shot One Kill</title>
     <link rel="canonical" href="https://instagib.win/" />
 
     <!-- Social link previews: a pasted invite / share link renders as a game,
-         not a naked URL. wavedash-cover.webp lives in /public (1600x900).
+         not a naked URL. share.jpg (1200x630) is cut from public/cover.webp.
          OG image MUST be an absolute URL — relative paths fail in several
          scrapers (Facebook, Slack, some Discord cases). -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Instagib Arena" />
     <meta property="og:url" content="https://instagib.win/" />
-    <meta property="og:title" content="Instagib Arena — one shot, one kill" />
+    <meta property="og:title" content="Instagib Arena: one shot, one kill" />
     <meta
       property="og:description"
-      content="Quake-style instagib in the browser. The railgun always kills — so the whole game is aim and movement. Strafe, dash, double-jump, wall-jump. Play free, no download."
+      content="A fast shooter in the browser. Every hit from the railgun kills. Strafe, dash, double-jump, wall-jump. Play free, no download."
     />
-    <meta property="og:image" content="https://instagib.win/wavedash-cover.webp" />
-    <meta property="og:image:width" content="1600" />
-    <meta property="og:image:height" content="900" />
-    <meta property="og:image:alt" content="Instagib Arena — a browser-based Quake-style instagib FPS" />
+    <meta property="og:image" content="https://instagib.win/share.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A blue robot aiming a railgun, and the instagib logo" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:site" content="@huddledaim" />
     <meta name="twitter:creator" content="@huddledaim" />
-    <meta name="twitter:title" content="Instagib Arena — one shot, one kill" />
+    <meta name="twitter:title" content="Instagib Arena: one shot, one kill" />
     <meta
       name="twitter:description"
-      content="Browser FPS. One railgun, one shot, pure aim + movement. Play free in your browser."
+      content="Browser FPS. One railgun, one shot, one kill. Play free in your browser."
     />
-    <meta name="twitter:image" content="https://instagib.win/wavedash-cover.webp" />
+    <meta name="twitter:image" content="https://instagib.win/share.jpg" />
 
     <!-- Structured data: lets Google show a VideoGame rich result and helps
          AI/search crawlers understand the page even without running JS. -->
@@ -52,12 +51,15 @@
         "@type": "VideoGame",
         "name": "Instagib Arena",
         "url": "https://instagib.win/",
-        "image": "https://instagib.win/wavedash-cover.webp",
-        "description": "A free, browser-based, server-authoritative Quake-style instagib FPS. One railgun, one shot, one kill — the whole game is aim and movement. Free-for-all, team deathmatch, casual and ranked 1v1 duels, and solo play against bots.",
+        "image": "https://instagib.win/share.jpg",
+        "description": "A free first-person shooter in the browser. One railgun, one shot, one kill. Free-for-all, team deathmatch, King of the Hill, casual and ranked 1v1 duels, and solo play against bots.",
         "genre": ["First-person shooter", "Arena shooter", "Instagib"],
         "gamePlatform": ["Web browser"],
         "operatingSystem": "Any (web browser)",
-        "applicationCategory": "Game",
+        "applicationCategory": "GameApplication",
+        "isAccessibleForFree": true,
+        "numberOfPlayers": { "@type": "QuantitativeValue", "minValue": 1, "maxValue": 8 },
+        "sameAs": ["https://github.com/8tp/instagib-arena", "https://wavedash.com/games/instagib-arena"],
         "playMode": ["MultiPlayer", "SinglePlayer"],
         "inLanguage": "en",
         "offers": {
@@ -68,12 +70,9 @@
         }
       }
     </script>
-    <!-- Fonts are self-hosted (public/fonts, OFL) and declared with
-         font-display: swap in src/index.css — no render-blocking third-party
-         stylesheet. Preload only the two faces above the fold on first paint:
-         the body face and the display weight the wordmark/CTA use. -->
-    <link rel="preload" href="/fonts/Geist-var-latin.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/fonts/ChakraPetch-700-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <!-- The two faces of the first picture (src/kit/type.css, public/fonts/kit, OFL). -->
+    <link rel="preload" href="/fonts/kit/ArenaBig.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/kit/SofiaSansCondensed-800.woff2" as="font" type="font/woff2" crossorigin />
   </head>
   <body>
     <div id="root"></div>
@@ -81,26 +80,29 @@
          that doesn't run JS (most social/AI scrapers) sees an empty page.
          This gives search engines real, indexable text. -->
     <noscript>
-      <main style="max-width: 720px; margin: 0 auto; padding: 2rem; font-family: system-ui, sans-serif; color: #eee; background: #0a0a0a;">
-        <h1>Instagib Arena — free browser instagib FPS</h1>
+      <main style="max-width: 720px; margin: 0 auto; padding: 2rem; font-family: system-ui, sans-serif; color: #fbf0dc; background: #2e1c3c;">
+        <h1>Instagib Arena, a free browser instagib FPS</h1>
         <p>
-          Instagib Arena is a free, server-authoritative, Quake-style instagib
-          first-person shooter you play instantly in your browser — no download,
-          no install. Every shot from the railgun is a one-shot kill, so the
-          entire game comes down to aim and movement: strafe-jump, dash,
-          double-jump, and wall-jump.
+          Instagib Arena is a free first-person shooter you play in your browser.
+          There is nothing to download. Every hit from the railgun kills. Aim well
+          and keep moving: strafe-jump, dash, double-jump and wall-jump.
         </p>
         <h2>Game modes</h2>
         <ul>
           <li>Free-for-all deathmatch</li>
           <li>Team deathmatch</li>
+          <li>King of the Hill</li>
           <li>Casual 1v1 duels and ranked duels with an Elo ladder</li>
           <li>Solo practice and offline matches against bots</li>
+          <li>A training range with a new challenge every week</li>
         </ul>
         <p>
           Learn more: <a href="/what-is-instagib">what is instagib?</a> ·
           <a href="/how-to-play">how to play</a> · <a href="/maps">maps</a> ·
-          <a href="/leaderboard">leaderboard</a>
+          <a href="/king-of-the-hill">King of the Hill</a> · <a href="/ranked">ranked</a> ·
+          <a href="/leaderboard">leaderboard</a> ·
+          <a href="/changelog">what's new</a> · <a href="/privacy">privacy</a> ·
+          <a href="/terms">terms</a>
         </p>
         <p><a href="/play">Play Instagib Arena free in your browser</a>.</p>
         <p>This game requires JavaScript to play. Please enable JavaScript.</p>

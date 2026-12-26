@@ -124,7 +124,7 @@ const TINT: Record<string, number> = {
   stair: OAK, gallery: OAK, post: CHARCOAL, rail: CHARCOAL, 'stair-core': WHITE,
   // living
   sofa: RED, 'sofa-back': RED, 'sofa-arm': RED, cushion: RED_LT, pillow: CYAN,
-  coffee: WHITE, 'coffee-leg': CHARCOAL, console: WHITE, tv: 0x26282c, pouffe: CYAN,
+  coffee: WHITE, 'coffee-leg': CHARCOAL, console: WHITE, tv: 0x26282c, speaker: 0x33363d, pouffe: CYAN,
   armchair: PURPLE, 'armchair-back': PURPLE, 'armchair-arm': PURPLE,
   'block-a': RED, 'block-b': CYAN, 'block-c': PURPLE, carton: 0xc89a66, basket: 0xd8c49a, pot: TERRACOTTA, leaf: LEAF,
   // bookcase
@@ -226,6 +226,9 @@ const rug = (x0: number, z0: number, x1: number, z1: number, border: number, fie
   { min: [x0 + w, 0.001, z0 + w], max: [x1 - w, 0.001, z1 - w], color: field },
 ];
 const INLAYS: Inlay[] = [
+  // tape on both lips of the speed gap: console → floor speaker
+  { min: [-13.45, 5, 30.5], max: [-13, 5, 35], color: 0xc9a227, hazard: true },
+  { min: [-4, 5, 30.6], max: [-3.55, 5, 35], color: 0xc9a227, hazard: true },
   ...rug(-38, 17, -10, 29.8, 0x6d7f8c, 0xe4ddd0),
   ...rug(5, -12.5, 37, 12.5, 0xc98a52, 0xe9dcc4, 1.5),
   ...rug(-30, -27.5, 30, -22.5, 0x2a9aa8, 0xdde8e6, 0.8),

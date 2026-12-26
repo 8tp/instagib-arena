@@ -1,277 +1,199 @@
 import type { ArenaMap } from '../arena-map-data';
-import type { TrainingLayout } from '../training/layout';
-import type { AABB, Vec3 } from '../types';
-import { B, pt, shell, slab, spawnAt, steps, type MapBox } from './kit';
+import type { Vec3 } from '../types';
+import { B, shell, slab, spawnAt, steps, type MapBox } from './kit';
 
-// "Training Range" — single-player practice facility (open sky), after
-// Titanfall 2's Gauntlet, Valorant's Range, Apex's Firing Range, CS aim maps
-// and Quake defrag courses. 120 × 84 m, cap 34 m.
+// "Training Range": three places around a small hub (open sky). 94 × 78 m.
 //
-//            north (−z)
-//   ┌──────────── backstop ──────────┬SH┬───── C2 20 ──── C1 15 ════╦deck═╗
-//   │  T3        SP2       T4        │  │ P4 runway ──── dash gap ── D  15  │
-//   │                                │S │  P3                  ┌─────────┐ │
-//   │  T1   AIM GALLERY    T2         │P │  P2   (pit)          │ BT 8.9  │ │
-//   │  C1  (55 m deep)     SP1        │I │  P1                  │ chimney │ │
-//   │ berm                  berm      │N │  P0        infield   └─────────┘ │
-//   │        ═══ firing line ═══      │E │  steps                           │
-//   │ bleachers        [F][S] HUB [C][G]          course start           │
-//   └─────────────────────────── south (+z) ──────────────────────────────┘
+//                       north (−z)
+//   ┌── H 10.5 ══ wall-jumps ══ K 15.5 ──── dash ──── E1 13 ── boost ── E2 18.5 ┐
+//   │  boost up  ┌────── backstop ──────┐                                  │
+//   │  D         │                      │   (ground)                       │ E3
+//   │            │   RANGE, 8 to 45 m   ├────────────────────┐             │
+//   │  dash gap  │                      │                    │             │ E4
+//   │            │                      │   PIT, 28 × 28 m   │             │
+//   │  C         │  ══ firing line ══   │   5 m down         │             │
+//   │  corner    │                 HUB ▣└────────────────────┘ finish ◄────┤
+//   │   ◄─ P3 ◄── P2 ◄── P1 ◄── start  │  first minute: jump, boost, dash ►│
+//   └──────────────────────────────────┴───────────────────────────────────┘
 //
-// Zones:
-//   Hub         x −16…16, z 24…41: spawn plaza, four challenge pads (flush
-//               floor paint) in a row facing the spawn. Aim pads west, course
-//               pads east.
-//   Gallery     x −59…−9, z −41…20: firing line (painted, floor level) at
-//               z 17…20 looking −z; lane lines, 10 m bars, berms, cover
-//               blocks, raised strafe decks (3 / 6 m) and target towers
-//               (6 / 7 / 10 / 12.5 m) in front of an 18 m backstop.
-//   Spine       x −9…−5: the 12 m wall between the gallery and the course
-//               (two ground portals); its top is the course's final run.
-//   Course      the east half, run clockwise from the hub:
-//     1 pit     jump-step onto P0 (2.4 m) and strafe-jump the pit north:
-//               gaps 5 / 6.5 / 8 / 9 m. A fall lands in the pit; a 1.2 m
-//               jump-step at the foot of every take-off face leads back up.
-//     2 dash    turn east along the P4 runway: a 13 m gap to deck D — more
-//               than a walk-speed double jump (≈ 12.3 m); dash-jump it.
-//     3 boost   the tower BT rises 6.5 m above D: floor-boost off D.
-//     4 chimney on BT, a 3 m-wide three-sided shaft climbs 6.1 m to the
-//               15 m deck: wall-jump side to side (each wall-jump refunds
-//               the air jump).
-//     5 sky     west off the deck along C1 (15 m), floor-boost (rocket
-//               jump) up 5 m across a 12 m gap onto the sky island C2, then
-//               boost again 4.5 m up across 18 m onto the spine-head tower SH
-//               (24.5 m; a backboard catches an overshoot). A jump + double
-//               jump peaks at ~3.4 m: both climbs need the boost. A fall from
-//               C1/C2 lands on the P4 runway: go again.
-//     6 spine   drop 12.5 m south off SH onto the spine top and sprint it; the
-//               5 m hurdle at its far end (teal = boost, like BT and SH) is a
-//               boost-over at full speed. It sits where a dash-jump off SH
-//               has come back down below its top, so that can't skip it.
-//     7 finish  run off the spine's end (12 m drop) and sprint into the hub.
+// One deck, 5 m above the ground, carries the hub and the range. The pit is a
+// hole in it, so from the hub you look into it. The course runs around all of
+// it, clockwise, and ends where it starts.
+//
+// What each thing is for, and every position the drills use: training/layout.ts.
+// tests/training-course.test.ts drives the real player over every part.
 
-const HX = 60;
-const HZ = 42;
-const CAP = 34;
+export const HX = 47;
+export const HZ = 39;
+const CAP = 40;
+export const DECK = 5; // the hub's and the range's floor
+
+// The hole.
+export const PIT = { x0: 4, x1: 32, z0: -14, z1: 14 } as const;
+
+// Heights along the course.
+export const HIGH = DECK + 5.5; // H: past a double jump (3.4 m), an easy boost (6.4 m)
+export const TOP = HIGH + 5; // K: the wall-jumps climb this much
+export const E1_TOP = 13;
+export const E2_TOP = 18.5;
+export const E3_TOP = 14;
+export const E4_TOP = 9.5;
+
+const deck: MapBox[] = [
+  B(-36, 0, -28, PIT.x0, DECK, 28, 'deck'), // the range, and the hub's west half
+  B(PIT.x0, 0, PIT.z1, 46, DECK, 28, 'deck'), // the hub's east half and the run home
+  B(PIT.x1, 0, -18, 36, DECK, PIT.z1, 'deck'), // the pit's east rim
+  B(PIT.x0, 0, -18, PIT.x1, DECK, PIT.z0, 'deck'), // … and its north rim
+];
+
+// ── the range ───────────────────────────────────────────────────────────────
+// Firing line at z 20 (x −24 … −12), looking north. "m" = metres from it.
+const R = DECK;
+const range: MapBox[] = [
+  B(-36, R, -28, 1, R + 15, -26, 'backstop'),
+  B(-36, R, -26, -35, R + 5, 28, 'sidewall'),
+  B(-35, R, 27, -13, R + 3, 28, 'sidewall'), // its back, toward the course
+  B(0, R, -26, 1, R + 1.1, 10, 'parapet'), // open to the pit and the hub
+  B(-25, R, 17.6, -11, R + 0.9, 18, 'line'), // the counter you shoot over
+
+  // Near, 9 to 14 m, off to both sides so the far shots stay open: a doorway
+  // on the left, a ledge on the right. (Half of all kills on the real maps
+  // happen at 10 to 22 m, one in four closer than 10 m.)
+  B(-32, R, 11.5, -28.8, R + 3, 12.3, 'house'),
+  B(-26.8, R, 11.5, -24.4, R + 3, 12.3, 'house'),
+  B(-28.8, R + 2.4, 11.5, -26.8, R + 3, 12.3, 'house'),
+  B(-10.5, R, 10, -5.5, R + 3, 13, 'stand'),
+
+  // The house, 18 m: three doors, a roof to walk on, a second roof behind it.
+  B(-32, R, 1, -29.4, R + 3, 2, 'house'),
+  B(-27.4, R, 1, -25, R + 3, 2, 'house'),
+  B(-23, R, 1, -20.6, R + 3, 2, 'house'),
+  B(-18.6, R, 1, -16, R + 3, 2, 'house'),
+  B(-29.4, R + 2.4, 1, -27.4, R + 3, 2, 'house'),
+  B(-25, R + 2.4, 1, -23, R + 3, 2, 'house'),
+  B(-20.6, R + 2.4, 1, -18.6, R + 3, 2, 'house'),
+  B(-32, R, -5, -31, R + 3, 1, 'house'),
+  B(-17, R, -5, -16, R + 3, 1, 'house'),
+  slab(-32, -5, -16, 2, R + 3.5, 'roof'), // the lower ledge
+  B(-32, R, -10, -16, R + 7, -5, 'house2'), // the higher one
+
+  // The open lane beside it, all the way to 45 m.
+  B(-13.5, R, 5, -8, R + 1.35, 5.8, 'chest'), // 14 m, chest high: only heads show
+  B(-7, R, -4, -4, R + 2.3, -2.5, 'cover'), // 23 m
+  B(-7, R, -14, -1, R + 5, -10, 'stand'), // 32 m, a ledge at 5 m
+  B(-15, R, -16.8, -9, R + 1.35, -16, 'chest'), // 36 m
+  // Behind the house, 40 m: seen over nothing but beside it.
+  B(-13.2, R, -23, -10.2, R + 2.3, -21.5, 'cover'),
+
+  // One that has had enough, in the corner behind the line: sitting, its head
+  // beside it.
+  B(-34.4, R + 0.18, 26.55, -33.8, R + 0.85, 26.9, 'bot'),
+  B(-34.4, R, 25.8, -34.15, R + 0.22, 26.9, 'bot-dark'),
+  B(-34.05, R, 25.95, -33.8, R + 0.22, 26.9, 'bot-dark'),
+  B(-33.4, R, 26.2, -32.98, R + 0.4, 26.62, 'bot'),
+];
+
+// ── the pit ─────────────────────────────────────────────────────────────────
+// Two floors, 0 and 3 m, and a ledge at 4.6 m that takes a boost from below or
+// a hop from the balcony's end. One doorway, one flight of stairs, one long lane.
+const pit: MapBox[] = [
+  slab(4, -14, 11, 4, 3, 'balcony'), // the balcony along the west side, a room under it
+  B(10.2, 0, -14, 11, 2.5, -9.5, 'pitwall'), // … closed toward the middle but for two ways in
+  B(10.2, 0, -7, 11, 2.5, -1, 'pitwall'),
+  ...steps('-z', 4, 10, 4, 8, 0, 3, { maxRise: 0.5, tag: 'stairs' }), // up to it
+  // The wall across the middle, with the doorway.
+  B(11, 0, -4.5, 14.6, 4.2, -3.5, 'pitcover'),
+  B(16.8, 0, -4.5, 21, 4.2, -3.5, 'pitcover'),
+  B(14.6, 2.6, -4.5, 16.8, 4.2, -3.5, 'pitcover'),
+  B(25, 0, -14, 32, 4.6, -7, 'boostledge'), // north-east
+  B(17, 0, 4, 19.4, 1.3, 6.4, 'crate'),
+  B(25.5, 0, 4.5, 27, 3.2, 9, 'pitcover'), // breaks the long lane once
+];
 
 // ── the course ──────────────────────────────────────────────────────────────
-const PIT_X0 = 19;
-const PIT_X1 = 27;
-const PT = 2.4; // pit platform top
-const BT_TOP = 8.9; // boost tower top (6.5 m above deck D)
-const DECK = 15; // chimney-top deck + catwalk
-const C2_TOP = DECK + 5; // sky island (above a jump + double jump's reach)
-const SH_TOP = C2_TOP + 4.5; // spine-head tower
-const SPINE = 12; // spine top
-const HURDLE = SPINE + 5; // the spine hurdle's top
+const course: MapBox[] = [
+  // Start, flush with the hub.
+  B(-12, 0, 28, 1, DECK, 37, 'run'),
+  // 1 hop: one landing every 7 to 8 m, which is one hop.
+  B(-20, 0, 30, -16.5, DECK, 35, 'run'),
+  B(-28.5, 0, 30, -25, DECK, 35, 'run'),
+  B(-39.5, 0, 30, -33, DECK, 35, 'run'),
+  // 2 corner: a fin to fly around, the landing tucked in behind it.
+  B(-42.5, 0, 26, -36, 14, 27, 'fin'),
+  // 3 dash gap: 20 m.
+  B(-42.5, 0, 6, -36, DECK, 26, 'run'),
+  B(-43, 0, -22, -36, DECK, -14, 'run'),
+  // 4 boost up.
+  slab(-46, -38, -31, -25, HIGH, 'high', 0.8),
+  // 5 wall-jumps: between the backstop and a wall of its own, 3.5 m apart, with
+  // a roof over the way in.
+  B(-33, 0, -32.5, -17, TOP + 4, -31.5, 'chimney'),
+  slab(-34, -31.5, -28.5, -28, HIGH + 3.8, 'chimney', 0.5),
+  slab(-17, -38, -7, -28, TOP, 'high', 0.8),
+  // 6 everything at once.
+  B(14, E1_TOP - 0.8, -37, 21, E1_TOP, -30, 'high'),
+  B(29, E2_TOP - 0.8, -34, 37, E2_TOP, -26, 'high'),
+  B(38, E3_TOP - 0.8, -10, 45, E3_TOP, -3, 'high'),
+  B(38.5, E4_TOP - 0.8, 4, 44.5, E4_TOP, 8, 'high'),
+];
 
-// ── the gallery ─────────────────────────────────────────────────────────────
-// Firing line centre (−34, 18.5); a target d metres down-range sits at z = 18.5 − d.
-const FL: AABB = { min: { x: -42, y: 0, z: 17 }, max: { x: -26, y: 3, z: 20 } };
-const FLZ = 18.5;
-const FLX = -34;
+// What holds the high parts up, out of the way of every line.
+const pillar = (x: number, z: number, top: number, w = 1.2) => B(x - w / 2, 0, z - w / 2, x + w / 2, top - 0.8, z + w / 2, 'pillar');
+const pillars: MapBox[] = [
+  pillar(-45.2, -37.2, HIGH),
+  pillar(-31.8, -37.2, HIGH),
+  pillar(-45.2, -25.8, HIGH),
+  pillar(-16.2, -37.2, TOP),
+  pillar(-7.8, -37.2, TOP),
+  pillar(17.5, -33.5, E1_TOP, 1.8),
+  pillar(33, -30, E2_TOP, 1.8),
+  pillar(41.5, -6.5, E3_TOP, 1.8),
+  pillar(41.5, 6, E4_TOP, 1.8),
+];
 
-const gate = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): AABB => B(x0, y0, z0, x1, y1, z1);
+// ── the hub ─────────────────────────────────────────────────────────────────
+// Three gates, one per place, each with a board you can read from the spawn, and
+// the warm-up's block as the nearest and largest thing. world/looks paints them.
+export const GATES = {
+  range: B(-9.6, R + 3.8, 19.5, -9, R + 8.8, 24.5, 'gate-range'),
+  pit: B(5.5, R + 3.8, 14.2, 10.5, R + 8.8, 14.8, 'gate-pit'),
+  course: B(-1.6, R + 3.8, 30, -1, R + 8.8, 35, 'gate-course'),
+  warmup: B(7, R + 0.6, 17.4, 7.8, R + 5.4, 22.2, 'gate-warmup'),
+} as const;
+const leg = (x0: number, z0: number, x1: number, z1: number, top: number, tag: string) => B(x0, R, z0, x1, R + top, z1, tag);
+const hub: MapBox[] = [
+  ...Object.values(GATES),
+  leg(-9.6, 18.9, -9, 19.5, 8.8, 'leg-range'),
+  leg(-9.6, 24.5, -9, 25.1, 8.8, 'leg-range'),
+  leg(4.9, 14.2, 5.5, 14.8, 8.8, 'leg-pit'),
+  leg(10.5, 14.2, 11.1, 14.8, 8.8, 'leg-pit'),
+  leg(-1.6, 29.4, -1, 30, 8.8, 'leg-course'),
+  leg(-1.6, 35, -1, 35.6, 8.8, 'leg-course'),
+  leg(7, 17.4, 7.8, 22.2, 0.6, 'leg-warmup'),
+];
+
+// ── the first minute ────────────────────────────────────────────────────────
+const first: MapBox[] = [
+  B(1, 0, 28, 9, DECK, 37, 'run'), // flush with the hub and the course's start: no slot to fall into
+  B(9, 0, 28, 14, DECK + 1.4, 37, 'step'), // a jump
+  B(14, 0, 28, 20, DECK + 6.9, 37, 'boost'), // a boost (5.5 m)
+  B(34.5, 0, 28, 46, DECK, 37, 'run'), // past a gap of 14.5 m: a dash off the edge carries 17 to 19, a jump 12
+];
 
 export const TRAINING: ArenaMap = (() => {
   const { boxes: base, bounds } = shell(HX, HZ, CAP);
-
-  const gallery: MapBox[] = [
-    // 18 m backstop across the gallery's far end; the north wall continues it
-    // across the course (the catwalk hangs on it). Both stand inside the
-    // perimeter so they render full height under the sky-brush perimeter.
-    B(-59, 0, -41, -9, 18, -37, 'backstop'),
-    B(-9, 0, -41, 59, 18, -40, 'northwall'),
-    // berms at ~15 m, either side
-    B(-58, 0, 2, -48, 1.2, 4, 'berm'),
-    B(-20, 0, 2, -9, 1.2, 4, 'berm'),
-    // cover block, left, ~24 m
-    B(-53, 0, -7, -49, 2.8, -4, 'cover'),
-    // SP1: 3 m strafe deck, right, ~28 m
-    B(-22, 0, -11, -10, 3, -8, 'gdeck'),
-    // T1: 6 m tower, left, ~31 m
-    B(-58, 0, -15, -54, 6, -11, 'gtower'),
-    // T2: 10 m tower + its 5 m shoulder, right, ~42 m
-    B(-18, 0, -25, -14, 10, -21, 'gtower'),
-    B(-14, 0, -25, -9, 5, -21, 'gdeck'),
-    // SP2: 6 m strafe deck, left, ~45 m
-    B(-51, 0, -28, -37, 6, -25, 'gdeck'),
-    // T3: 12.5 m tower on the backstop, left, ~54 m
-    B(-48, 0, -37, -42, 12.5, -33, 'gtower'),
-    // T4: 7 m tower on the backstop, right, ~52 m
-    B(-22, 0, -37, -16, 7, -32, 'gtower'),
-    // bleachers behind the firing line (two jump-steps)
-    B(-56, 0, 35, -22, 1.2, 38, 'bleacher'),
-    B(-56, 0, 38, -22, 2.4, 41, 'bleacher'),
-  ];
-
-  const spine: MapBox[] = [
-    // spine head (the sky run lands on it) + the 12 m spine with two
-    // ground-level portals (z −22…−18 and −6…−2, 4.5 m tall)
-    B(-9, 0, -40, -4, SPINE, -34, 'spine'),
-    // …raised into the boost tower SH that ends the sky run, with a backboard
-    // on its gallery edge to catch a boost that carries too far
-    B(-9, SPINE, -40, -4, SH_TOP, -34, 'boost'),
-    B(-9, SH_TOP, -40, -8.4, SH_TOP + 3, -34, 'chimney'),
-    B(-9, 0, -34, -5, 4.5, -22, 'spine'),
-    B(-9, 0, -18, -5, 4.5, -6, 'spine'),
-    B(-9, 0, -2, -5, 4.5, 6, 'spine'),
-    B(-9, 4.5, -34, -5, SPINE, 6, 'spine'),
-    // the hurdle across the spine run's end: boost over it (teal = boost, as BT)
-    B(-9, SPINE, -4, -5, HURDLE, -2, 'boost'),
-    // recovery block on the course side: boost up (6 m), boost again to the top
-    B(-5, 0, -15, -1, 6, -11, 'stand'),
-  ];
-
-  const course: MapBox[] = [
-    // 1 — the pit. Jump-steps up from the hub, then platforms with growing gaps.
-    ...steps('-z', 18, 22, PIT_X0, PIT_X1, 0, PT, { tag: 'step' }),
-    B(PIT_X0, 0, 8, PIT_X1, PT, 18, 'pit'), // P0
-    B(PIT_X0, 0, -2, PIT_X1, PT, 3, 'pit'), // P1   (gap 5)
-    B(PIT_X0, 0, -12.5, PIT_X1, PT, -8.5, 'pit'), // P2 (gap 6.5)
-    B(PIT_X0, 0, -24, PIT_X1, PT, -20.5, 'pit'), // P3 (gap 8)
-    B(PIT_X0, 0, -40, 37, PT, -33, 'pit'), // P4 + the dash runway (gap 9)
-    // recovery jump-steps at the foot of each take-off face
-    B(21, 0, 6, 25, 1.2, 8, 'step'),
-    B(21, 0, -4, 25, 1.2, -2, 'step'),
-    B(21, 0, -14.5, 25, 1.2, -12.5, 'step'),
-    B(21, 0, -26, 25, 1.2, -24, 'step'),
-    B(37, 0, -39, 39, 1.2, -35, 'step'),
-    // 2 — dash gap (13 m) to deck D
-    B(50, 0, -40, 59, PT, -34, 'pit'),
-    // 3 — the boost tower BT (6.5 m above D)
-    B(48, 0, -34, 59, BT_TOP, -22, 'boost'),
-    // 4 — the chimney on BT: two side walls + a back wall up to the deck
-    B(48.5, BT_TOP, -33.5, 49.5, DECK, -29, 'chimney'),
-    B(52.5, BT_TOP, -33.5, 53.5, DECK, -29, 'chimney'),
-    B(48.5, BT_TOP, -34, 53.5, DECK, -33.5, 'chimney'),
-    // 5 — the 15 m deck over D, the catwalk west along the north wall, then
-    // the sky island (stood off the wall: no wall-jump shortcut) and SH
-    slab(46, -40, 56, -34, DECK, 'catwalk'),
-    slab(36, -40, 46, -37.5, DECK, 'catwalk'), // C1
-    slab(14, -38.5, 24, -34, C2_TOP, 'catwalk'), // C2: gap 12, 5 m up; then gap 18, 4.5 m up to SH
-    // infield target stands
-    B(33, 0, 10, 36, 2.4, 13, 'stand'),
-    B(40, 0, -14, 43, 3.6, -11, 'stand'),
-  ];
-
-  const boxes: MapBox[] = [...base, ...gallery, ...spine, ...course];
-
+  const boxes: MapBox[] = [...base, ...deck, ...range, ...pit, ...course, ...first, ...pillars, ...hub];
   const spawns: Vec3[] = [
-    spawnAt(0, 38), // hub (the offline start)
-    spawnAt(-12, 36),
-    spawnAt(12, 36),
-    spawnAt(-38, 28), // behind the firing line
-    spawnAt(34, 28), // course side of the hub
-    spawnAt(44, 2), // infield
-    spawnAt(8, -18), // between the spine and the pit
-    spawnAt(-50, 26), // gallery rear, west
-    spawnAt(50, 20), // course side, south-east
-    spawnAt(-30, 36.5, 1.2), // on the bleachers' first step
+    spawnAt(15, 23.5, DECK), // the hub
+    spawnAt(-18, 24, DECK),
+    spawnAt(2, 24, DECK),
+    spawnAt(-6, 32.5, DECK),
+    spawnAt(28, 11),
+    spawnAt(7, -11),
+    spawnAt(20, -11),
+    spawnAt(14, 10.5),
+    spawnAt(-24, -16, DECK),
+    spawnAt(42, 21, DECK),
   ];
-
-  return {
-    name: 'Training Range',
-    boxes,
-    spawns,
-    spawn: spawns[0],
-    bounds,
-    accent: 0xffb34a,
-    openTop: true,
-  };
+  return { name: 'Training Range', boxes, spawns, spawn: spawns[0], bounds, accent: 0xffb34a, openTop: true };
 })();
-
-// ── gameplay layout (the challenge system's contract) ──────────────────────
-const d = (metres: number) => FLZ - metres; // z of a line `metres` down-range
-
-export const TRAINING_LAYOUT: TrainingLayout = {
-  hub: {
-    spawn: pt(0, 0.05, 38),
-    yaw: 0,
-    area: gate(-16, 0, 24, 16, 6, 41),
-  },
-  pads: {
-    // signs face the spawn (0, 38): yaw = atan2(dx, dz) toward it
-    flick: { center: pt(-9, 0, 29.5), size: [3, 3], signYaw: Math.atan2(9, 8.5) },
-    strafers: { center: pt(-3, 0, 29.5), size: [3, 3], signYaw: Math.atan2(3, 8.5) },
-    course: { center: pt(3, 0, 29.5), size: [3, 3], signYaw: Math.atan2(-3, 8.5) },
-    gauntlet: { center: pt(9, 0, 29.5), size: [3, 3], signYaw: Math.atan2(-9, 8.5) },
-  },
-  gallery: {
-    firingLine: FL,
-    start: pt(FLX, 0.05, FLZ),
-    startYaw: 0,
-    anchors: [
-      // near (8–20 m)
-      pt(-37, 1.3, 10.5),
-      pt(-29, 2.4, 8),
-      pt(-47.2, 1.9, 3), // berm edge, left
-      pt(-20.8, 2.0, 3), // berm edge, right
-      pt(-34, 0.8, 0),
-      pt(-26, 3.6, 11),
-      // mid (20–35 m)
-      pt(-51, 3.5, -5.5), // on the cover block
-      pt(-48.2, 1.4, -5.5), // cover edge
-      pt(-40, 9, -6), // high left
-      pt(-16, 4.3, -9.5), // on SP1
-      pt(-23, 1.3, -7), // SP1 edge
-      pt(-56, 7.2, -13), // on T1
-      pt(-53.2, 4.2, -12), // T1 edge
-      pt(-34, 1.2, -14),
-      // far (35–55 m)
-      pt(-16, 11.2, -23), // on T2
-      pt(-11.5, 6.2, -23), // on T2's shoulder
-      pt(-18.8, 5, -23), // T2 edge
-      pt(-44, 7.2, -26.5), // on SP2
-      pt(-36.2, 1.4, -26.5), // SP2 edge
-      pt(-34, 12, -20), // high centre
-      pt(-45, 13.7, -35), // on T3
-      pt(-19, 8.2, -34.5), // on T4
-      pt(-28, 1.2, -30),
-      pt(-30, 4.5, -36.2), // on the backstop face
-    ],
-    // feet on the floor / deck top (player-sized strafers stand on the lane)
-    strafeLanes: [
-      { a: pt(-40, 0, d(12)), b: pt(-30, 0, d(12)) },
-      { a: pt(-48, 0, d(20)), b: pt(-36, 0, d(20)) },
-      { a: pt(-21, 3, d(28)), b: pt(-11, 3, d(28)) }, // on SP1 (3 m)
-      { a: pt(-51, 0, d(36)), b: pt(-39, 0, d(36)) },
-      { a: pt(-50, 6, d(45)), b: pt(-38, 6, d(45)) }, // on SP2 (6 m)
-      { a: pt(-35, 0, d(52)), b: pt(-23, 0, d(52)) },
-    ],
-    markers: [10, 20, 30, 40, 50].map((m) => ({ at: pt(FLX, 0, d(m)), metres: m })),
-  },
-  course: {
-    start: pt(23, 0.05, 30),
-    startYaw: 0,
-    gates: [
-      gate(PIT_X0, PT, 10, PIT_X1, PT + 3, 13), // G0 onto the pit (P0)
-      gate(PIT_X0, PT, -40, PIT_X1 + 2, PT + 3, -33), // G1 across the pit (P4)
-      gate(50, PT, -40, 59, PT + 3, -34), // G2 across the dash gap (D)
-      gate(47.5, BT_TOP, -34, 59, BT_TOP + 3, -22), // G3 boosted onto BT
-      gate(46, DECK, -40, 56, DECK + 3, -34), // G4 up the chimney (deck)
-      gate(14, C2_TOP, -38.5, 24, C2_TOP + 3, -34), // G5 boosted onto the sky island (C2)
-      gate(-9, SH_TOP, -40, -4, SH_TOP + 3, -34), // G6 boosted onto the spine-head tower
-      gate(-11, SPINE, 0, -3, SPINE + 10, 5), // G7 the spine's end, past the hurdle (tall: a boost over it flies through high)
-      gate(-7, 0, 21, 7, 4, 23), // G8 finish, in front of the hub
-    ],
-    targets: [
-      pt(33, 4, 17), // start run
-      pt(10, 4, -4), // pit, left
-      pt(36, 5, -16), // pit, right
-      pt(0, 8, -26), // pit, by the spine
-      pt(43, 7, -29), // over the dash gap
-      pt(40, 14, -22), // boost
-      pt(44, 20, -18), // chimney top
-      pt(30, 9, -30), // catwalk
-      pt(19, 27, -30), // over the sky island, at the top of the boost
-      pt(-22, 15, -14), // spine run, over the gallery
-      pt(8, 10, -6), // spine run, over the course
-      pt(12, 3, 14), // finish sprint
-      pt(-16, 5, 12), // finish sprint
-    ],
-    // Estimate, to retune from playtests: the pit, the dash gap, four boosts,
-    // the chimney and the run home make 34 s a clean, fast run.
-    par: 34,
-  },
-};

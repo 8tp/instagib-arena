@@ -18,6 +18,8 @@ export type SurfaceProfile = {
   ring: number;
   ringQ: number;
   ringAmt: number;
+  /** Something of its own on top of a step (water in a carpet). */
+  extra?: (v: Voice, bank: NoiseBank) => void;
 };
 
 /** One footfall. `speed01` (0 walk … 1 full run) adds weight. */
@@ -48,6 +50,7 @@ export function footstep(v: Voice, bank: NoiseBank, s: SurfaceProfile, speed01: 
     rb.connect(rg);
     perc(rg.gain, t, s.ringAmt * 4, 0.001, 0.15);
   }
+  s.extra?.(v, bank);
 }
 
 /**

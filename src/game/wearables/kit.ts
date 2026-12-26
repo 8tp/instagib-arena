@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
+import { CLASSIC } from '../character/robots/registry';
+import { AXIS_Z, HAT_CEILING, formOf, hatMap, hatRoom, type Form, type Seat } from './form';
 
 // ── Wearable authoring kit ───────────────────────────────────────────────────
 //
@@ -12,10 +14,11 @@ import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModif
 // collects parts with a Surface each and merges them into ONE non-indexed
 // geometry whose per-vertex channels carry the look (one draw call):
 //   color  base colour (linear)
-//   aMat   x = tint mode + 4·fx   (tint: 0 fixed · 1 accent · 2 paint;
+//   aMat   x = tint mode + 4·fx   (tint: 0 fixed · 1 accent · 2 paint · 3 eye;
 //                                  fx: 0 none · 1 twinkle · 2 hard-light pulse)
 //          y = roughness, z = metalness, w = emissive (× the surface colour;
 //          twinkle: floor = strength, fract = phase)
+//   normal smooth across a part, sharp where it bends more than CREASE
 // The shared material (material.ts) decodes them. Geometry is baked relative
 // to the socket it rides (Kit.build(origin)).
 
@@ -23,7 +26,7 @@ export type V3 = readonly [number, number, number];
 
 export type Surf = {
   c: number; // sRGB hex
-  t?: 0 | 1 | 2; // 0 fixed · 1 accent (× wearer colour / admin tint) · 2 paint (admin tint repaints it)
+  t?: 0 | 1 | 2 | 3; // 0 fixed · 1 accent (× wearer colour / admin tint) · 2 paint (admin tint repaints it) · 3 glass over an eye: the eye's own light × e
   r: number; // roughness
   m: number; // metalness
   e?: number; // emissive strength (× colour)
@@ -67,6 +70,13 @@ const HELM_PROFILE: ReadonlyArray<readonly [number, number]> = [
 ];
 export const HELM_TOP = 1.794;
 export const CREST_TOP = 1.804;
+
+// The hitbox stops at 1.80 m, so a shot through the top of a tall hat misses.
+// Hats are authored at whatever height looks right, then pressed down (above
+// the dome) so nothing solid stands more than 12 cm over the hitbox (the
+// tallest used to reach 20).
+export const pressFor = (top: number, base: number): number => (top > HAT_CEILING ? (HAT_CEILING - base) / (top - base) : 1);
+export const pressY = (y: number, s: number, base: number): number => (y > base ? base + (y - base) * s : y);
 
 export function helmR(y: number): number {
   const p = HELM_PROFILE;
@@ -172,8 +182,11 @@ export function loft(rings: ReadonlyArray<readonly number[]>, extra: V3[] = []):
   return hull(pts);
 }
 
-// Fully chamfered box centred at (x, y, z).
+// Fully chamfered box centred at (x, y, z); in a match small ones are plain boxes
+// (`level`: how finely the Kit at work builds).
+let level: Detail = 2;
 export function cbox(x: number, y: number, z: number, w: number, h: number, d: number, c = 0.004): THREE.BufferGeometry {
+  if (level < 2 && c < 0.007) return new THREE.BoxGeometry(w, h, d).translate(x, y, z);
   const hx = w / 2;
   const hy = h / 2;
   const hz = d / 2;
@@ -502,18 +515,66 @@ export function starShape(points: number, rOut: number, rIn: number): THREE.Shap
   return s;
 }
 
+// Work that comes in pieces (the Kit's, an item's), done in one go.
+export function atOnce<T>(work: Generator<void, T>): T {
+  for (;;) {
+    const step = work.next();
+    if (step.done) return step.value;
+  }
+}
+
 // ── The Kit ─────────────────────────────────────────────────────────────────
 
-type Part = { g: THREE.BufferGeometry; s: Surf };
+// How a hat's part goes from Classic's helmet (where it is drawn) to another
+// robot's head: bent with the rim (default), moved as one piece with a point of it,
+// only tilted with the rim ('flat'), or not at all (drawn on this robot already).
+type Part = { g: THREE.BufferGeometry; s: Surf; pin?: V3 | null | 'flat' };
+
+const CREASE = Math.cos((40 * Math.PI) / 180);
+
+// 0 = a match on low graphics · 1 = a match · 2 = close by (Locker, menu, podium,
+// killcam, card pictures).
+export type Detail = 0 | 1 | 2;
 
 export class Kit {
   readonly parts: Part[] = [];
-  // Low-spec builds use fewer segments (see seg()).
-  constructor(readonly low = false) {}
+  // Hats: from this part on (a mark()) it is a band under the chin, not the brim a face
+  // item has to stay below (index.ts rimOf).
+  band = Infinity;
+  // How finely to build (see Detail); `form` is the robot it is for, `rim` the lower
+  // edge of the hat worn with a face item: its height every 30°, from the brow to the
+  // back of the head.
+  constructor(
+    readonly detail: Detail = 2,
+    readonly form: Form = formOf(CLASSIC),
+    readonly rim: readonly number[] | null = null,
+  ) {
+    level = detail;
+  }
+  // Up to which height a face item has room, at an angle from the middle of the face …
+  brimAt(a: number): number {
+    if (!this.rim) return Infinity;
+    const t = Math.min(5.999, (Math.abs(a) / Math.PI) * 6);
+    const i = Math.floor(t);
+    return this.rim[i] + (this.rim[i + 1] - this.rim[i]) * (t - i);
+  }
+  // … or `s` metres beside the nose.
+  brim(s = 0): number {
+    if (!this.rim) return Infinity;
+    const p = this.form.onFace(s, this.form.face.eye[1], 0);
+    return this.brimAt(Math.atan2(p[0], AXIS_Z - p[2]));
+  }
+  get low(): boolean {
+    return this.detail === 0;
+  }
+  // Seen from close by: the place for small things that reward a look.
+  get fine(): boolean {
+    return this.detail === 2;
+  }
 
-  // Segment count helper: full → n, low → ~60 % (min `min`).
+  // Segment count helper: close → n, in a match ~65 %, low → half (min `min`).
   seg(n: number, min = 4): number {
-    return this.low ? Math.max(min, Math.round(n * 0.6)) : n;
+    return this.fine ? n : Math.max(min, Math.round(n * (this.low ? 0.5 : 0.65)));
   }
 
   add(g: THREE.BufferGeometry | null | undefined, s: Surf): this {
@@ -549,29 +610,89 @@ export class Kit {
     for (let i = from; i < this.parts.length; i++) this.parts[i].g.applyMatrix4(m);
     return this;
   }
+  // The parts added since `from` move with this point of the hat, unbent (badges,
+  // gems, pompons); without one they are already in place.
+  pin(from: number, at: V3 | null | 'flat' = null): this {
+    for (let i = from; i < this.parts.length; i++) this.parts[i].pin = at;
+    return this;
+  }
+  // The highest a hat may be drawn (on Classic's helmet) for this robot.
+  ceiling(seat: Seat = 'on'): number {
+    return 1.684 + hatRoom(this.form, seat);
+  }
+  // Where a point of a hat ends up on this robot.
+  on(p: V3, seat: Seat): V3 {
+    const v = new THREE.Vector3(p[0], p[1], p[2]);
+    hatMap(this.form, seat)?.(v);
+    return [v.x, v.y, v.z];
+  }
+  // Take a hat from Classic's helmet to this robot's head.
+  seat(seat: Seat): this {
+    atOnce(this.seating(seat));
+    return this;
+  }
+  *seating(seat: Seat): Generator<void, void> {
+    const map = hatMap(this.form, seat);
+    if (!map) return;
+    const p = new THREE.Vector3();
+    for (const { g, pin } of this.parts) {
+      if (pin === undefined) deform(g, (v) => map(v));
+      else if (pin === 'flat') deform(g, (v) => map(v, true));
+      else if (pin) {
+        map(p.set(pin[0], pin[1], pin[2]));
+        g.translate(p.x - pin[0], p.y - pin[1], p.z - pin[2]);
+      }
+      yield;
+    }
+  }
+  // Highest point of everything added so far (rest model space).
+  topY(): number {
+    let top = -Infinity;
+    for (const { g } of this.parts) {
+      const pos = g.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) top = Math.max(top, pos.getY(i));
+    }
+    return top;
+  }
+  // Compress everything above `base` by `s` (see pressFor).
+  press(s: number, base: number): this {
+    if (s < 1) for (const { g } of this.parts) deform(g, (v) => void (v.y = pressY(v.y, s, base)));
+    return this;
+  }
   // Mirror every part added since `from` to the other side (adds copies).
   mirrorFrom(from: number): this {
     const n = this.parts.length;
-    for (let i = from; i < n; i++) this.add(mirrorX(this.parts[i].g), this.parts[i].s);
+    for (let i = from; i < n; i++) {
+      const { g, s, pin } = this.parts[i];
+      this.parts.push({ g: mirrorX(g), s, pin: pin && pin !== 'flat' ? [-pin[0], pin[1], pin[2]] : pin });
+    }
     return this;
   }
 
   // Merge into one geometry, translated by −origin (socket-local).
   build(origin: V3 = [0, 0, 0]): THREE.BufferGeometry {
+    return atOnce(this.building(origin));
+  }
+  // … part by part.
+  *building(origin: V3 = [0, 0, 0]): Generator<void, THREE.BufferGeometry> {
     let total = 0;
     const flat: { pos: THREE.BufferAttribute; s: Surf }[] = [];
+    const pieces: number[] = []; // where each part starts (the fit tests ask)
     for (const p of this.parts) {
+      pieces.push(total);
       const g = p.g.index ? p.g.toNonIndexed() : p.g;
       const pos = g.getAttribute('position') as THREE.BufferAttribute;
       flat.push({ pos, s: p.s });
       total += pos.count;
     }
     const position = new Float32Array(total * 3);
+    const normal = new Float32Array(total * 3);
     const color = new Float32Array(total * 3);
     const mat = new Float32Array(total * 4);
     const c = new THREE.Color();
     let o = 0;
     for (const { pos, s } of flat) {
+      shade(pos, normal, o);
       c.setHex(s.c);
       const mx = (s.t ?? 0) + 4 * (s.fx ?? 0);
       for (let i = 0; i < pos.count; i++, o++) {
@@ -586,17 +707,79 @@ export class Kit {
         mat[o * 4 + 2] = s.m;
         mat[o * 4 + 3] = s.e ?? 0;
       }
+      yield;
     }
     for (const p of this.parts) p.g.dispose();
     this.parts.length = 0;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(position, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
     g.setAttribute('color', new THREE.BufferAttribute(color, 3));
     g.setAttribute('aMat', new THREE.BufferAttribute(mat, 4));
-    g.computeVertexNormals();
     g.computeBoundingBox();
     g.computeBoundingSphere();
+    g.userData.pieces = pieces;
+    g.userData.brim = pieces[this.band] ?? total;
     return g;
+  }
+}
+
+// Normals of one part: each corner takes the mean of the faces that meet there and
+// bend less than CREASE. Faces may be wound either way (mirrored halves are).
+function shade(pos: THREE.BufferAttribute, out: Float32Array, at: number): void {
+  const n = pos.count;
+  const face = new Float32Array(n); // three per triangle, length = 2 × area
+  const p = pos.array;
+  for (let i = 0; i < n * 3; i += 9) {
+    const ax = p[i + 3] - p[i];
+    const ay = p[i + 4] - p[i + 1];
+    const az = p[i + 5] - p[i + 2];
+    const bx = p[i + 6] - p[i];
+    const by = p[i + 7] - p[i + 1];
+    const bz = p[i + 8] - p[i + 2];
+    face[i / 3] = ay * bz - az * by;
+    face[i / 3 + 1] = az * bx - ax * bz;
+    face[i / 3 + 2] = ax * by - ay * bx;
+  }
+  const head = new Map<number, number>();
+  const next = new Int32Array(n).fill(-1);
+  const first = new Int32Array(n);
+  const q = (v: number) => Math.round(v * 2e4) + 65536;
+  for (let i = 0; i < n; i++) {
+    const key = (q(p[i * 3]) * 131072 + q(p[i * 3 + 1])) * 131072 + q(p[i * 3 + 2]);
+    const h = head.get(key);
+    if (h === undefined) {
+      head.set(key, i);
+      first[i] = i;
+    } else {
+      next[i] = next[h];
+      next[h] = i;
+      first[i] = h;
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    const t = i - (i % 3);
+    const fx = face[t];
+    const fy = face[t + 1];
+    const fz = face[t + 2];
+    const len = Math.hypot(fx, fy, fz) || 1e-12;
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    for (let j = first[i]; j >= 0; j = next[j]) {
+      const u = j - (j % 3);
+      const d = fx * face[u] + fy * face[u + 1] + fz * face[u + 2];
+      if (Math.abs(d) < CREASE * len * Math.hypot(face[u], face[u + 1], face[u + 2])) continue;
+      const s = d < 0 ? -1 : 1;
+      x += s * face[u];
+      y += s * face[u + 1];
+      z += s * face[u + 2];
+    }
+    const l = Math.hypot(x, y, z) || 1;
+    const o = (at + i) * 3;
+    out[o] = x / l;
+    out[o + 1] = y / l;
+    out[o + 2] = z / l;
   }
 }
 

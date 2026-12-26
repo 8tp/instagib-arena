@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 // ─────────────────────────────────────────────────────────────────────────
 // Procedural sky dome, one shader with a compile-time mode per theme:
-//   lab       clean vertical gradient (the old look)
+//   lab       clean vertical gradient, with a few flat clouds if asked for
 //   dusk      horizon → mid → zenith gradient, sun disc + glow, streak clouds
 //   space     black-violet void, fbm nebula with dust lanes, two star layers
 //   night     navy gradient, sodium light-pollution glow on the horizon, stars
@@ -31,6 +31,7 @@ export type SkyParams = {
   nebula?: [number, number, number];
   stars?: number; // 0..1 density/brightness
   glow?: number; // night: horizon light-pollution colour
+  clouds?: number; // lab: the color of a few flat fair-weather clouds
 };
 
 const MODE_ID: Record<SkyMode, number> = { lab: 0, dusk: 1, space: 2, night: 3, interior: 4 };
@@ -48,8 +49,8 @@ const ACES_OUTPUT = new THREE.Matrix3().set(
   -0.10208, 1.10813, -0.00605,
   -0.00327, -0.07276, 1.07602,
 );
-const ACES_INPUT_INV = ACES_INPUT.clone().invert();
-const ACES_OUTPUT_INV = ACES_OUTPUT.clone().invert();
+export const ACES_INPUT_INV = ACES_INPUT.clone().invert();
+export const ACES_OUTPUT_INV = ACES_OUTPUT.clone().invert();
 
 export type SkyUniforms = {
   uTop: { value: THREE.Color };
@@ -66,6 +67,7 @@ export type SkyUniforms = {
   uSunGlow: { value: number };
   uBand: { value: number };
   uStars: { value: number };
+  uClouds: { value: number };
   uDetail: { value: number };
   uInvTonemap: { value: number };
   uExposure: { value: number };
@@ -84,6 +86,28 @@ void main() {
 }
 `;
 
+// A display colour as the linear value the post chain turns back into it.
+export const INVERSE_ACES = /* glsl */ `
+vec3 inverseAces(vec3 col, mat3 invIn, mat3 invOut, float exposure) {
+  vec3 lin = mix(
+    pow(col * 0.9478672986 + vec3(0.0521327014), vec3(2.4)),
+    col * 0.0773993808,
+    vec3(lessThanEqual(col, vec3(0.04045))));
+  vec3 y = clamp(invOut * lin, 0.0, 0.999);
+  // inverse of three's RRTAndODTFit (positive root)
+  const float a = 0.0245786;
+  const float b = 0.000090537;
+  const float c = 0.983729;
+  const float dd = 0.4329510;
+  const float e = 0.238081;
+  vec3 A = 1.0 - c * y;
+  vec3 B = a - dd * y;
+  vec3 C = -(b + e * y);
+  vec3 x = (-B + sqrt(max(B * B - 4.0 * A * C, vec3(0.0)))) / (2.0 * A);
+  return max(invIn * x, vec3(0.0)) * (0.6 / exposure);
+}
+`;
+
 const FRAG = /* glsl */ `
 uniform vec3 uTop;
 uniform vec3 uMid;
@@ -99,13 +123,14 @@ uniform float uSunSize;
 uniform float uSunGlow;
 uniform float uBand;
 uniform float uStars;
+uniform float uClouds;
 uniform float uDetail;
 uniform float uInvTonemap;
 uniform float uExposure;
 uniform mat3 uInvIn;
 uniform mat3 uInvOut;
 varying vec3 vWorldPosition;
-
+${INVERSE_ACES}
 float hash13(vec3 p) {
   p = fract(p * 0.1031);
   p += dot(p, p.zyx + 31.32);
@@ -163,6 +188,14 @@ void main() {
 #if SKY_MODE == 0
   float t = pow(max(h + 0.06, 0.0) / 1.06, 0.7);
   col = mix(uHorizon, uTop, t);
+  if (uClouds * uDetail > 0.5 && h > 0.05) {
+    // A thin layer far up: long from the side, with a lighter upper half.
+    vec2 q = d.xz / (h + 0.16);
+    float c = fbm(vec3(mat2(0.8, 0.6, -0.6, 0.8) * q * vec2(0.95, 1.7) + 5.0, 4.0));
+    float far = smoothstep(0.05, 0.16, h) * (1.0 - smoothstep(0.42, 0.75, h));
+    col = mix(col, uGlow, smoothstep(0.6, 0.63, c) * far * 0.55);
+    col = mix(col, uGlow, smoothstep(0.665, 0.695, c) * far * 0.6);
+  }
 #elif SKY_MODE == 1
   if (h < 0.0) {
     col = mix(uHorizon, uGround, smoothstep(0.0, -0.18, h));
@@ -209,24 +242,7 @@ void main() {
 #endif
 
   col = clamp(col, 0.0, 0.9);
-  if (uInvTonemap > 0.5) {
-    vec3 lin = mix(
-      pow(col * 0.9478672986 + vec3(0.0521327014), vec3(2.4)),
-      col * 0.0773993808,
-      vec3(lessThanEqual(col, vec3(0.04045))));
-    vec3 y = clamp(uInvOut * lin, 0.0, 0.999);
-    // inverse of three's RRTAndODTFit (positive root)
-    const float a = 0.0245786;
-    const float b = 0.000090537;
-    const float c = 0.983729;
-    const float dd = 0.4329510;
-    const float e = 0.238081;
-    vec3 A = 1.0 - c * y;
-    vec3 B = a - dd * y;
-    vec3 C = -(b + e * y);
-    vec3 x = (-B + sqrt(max(B * B - 4.0 * A * C, vec3(0.0)))) / (2.0 * A);
-    col = max(uInvIn * x, vec3(0.0)) * (0.6 / uExposure);
-  }
+  if (uInvTonemap > 0.5) col = inverseAces(col, uInvIn, uInvOut, uExposure);
   gl_FragColor = vec4(col, 1.0);
 }
 `;
@@ -248,6 +264,7 @@ export function createSkyMesh(): THREE.Mesh {
     uSunGlow: { value: 1 },
     uBand: { value: 0.22 },
     uStars: { value: 0 },
+    uClouds: { value: 0 },
     uDetail: { value: 1 },
     uInvTonemap: { value: 0 },
     uExposure: { value: 1 },
@@ -285,7 +302,7 @@ export function applySky(sky: THREE.Mesh, p: SkyParams, sunDir: THREE.Vector3): 
   u.uMid.value.setHex(p.mid ?? p.horizon, THREE.LinearSRGBColorSpace);
   u.uGround.value.setHex(p.ground ?? p.horizon, THREE.LinearSRGBColorSpace);
   u.uSunColor.value.setHex(p.sunColor ?? 0xfff0d0, THREE.LinearSRGBColorSpace);
-  u.uGlow.value.setHex(p.glow ?? 0, THREE.LinearSRGBColorSpace);
+  u.uGlow.value.setHex(p.glow ?? p.clouds ?? 0, THREE.LinearSRGBColorSpace);
   const neb = p.nebula ?? [0, 0, 0];
   u.uNebA.value.setHex(neb[0], THREE.LinearSRGBColorSpace);
   u.uNebB.value.setHex(neb[1], THREE.LinearSRGBColorSpace);
@@ -295,6 +312,7 @@ export function applySky(sky: THREE.Mesh, p: SkyParams, sunDir: THREE.Vector3): 
   u.uSunGlow.value = p.sunGlow ?? 1;
   u.uBand.value = p.band ?? 0.22;
   u.uStars.value = p.stars ?? 0;
+  u.uClouds.value = p.clouds === undefined ? 0 : 1;
 }
 
 export function setSkyDetail(sky: THREE.Mesh, high: boolean): void {

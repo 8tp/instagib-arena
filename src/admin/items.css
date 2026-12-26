@@ -1,0 +1,227 @@
+/* Item tiles and rewards on /admin. */
+.lk-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.3;
+}
+
+/* NEW badge pulse */
+.lk-new-badge {
+  animation: lk-new 1.6s ease-in-out infinite;
+}
+@keyframes lk-new {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 225, 77, 0.6);
+  }
+  50% {
+    box-shadow: 0 0 10px 2px rgba(255, 225, 77, 0.55);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lk-new-badge {
+    animation: none;
+  }
+}
+
+@property --iri-a {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+.ec-iri::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  padding: 2px;
+  pointer-events: none;
+  background: conic-gradient(from var(--iri-a), #ff4fd8, #7c5cff, #2ee6d6, #ffe14d, #ff4fd8);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: ec-iri-spin 5s linear infinite;
+}
+@keyframes ec-iri-spin {
+  to {
+    --iri-a: 360deg;
+  }
+}
+.ec-iri-chip {
+  color: #120a24;
+  background: linear-gradient(90deg, #ff4fd8, #7c5cff, #2ee6d6, #ffe14d, #ff4fd8);
+  background-size: 200% 100%;
+  animation: ec-iri-shift 5s linear infinite;
+}
+.ec-iri-text {
+  color: transparent;
+  background: linear-gradient(90deg, #ff4fd8, #7c5cff, #2ee6d6, #ffe14d, #ff4fd8);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  filter: drop-shadow(0 0 14px rgba(255, 79, 216, 0.55));
+  animation: ec-iri-shift 5s linear infinite;
+}
+@keyframes ec-iri-shift {
+  to {
+    background-position: 200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ec-iri::after,
+  .ec-iri-chip,
+  .ec-iri-text {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* Slams in, holds, then flies up and shrinks away towards the card's own
+   "UNOBTAINABLE" kicker (which fades in as it arrives), leaving the card clear. */
+
+/* ═══ Item previews: turntables, the pool hover card, the preview modal ════ */
+
+/* A turntable strip (thumbs.ts) clipped to its tile, stepped frame by frame
+   (steps() in the inline animation — frame-rate independent). */
+.ec-turn {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  animation: ec-turn-in 180ms ease-out both;
+}
+.ec-turn-strip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  max-width: none;
+  will-change: transform;
+}
+@keyframes ec-turn {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+@keyframes ec-turn-in {
+  from {
+    opacity: 0;
+  }
+}
+/* "Rendering the spin": a thin sweep in the tier colour along the top edge. */
+.ec-turn-loading {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.ec-turn-loading::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, var(--rc, #ffc71f), transparent);
+  animation: ec-turn-load 0.9s linear infinite;
+}
+@keyframes ec-turn-load {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(260%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ec-turn {
+    animation: none;
+  }
+}
+
+.ib-reward {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ib-reward-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ib-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  border-radius: 5px;
+}
+.ib-chip small {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0.75;
+}
+.ib-chip-credits {
+  color: #ffc71f;
+  background: rgba(255, 199, 31, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(255, 199, 31, 0.45);
+}
+.ib-chip-rolls {
+  color: #ffc71f;
+  background: rgba(255, 199, 31, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 199, 31, 0.4);
+}
+.ib-chip-big {
+  padding: 9px 15px;
+  font-size: 26px;
+}
+.ib-reward-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--tile, 92px), 1fr));
+  gap: 12px 10px;
+}
+.ib-reward-item {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.ib-reward-name {
+  max-width: 100%;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 520px) {
+  .ib-chip-big {
+    font-size: 22px;
+  }
+}
+
+/* A tile whose picture is on its way. */
+.deck-skeleton {
+  background: linear-gradient(90deg, rgba(251, 240, 220, 0.04) 0%, rgba(251, 240, 220, 0.11) 45%, rgba(251, 240, 220, 0.04) 90%);
+  background-size: 200% 100%;
+  animation: deck-shimmer 1.3s linear infinite;
+}
+@keyframes deck-shimmer { from { background-position: 120% 0; } to { background-position: -80% 0; } }
+@media (prefers-reduced-motion: reduce) { .deck-skeleton { animation: none; } }

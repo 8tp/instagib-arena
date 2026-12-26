@@ -1,0 +1,91 @@
+/* In-match feedback. Sizes are the designer's at 1440 x 810 (v6-hud-3). Every
+   moving part is its own layer from the start and is never laid out again. */
+.mj { position: absolute; inset: 0; overflow: hidden; pointer-events: none; contain: strict; user-select: none; }
+.mj canvas { display: block; }
+
+/* Badges: middle at y 139, or low left. The settings row "Kill badge" picks. The
+   ring's window ends under the clock. */
+.mj-spot { --s: calc(133 * var(--u)); position: absolute; left: calc(50% - var(--s) / 2); top: calc(139 * var(--u) - var(--s) / 2); width: var(--s); height: var(--s); }
+.mj-window { position: absolute; inset: 0; overflow: hidden; }
+.mj[data-at='top'] .mj-window { top: calc(60 * var(--u)); }
+.mj[data-at='top'] .mj-window .mj-spot { top: calc(79 * var(--u) - var(--s) / 2); }
+.mj[data-at='low'] .mj-spot { --s: calc(160 * var(--u)); left: calc(50% - 290 * var(--u) - var(--s) / 2); top: calc(100% - 198 * var(--u) - var(--s) / 2); }
+.mj[data-at='off'] .mj-spot { display: none; }
+.mj-slot { position: absolute; inset: 0; }
+/* Alone, without words: 86 px, middle at y 126. */
+.mj[data-at='top'] [data-size='s'] { transform: translateY(calc(-13 * var(--u))) scale(0.65); }
+.mj[data-at='low'] [data-size='s'] { transform: scale(0.62); }
+.mj-badge, .mj-word, .mj-side, .mj-ring, .mj-gain > * { opacity: 0; will-change: transform, opacity; }
+.mj-out, .mj-badge { position: absolute; inset: 0; }
+.mj-out { will-change: transform, opacity; }
+.mj-pic { position: absolute; left: -12.5%; top: -12.5%; width: 125%; height: 125%; }
+.mj-ring { position: absolute; left: -45%; top: -45%; width: 190%; height: 190%; }
+.mj-word { position: absolute; left: -120%; right: -120%; top: 92%; text-align: center; font: var(--k-big-w) calc(49 * var(--u)) / 1 var(--k-font-big); white-space: nowrap; text-shadow: var(--k-tag); }
+.mj-side { position: absolute; left: calc(50% + (80 + var(--i) * 54) * var(--u)); top: calc(50% - 25 * var(--u)); width: calc(50 * var(--u)); height: calc(50 * var(--u)); }
+
+/* The points: one line in the middle, clear of what is under the crosshair. */
+.mj-gain { position: absolute; left: 0; right: 0; top: calc(50% + 92 * var(--u)); display: flex; justify-content: center; align-items: center; gap: calc(5 * var(--u)); height: calc(40 * var(--u)); font: var(--k-big-w) max(22px, calc(37 * var(--u))) / 1 var(--k-font-big); }
+.mj-gain > .mj-num { margin-left: calc(3 * var(--u)); color: var(--hud-gold); text-shadow: var(--k-tag); font-feature-settings: 'tnum'; }
+.mj-ico { width: 0.95em; height: 0.95em; flex: none; }
+.mj-gain > .mj-ico { width: 0.82em; height: 0.82em; }
+.mj-gain > [hidden] { display: none; }
+.mj-gain > .mj-twice { margin-left: calc(5 * var(--u)); font-size: 0.68em; }
+
+/* Top left. */
+.mj-unit { position: absolute; left: calc(36 * var(--u)); top: calc(26 * var(--u)); width: calc(366 * var(--u)); height: calc(170 * var(--u)); }
+.mj-place { position: absolute; left: 0; top: 0; width: calc(116 * var(--u)); height: calc(116 * var(--u)); will-change: transform; }
+.mj-face { position: absolute; left: -12.5%; top: -12.5%; width: 125%; height: 125%; will-change: transform, opacity; }
+.mj-glint { position: absolute; left: -45%; top: -45%; width: 190%; height: 190%; opacity: 0; will-change: transform, opacity; }
+.mj-teams { display: none; position: absolute; left: 0; top: 0; width: calc(236 * var(--u)); gap: calc(6 * var(--u)); }
+.mj-unit[data-teams='1'] .mj-teams { display: flex; }
+.mj-unit[data-teams='1'] .mj-place, .mj-unit[data-teams='1'] .mj-kills, .mj-unit[data-teams='1'] .mj-rival, .mj-unit[data-teams='1'] .mj-who { display: none; }
+.mj-unit[data-teams='1'] .mj-bar { left: 0; top: calc(68 * var(--u)); }
+.mj-team { flex: 1; display: grid; place-items: center; height: calc(58 * var(--u)); padding: 0 calc(12 * var(--u)); border-radius: var(--k-round); font: var(--k-big-w) var(--k-title) / 1 var(--k-font-big); background: var(--hud-bg); text-shadow: var(--hud-edge); will-change: transform; }
+.mj-kills { position: absolute; z-index: 1; left: calc(128 * var(--u)); top: calc(-1 * var(--u)); font: var(--k-big-w) var(--k-score) / 1 var(--k-font-big); text-shadow: var(--hud-hard); white-space: nowrap; }
+.mj-now { display: inline-block; color: var(--hud-mark); transform-origin: 50% 70%; }
+.mj-of { margin-left: 0.22em; font-size: 0.485em; }
+.mj-bar { position: absolute; left: calc(128 * var(--u)); top: calc(92 * var(--u)); width: calc(236 * var(--u)); height: calc(12 * var(--u)); border-radius: calc(5 * var(--u)); background: color-mix(in srgb, var(--hud-solid), var(--hud-text) 26%); box-shadow: 0 0 0 calc(2 * var(--u)) var(--hud-solid); }
+.mj-fill { position: absolute; inset: 0; border-radius: inherit; background: var(--hud-mark); transform-origin: 0 50%; transition: transform 220ms cubic-bezier(0.2, 0.8, 0.3, 1); }
+.mj-runner { position: absolute; inset: 0; transition: transform 250ms cubic-bezier(0.2, 0.8, 0.3, 1) 100ms; }
+.mj-rival { position: absolute; left: 0; bottom: 0; width: calc(42 * var(--u)); height: calc(36 * var(--u)); margin-left: calc(-21 * var(--u)); object-fit: contain; object-position: 50% 100%; }
+/* Team match: the other team is a mark on the bar. */
+.mj-them { display: none; position: absolute; left: 0; top: calc(-4 * var(--u)); width: calc(6 * var(--u)); height: calc(20 * var(--u)); margin-left: calc(-3 * var(--u)); border-radius: calc(2 * var(--u)); box-shadow: 0 0 0 calc(2 * var(--u)) var(--hud-solid); }
+.mj-unit[data-teams='1'] .mj-them { display: block; }
+.mj-who { position: absolute; left: calc(128 * var(--u)); top: calc(110 * var(--u)); display: flex; align-items: baseline; gap: 0.42em; width: calc(236 * var(--u)); text-shadow: var(--hud-hard); transition: translate 250ms cubic-bezier(0.2, 0.8, 0.3, 1) 100ms; font-size: var(--k-cell-s); font-feature-settings: 'tnum'; white-space: nowrap; }
+.mj-who[data-end='1'] { justify-content: flex-end; }
+.mj-who-name { overflow: hidden; text-overflow: ellipsis; }
+.mj-fire { position: absolute; left: calc(38 * var(--u)); top: calc(124 * var(--u)); display: flex; align-items: center; gap: calc(5 * var(--u)); font: var(--k-big-w) var(--k-run) / 1 var(--k-font-big); color: var(--hud-gold); text-shadow: var(--hud-hard); opacity: 0; transition: opacity 160ms linear; }
+.mj-fire[data-on='1'] { opacity: 1; }
+
+/* Shown once, all but invisible, while the match loads: after this the graphics
+   card has every picture. */
+.mj[data-warm] .mj-badge, .mj[data-warm] .mj-word, .mj[data-warm] .mj-side, .mj[data-warm] .mj-ring, .mj[data-warm] .mj-gain > *, .mj[data-warm] .mj-glint { opacity: 0.004; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mj-fill, .mj-runner, .mj-who, .mj-fire { transition: none; }
+}
+
+/* Kill lines, top right. The place moves with a transition, the strip comes and
+   goes by itself. */
+.mj-lines { position: absolute; right: calc(36 * var(--u)); top: calc(28 * var(--u)); width: 0; height: 0; pointer-events: none; }
+.mj-place-line { position: absolute; right: 0; top: 0; transform: translateY(calc(var(--n) * 38 * var(--u))); transition: transform 160ms cubic-bezier(0.2, 0.8, 0.3, 1); }
+.mj-line { position: relative; display: flex; align-items: center; gap: calc(9 * var(--u)); height: calc(32 * var(--u)); padding: 0 calc(11 * var(--u)); border-radius: calc(4 * var(--u)); background: var(--hud-bg); color: var(--hud-dim); text-shadow: var(--hud-edge); font: var(--k-bold) max(14px, calc(18 * var(--u))) / 1 var(--k-font); white-space: nowrap; animation: mj-line 160ms cubic-bezier(0.2, 0.8, 0.3, 1) backwards, mj-gone 300ms linear 3.6s forwards; }
+/* Yours stands out by being brighter: your kill also has a bar at its edge. */
+.mj-line:is([data-kind='mine'], [data-kind='dead']) { color: var(--hud-text); }
+.mj-line[data-kind='mine'] { padding-left: calc(16 * var(--u)); }
+.mj-line[data-kind='mine']::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: max(4px, calc(5 * var(--u))); border-radius: calc(4 * var(--u)) 0 0 calc(4 * var(--u)); background: var(--hud-mark); }
+.mj-line > .mj-gun { width: calc(66 * var(--u)); height: calc(18.2 * var(--u)); fill: currentColor; filter: var(--hud-edge-pic); }
+.mj-name { display: inline-flex; align-items: center; gap: 0.3em; }
+.mj-line > [data-side] { color: var(--side); }
+.mj-name > svg { width: 0.72em; height: 0.82em; }
+.mj-name > small { font-size: max(12.5px, 0.72em); opacity: 0.8; }
+.mj-skull svg { display: block; width: calc(20 * var(--u)); height: calc(20 * var(--u)); }
+@keyframes mj-line { from { transform: translateX(calc(300 * var(--u))); } }
+@keyframes mj-gone { to { opacity: 0; } }
+.mj-lines[data-calm] .mj-place-line { transition: none; }
+.mj-lines[data-calm] .mj-line { animation: mj-soft 100ms linear backwards, mj-gone 300ms linear 3.6s forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .mj-place-line { transition: none; }
+  .mj-line { animation: mj-soft 100ms linear backwards, mj-gone 300ms linear 3.6s forwards; }
+}
+@keyframes mj-soft { from { opacity: 0; } }

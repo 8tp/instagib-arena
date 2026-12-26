@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { CustomGunBuild } from './types';
 import {
-  BARREL_Y, GunRig, PAL, Parts, addGrip, bolts, cached, chamferBox, cylZ, extrude, fxMesh, hull, lathe, motes, mountPad, stations,
-  surfaceMaterial, taperTube, torusZ, type Lod, type PartOpts, type TrackerMount, type V3,
+  BARREL_Y, GunRig, PAL, Parts, addGrip, bolts, cached, chamferBox, cylZ, extrude, fxMesh, hull, lathe, modelBody, motes,
+  mountPad, stations, surfaceMaterial, taperTube, torusZ, type GunBody, type Lod, type PartOpts, type V3,
 } from './kit';
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -79,7 +79,7 @@ function halfW(z: number): number {
 // lancet arcade (face x −0.064, y −0.012, z −0.142 … +0.022).
 const MOUNT_FACE: V3 = [-0.064, -0.012, -0.06];
 
-function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount } {
+function* buildBody(lod: Lod): Generator<void, GunBody> {
   const hi = lod === 'high';
   const SEG = hi ? 16 : 8;
   const p = new Parts();
@@ -93,11 +93,13 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
   p.add(stations(RECV, 0.026), { ...IRON, flat: true });
   // Soul channel on top + an iron ribcage over it.
   p.add(chamferBox(0.036, 0.01, 0.26, 0.003), { ...SOUL, at: [0, 0.079, -0.04] });
+  yield;
   const ribs = hi ? 7 : 4;
   for (let i = 0; i < ribs; i++) {
     const z = 0.07 - i * (0.22 / (ribs - 1));
     p.add(hull([[-0.03, 0.078, z + 0.006], [0.03, 0.078, z + 0.006], [-0.03, 0.078, z - 0.006], [0.03, 0.078, z - 0.006],
       [-0.018, 0.092, z], [0.018, 0.092, z], [0, 0.094, z - 0.004]]), { ...BONE, flat: true });
+    yield;
   }
   p.add(chamferBox(0.008, 0.008, 0.26, 0.002), { ...SILVER, at: [0, 0.094, -0.04] });
   // Gothic lancet arcade along both upper flanks (soul light behind iron
@@ -113,35 +115,43 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
     p.add(extrude(lancet(0.03, 0.05), 0.003, 'side', 0, hi ? 5 : 2), { ...SOUL, at: [sx * (halfW(zf) + 0.0008), 0.0, zf] });
     // Iron hood moulding over the arcade.
     p.add(chamferBox(0.006, 0.006, 0.2, 0.002), { ...STEEL, at: [sx * (halfW(-0.02) + 0.002), 0.058, -0.02] });
+    yield;
   }
   // Tracked module seat: an iron plaque with a silver lip.
   const mount = mountPad(p, { face: MOUNT_FACE, depth: 0.024, pad: { ...STEEL, flat: true }, rim: SILVER, hi });
   addGrip(p, { grip: { col: 0x141416, rough: 0.8, metal: 0 }, guard: STEEL, hi });
+  yield;
 
   // Stock: the scythe's snath — a curved iron spar and a lower bar meeting a
   // coffin-plate butt, the soul lantern caged between them.
   p.add(taperTube([[0, 0.056, 0.12], [0, 0.052, 0.24], [0, 0.03, 0.36], [0, -0.005, 0.43]], 0.015, 0.012, hi ? 12 : 6, hi ? 8 : 5), STEEL);
   p.add(taperTube([[0, -0.045, 0.14], [0, -0.07, 0.28], [0, -0.1, 0.42]], 0.011, 0.009, hi ? 10 : 5, hi ? 6 : 4), IRON);
+  yield;
   p.add(hull([[0, 0.05, 0.415], [0, -0.16, 0.415], [-0.021, 0.03, 0.448], [0.021, 0.03, 0.448], [-0.021, -0.13, 0.448], [0.021, -0.13, 0.448],
     [0, -0.19, 0.44], [-0.012, 0.06, 0.435], [0.012, 0.06, 0.435]]), { ...STEEL, flat: true });
   if (hi) bolts(p, [[-0.021, 0.0, 0.44], [-0.021, -0.1, 0.44], [0.021, 0.0, 0.44], [0.021, -0.1, 0.44]], 0.004, '-x', SILVER);
+  yield;
   // Soul lantern: glass orb in a cage.
   p.add(new THREE.SphereGeometry(0.03, hi ? 16 : 8, hi ? 12 : 6), { col: 0x000403, rough: 0.1, metal: 0, zone: Z.LANTERN, glow: 1, at: [0, 0.008, 0.215] });
   for (let i = 0; i < (hi ? 6 : 3); i++) {
     const a = (i / (hi ? 6 : 3)) * Math.PI * 2;
     p.add(chamferBox(0.006, 0.006, 0.09, 0.002), { ...SILVER, at: [Math.cos(a) * 0.034, 0.008 + Math.sin(a) * 0.034, 0.215] });
   }
+  yield;
   for (const z of [0.165, 0.265]) p.add(lathe([[0.02, z - 0.008], [0.04, z - 0.006], [0.04, z + 0.006], [0.02, z + 0.008]], SEG), { ...STEEL, at: [0, 0.008, 0] });
   // Foregrip.
   p.add(stations([[-0.19, 0.068, 0.054, -0.046], [-0.31, 0.058, 0.046, -0.043]], 0.014), IRON);
+  yield;
 
   // Barrel: hexagonal iron cut with rune bands (the charge meter), silver
   // bands between them.
   p.add(lathe([[0.028, -0.3], [0.056, -0.3], [0.062, -0.29], [0.062, -0.246], [0.054, -0.236], [0.022, -0.236]], 6, Math.PI / 6), { ...STEEL, at: [0, BY, 0], flat: true });
   p.add(cylZ(0.038, 0.033, 0.48, 6), { ...IRON, zone: Z.RUNE, glow: 1, at: [0, BY, -0.54], flat: true });
+  yield;
   for (const z of [-0.38, -0.56, -0.74]) {
     p.add(lathe([[0.036, z - 0.012], [0.046, z - 0.008], [0.046, z + 0.008], [0.036, z + 0.012]], 6, Math.PI / 6), { ...SILVER, at: [0, BY, 0], flat: true });
   }
+  yield;
 
   // ── Muzzle: the Reaper's cowl — a peaked hood tapering from the barrel,
   // a void where the face should be, two cold eyes, a pointed chin-blade;
@@ -179,19 +189,23 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
       p.add(taperTube([[0, BY + 0.076, -0.897], [0, BY + 0.074, -0.86], [0, BY + 0.054, -0.78], [0, BY + 0.04, -0.74]], 0.0028, 0.004, 10, 5), SILVER);
     }
   }
+  yield;
   // Hood edge: a silver rim round the face opening.
   p.add(torusZ(0.042, 0.005, hi ? 5 : 3, hi ? 20 : 10), { ...SILVER, at: [0, BY + 0.008, -0.897], scale: [0.9, 1.1, 1] });
   // The void face (inset, pure black) and the eyes in it.
   p.add(new THREE.SphereGeometry(0.032, hi ? 16 : 8, hi ? 10 : 6).scale(0.95, 1.15, 0.3), { col: 0x000000, rough: 1, metal: 0, zone: Z.VOID, at: [0, BY + 0.008, -0.896] });
+  yield;
   for (const sx of [-1, 1]) {
     p.add(new THREE.SphereGeometry(0.0055, 8, 6).scale(1.4, 0.7, 0.6), { col: 0x010403, rough: 0.3, metal: 0, zone: Z.EYE, glow: 1, at: [sx * 0.014, BY + 0.024, -0.905], rot: [0, 0, -sx * 0.25] });
   }
+  yield;
 
   // ── The scythe: spine (convex, thick) · body (damascus) · bevelled edge ·
   // a soul-lit fuller down its middle · the tang on the cowl ──
   const n = hi ? 16 : 7;
   p.add(extrude(bladeBand(0, 0.82, 0, 0.985, n), 0.005, 'side', 0.0012, 1), { ...STEEL, zone: Z.BLADE, at: [0, BLADE_Y, 0] });
   p.add(extrude(bladeBand(0.78, 1, 0, 1, n), 0.0028, 'side', 0.0008, 1), { ...SILVER, zone: Z.EDGE, at: [0, BLADE_Y, 0] });
+  yield;
   p.add(extrude(bladeBand(0.34, 0.46, 0.1, 0.8, n), 0.0086, 'side', 0, 1), { ...SOUL, at: [0, BLADE_Y, 0] });
   {
     const sp: V3[] = [];
@@ -201,11 +215,13 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
     }
     p.add(taperTube(sp, 0.006, 0.0025, hi ? 20 : 8, hi ? 6 : 4), STEEL);
   }
+  yield;
   p.add(hull([[-0.009, BY - 0.02, -0.74], [0.009, BY - 0.02, -0.74], [-0.009, BY - 0.02, -0.89], [0.009, BY - 0.02, -0.89],
     [-0.007, BY - 0.052, -0.76], [0.007, BY - 0.052, -0.88]]), { ...STEEL, flat: true });
   if (hi) bolts(p, [[-0.009, BY - 0.035, -0.785], [-0.009, BY - 0.035, -0.845], [0.009, BY - 0.035, -0.785], [0.009, BY - 0.035, -0.845]], 0.0038, '-x', SILVER);
-  return { geo: p.merge(`reaper-${lod}`), mount };
+  return { geo: yield* p.merge(`reaper-${lod}`), mount };
 }
+const bodyOf = modelBody('reaper', buildBody);
 
 const FRAG = /* glsl */ `
   float fill = clamp((uCharge - 0.1) / 0.88, 0.0, 1.0);
@@ -360,7 +376,7 @@ const EDGE_FRAG = /* glsl */ `
 export const buildReaper: CustomGunBuild = ({ lod, finish }) => {
   const rig = new GunRig('reaper', lod, finish);
   const d = rig.drive;
-  const body = cached(`reaper-body-${lod}`, () => buildBody(lod));
+  const body = bodyOf(lod);
   rig.trackerMount = body.mount;
   rig.body(body.geo, surfaceMaterial(d, { key: 'reaper', frag: FRAG }));
   rig.add(motes(d, { key: 'reaper', count: lod === 'high' ? 64 : 22, motion: WISPS, pars: EDGE_GLSL, soft: 3 }));

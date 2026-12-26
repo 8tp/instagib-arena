@@ -1,0 +1,10 @@
+.tr-medal { width: 1.15em; height: 1.15em; flex: none; }
+.tr-medal > circle { fill: none; stroke: color-mix(in srgb, var(--tr-text, currentColor) 32%, transparent); stroke-width: 1.4; }
+.tr-medal > path { fill: color-mix(in srgb, var(--tr-text, currentColor) 32%, transparent); }
+.tr-medal[data-on] > circle { stroke: none; }
+.tr-medal[data-on] > path { fill: #14151a; }
+.tr-medal.is-1[data-on] > circle { fill: #c07a43; }
+.tr-medal.is-2[data-on] > circle { fill: #c3cad0; }
+.tr-medal.is-3[data-on] > circle { fill: #ffc71f; }
+.tr-medal.is-4[data-on] > circle { fill: #f3573a; }
+.tr-medal.is-4[data-on] > path { fill: #fff6e6; }

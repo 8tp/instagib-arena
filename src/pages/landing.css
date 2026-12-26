@@ -1,0 +1,63 @@
+/* The front page, drawn at 1440x810 like Home. */
+.y-page { position: fixed; inset: 0; overflow: hidden; background: #6b4a68; }
+.y-street { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.y-page::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background:
+    linear-gradient(0deg, rgba(var(--k-shade), 0.5), rgba(var(--k-shade), 0) 26%),
+    radial-gradient(60% 90% at 0 50%, rgba(var(--k-shade), 0.62), rgba(var(--k-shade), 0)),
+    radial-gradient(60% 34% at 100% 0, rgba(var(--k-shade), 0.42), rgba(var(--k-shade), 0));
+}
+/* Where Home has your robot: on the Locker door. The picture is cut to what is
+   drawn (lab/BakeLab), so these are its feet and size in a 1440x810 window. */
+.y-robot {
+  --r: max(var(--u), min(100vh / 810, 100vw / 940));
+  position: absolute;
+  z-index: 1;
+  left: calc(var(--k-edge) + 418 * var(--u) + (100vw - 2 * var(--k-edge) - 454 * var(--u)) * 0.3285 - 175 * var(--r));
+  bottom: calc(120 * var(--u) - 42 * var(--r));
+  width: calc(351.3 * var(--r));
+  height: auto;
+}
+.y-page > :is(main, nav) { position: absolute; z-index: 2; }
+.y-page > main { inset: 0; }
+.y-logo { position: absolute; left: var(--k-edge); top: calc(24 * var(--u)); width: calc(330 * var(--u)); margin: 0; }
+.y-logo img { display: block; width: 100%; height: auto; }
+.y-say { position: absolute; left: var(--k-edge); bottom: calc(266 * var(--u)); margin: 0; font-size: calc(84 * var(--u)); }
+.y-say > span { display: block; white-space: nowrap; }
+.y-page .y-play { position: absolute; left: var(--k-edge); bottom: calc(44 * var(--u)); display: block; width: calc(380 * var(--u)); height: calc(166 * var(--u)); padding: 0; }
+.y-word { position: absolute; left: calc(18 * var(--u)); top: calc(2 * var(--u)); font: var(--k-big-w) var(--k-huge) / 1 var(--k-font-big); }
+.y-sub { position: absolute; left: calc(18 * var(--u)); right: calc(16 * var(--u)); bottom: calc(14 * var(--u)); display: flex; justify-content: space-between; font: var(--k-bold) var(--k-mid) / 1.05 var(--k-font); }
+.y-top { right: var(--k-edge); top: calc(28 * var(--u)); display: flex; gap: var(--k-gap-s); }
+/* One quiet line, level with the bottom of Play. The words are small, the place to press is not. */
+.y-low { right: var(--k-edge); bottom: calc(44 * var(--u)); display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 calc(24 * var(--u)); }
+.y-low > * { position: relative; padding: 0; border: 0; background: none; color: inherit; font: var(--k-medium) var(--k-text) / 1.2 var(--k-font); text-shadow: inherit; text-decoration: none; cursor: pointer; }
+.y-low > ::after { content: ''; position: absolute; inset: -9px calc(-10 * var(--u)); }
+.y-low > :hover { text-decoration: underline; text-underline-offset: 0.2em; }
+
+/* The sign of an event comes up from behind Play once the server has said what there is. */
+.y-play > .e-tab { animation: y-up 260ms cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+@keyframes y-up { from { transform: translateY(40%); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .y-play > .e-tab { animation: none; } }
+
+@media (pointer: coarse) {
+  .y-word { top: calc(14 * var(--u)); font-size: calc(72 * var(--u)); white-space: nowrap; }
+  .y-sub { font-size: var(--k-text); white-space: normal; text-wrap: balance; gap: calc(12 * var(--u)); align-items: flex-end; }
+  .y-sub .k-num { flex: none; }
+}
+@media (max-width: 700px) and (orientation: portrait) {
+  .y-robot { --h: min(48vh, 420px); left: auto; right: calc(-0.15 * var(--h)); bottom: calc(222px - 0.06 * var(--h)); width: auto; height: var(--h); } /* beside the words */
+  .y-logo { top: 14px; width: 48vw; }
+  .y-top { left: var(--k-edge); right: auto; top: calc(28px + 18vw); }
+  .y-say { bottom: 272px; font-size: min(11.6vw, 58px); }
+  .y-page .y-play { right: var(--k-edge); bottom: 104px; width: auto; height: 118px; }
+  .y-word { left: 16px; top: 12px; font-size: 58px; }
+  .y-sub { left: 16px; right: 16px; bottom: 14px; }
+  .y-low { left: var(--k-edge); right: auto; bottom: 24px; display: grid; grid-template-columns: repeat(4, auto); justify-items: start; gap: 16px 20px; }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .y-say { bottom: calc(262 * var(--u)); font-size: calc(70 * var(--u)); }
+}

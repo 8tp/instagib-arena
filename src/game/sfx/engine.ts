@@ -5,8 +5,9 @@
 // Works on any BaseAudioContext: the SoundManager (audio.ts) drives it live,
 // preview.ts renders it offline to measure levels. Every method takes an
 // optional `at` (context time) so sequences can be scheduled offline.
-import { NoiseBank, Voice, clamp, type AC, type VoiceCat } from './core';
-import { AmbienceBed, mapAudio } from './map-audio';
+import { NoiseBank, Voice, clamp, vary, type AC, type VoiceCat } from './core';
+import { CAR_CUES, CASE_CUES, NearestBattles, type CarCue, type CaseCue } from './case-at';
+import { AmbienceBed, mapAudio, type AmbLayer } from './map-audio';
 import { Mixer, type SpatialOpts } from './mixer';
 import type { MotionEventKind } from './motion-tracker';
 import {
@@ -19,9 +20,14 @@ import {
   wallKick,
   type SurfaceProfile,
 } from './movement-sfx';
-import { medalSting, type StingKind } from './stings';
-import { finisherAccent, wallImpact } from './finisher-sfx';
-import { chargeHum, death, gib, hitTick, railShot, readyCue } from './weapon-sfx';
+import { multiSting, sting, streakSting, type StingKind, type StingName } from './stings';
+import { finisherAccent } from './finisher-sfx';
+import type { HitSound } from '../../settings/play';
+import { SampleBank, sampleOf, type SampleName } from './samples';
+import { standIn } from './stand-ins';
+import type { Stuff } from '../fx/surfaces';
+import { robotBreak, wallHit } from './hit-sfx';
+import { chargeHum, death, hitTick, railShot, readyCue } from './weapon-sfx';
 
 export type LocalMoveKind = 'step' | 'jump' | 'airjump' | 'walljump' | 'land' | 'dash' | 'boost';
 
@@ -38,10 +44,32 @@ const HUP_GAP_SEC = 1.6;
 // Same idea across ALL other combatants (bots hop several times a second between them).
 const REMOTE_HUP_GAP_SEC = 0.6;
 
+/** A running loop: a pump, the inside of a tank. */
+export type LoopHandle = {
+  /** 0..1, eased. */
+  volume(v: number): void;
+  move(x: number, y: number, z: number): void;
+  stop(fade?: number): void;
+};
+
+/** A map whose rooms sound different brings its own ears (rooms.ts, fetched with the map). */
+export interface Ears {
+  hear(x: number, y: number, z: number): void;
+  floor(x: number, y: number, z: number): SurfaceProfile;
+  /** How far a step made there carries, against the usual 1 (floors.ts). */
+  reach?(x: number, y: number, z: number): number;
+  bed(): AmbLayer[];
+  leave(): void;
+}
+
 export class SfxEngine {
   readonly mixer: Mixer;
   readonly bank: NoiseBank;
+  readonly samples: SampleBank;
+  private under: LoopHandle | null = null;
+  private loops = new Set<LoopHandle>();
   private surface: SurfaceProfile;
+  private ears: Ears | null = null;
   private mapId = '';
   private bed: AmbienceBed | null = null;
   private ambienceOn = false;
@@ -52,9 +80,11 @@ export class SfxEngine {
   // Replay slow-mo: cents applied to every new voice's sources while a slowed
   // clip plays (0 = off).
   private replayCents = 0;
+  private readonly battles = new NearestBattles();
 
   constructor(readonly ctx: AC, dest?: AudioNode) {
     this.bank = new NoiseBank(ctx);
+    this.samples = new SampleBank(ctx);
     this.mixer = new Mixer(ctx, dest);
     const a = mapAudio('');
     this.surface = a.surface;
@@ -78,6 +108,7 @@ export class SfxEngine {
     this.mixer.lx = x;
     this.mixer.ly = y;
     this.mixer.lz = z;
+    this.ears?.hear(x, y, z);
   }
   /** Duck the ambience under an announcer line. */
   duck(sec: number) {
@@ -91,7 +122,18 @@ export class SfxEngine {
     const a = mapAudio(id);
     this.surface = a.surface;
     this.mixer.setRoom(a.room);
+    if (a.samples) void this.samples.load(a.samples);
     if (this.ambienceOn) this.swapBed(2.0);
+  }
+
+  setEars(make: ((e: SfxEngine) => Ears) | null) {
+    this.ears?.leave();
+    this.ears = make?.(this) ?? null;
+    this.rebed(2);
+  }
+  /** The bed changed under a running one: crossfade. */
+  rebed(sec: number) {
+    if (this.ambienceOn) this.swapBed(sec);
   }
 
   startAmbience() {
@@ -109,7 +151,7 @@ export class SfxEngine {
   // Crossfade: the old bed fades out while the new one fades in.
   private swapBed(fadeIn: number) {
     this.bed?.stop(1.5);
-    this.bed = new AmbienceBed(this.ctx, this.bank, mapAudio(this.mapId).bed, this.mixer.ambience, fadeIn);
+    this.bed = new AmbienceBed(this.ctx, this.bank, this.ears?.bed() ?? mapAudio(this.mapId).bed, this.mixer.ambience, fadeIn);
   }
 
   // ── Voice plumbing ─────────────────────────────────────────────────────────
@@ -117,7 +159,7 @@ export class SfxEngine {
     return new Voice(this.ctx, at ?? this.ctx.currentTime, gain);
   }
 
-  private commit(v: Voice, cat: VoiceCat): Voice {
+  commit(v: Voice, cat: VoiceCat): Voice {
     if (this.replayCents !== 0) {
       for (const s of v.srcs) {
         const d = (s as unknown as { detune?: AudioParam }).detune;
@@ -128,11 +170,133 @@ export class SfxEngine {
     return v;
   }
 
+  // ── Samples ────────────────────────────────────────────────────────────────
+  /** A sample to lay over a synthesised sound; undefined while it isn't loaded. */
+  private layer(name: SampleName, which?: number) {
+    const buf = this.samples.pick(name, which);
+    const s = sampleOf(name);
+    return buf ? { buf, gain: s.gain, rate: vary(1, s.vary) } : undefined;
+  }
+
+  private sampleVoice(name: SampleName, vol: number, at?: number, which?: number): Voice {
+    const v = this.voice(vol, at);
+    const l = this.layer(name, which);
+    if (l) v.sample(l.buf, v.t, l.rate).connect(v.gain(l.gain, v.out));
+    else standIn(v, this.bank, name);
+    return v;
+  }
+
+  /** A named sample at a place in the world. */
+  sampleAt(name: SampleName, x: number, y: number, z: number, vol = 1, at?: number) {
+    const { space, cat } = sampleOf(name);
+    const d = this.mixer.audible(x, y, z, space.max);
+    if (d < 0) return null;
+    const v = this.sampleVoice(name, vol, at);
+    this.mixer.spatial(v, x, y, z, d, space);
+    return this.commit(v, cat);
+  }
+
+  /** Somebody's case or car in the Drive-in: softer with every meter until nothing is left. */
+  lotAt(cue: CaseCue | CarCue, x: number, y: number, z: number, detail = 0, vol = 1, at?: number) {
+    const battle = cue in CASE_CUES;
+    const { file, which, level } = battle ? CASE_CUES[cue as CaseCue] : CAR_CUES[cue as CarCue];
+    const { space } = sampleOf(file);
+    const d = this.mixer.audible(x, y, z, space.max);
+    if (d < 0 || battle && !this.battles.near(x, z, d, this.ctx.currentTime)) return null;
+    const v = this.sampleVoice(file, vol * (level?.(detail) ?? 1) * Math.min(1, (space.max - d) / 10), at, which?.(detail));
+    this.mixer.spatial(v, x, y, z, d, space);
+    return this.commit(v, 'remote');
+  }
+
+  /** A rail striking the map: the recorded crack, and what the wall is made of. */
+  wallAt(stuff: Stuff, x: number, y: number, z: number, vol = 1, at?: number) {
+    const { space, cat } = sampleOf('impact');
+    const d = this.mixer.audible(x, y, z, space.max);
+    if (d < 0) return null;
+    const v = this.voice(vol, at);
+    const l = this.layer('impact');
+    if (l) v.sample(l.buf, v.t, l.rate).connect(v.gain(l.gain * 0.45, v.out));
+    wallHit(v, this.bank, stuff);
+    this.mixer.spatial(v, x, y, z, d, space);
+    return this.commit(v, cat);
+  }
+
+  /** …or without one: your own body, or the interface. */
+  sample(name: SampleName, vol = 1, at?: number) {
+    const v = this.sampleVoice(name, vol, at);
+    if (sampleOf(name).bus === 'hud') {
+      v.out.connect(this.mixer.hud);
+      return this.commit(v, 'hud');
+    }
+    this.mixer.toWorld(v, this.mixer.sendLo);
+    return this.commit(v, 'local');
+  }
+
+  /** Start a looped sample (at a place, or all around you). It fades in once its file is here. */
+  loop(name: SampleName, vol = 1, place?: { x: number; y: number; z: number }): LoopHandle {
+    const { set, gain, space } = sampleOf(name);
+    const g = this.ctx.createGain();
+    g.gain.value = 0;
+    const pan = place ? this.mixer.place(g, place.x, place.y, place.z, 0, space) : null;
+    if (!pan) g.connect(this.mixer.ambience);
+    let src: AudioBufferSourceNode | null = null;
+    let want = vol;
+    let stopped = false;
+    const ease = (v: number, sec: number) => {
+      const now = this.ctx.currentTime;
+      g.gain.cancelScheduledValues(now);
+      g.gain.setValueAtTime(g.gain.value, now);
+      g.gain.linearRampToValueAtTime(v * gain, now + sec);
+    };
+    void this.samples.load(set).then(() => {
+      const buf = this.samples.pick(name);
+      if (stopped || !buf) return;
+      src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      src.connect(g);
+      src.start();
+      ease(want, 0.4);
+    });
+    const handle: LoopHandle = {
+      volume: (v) => {
+        want = clamp(v, 0, 1);
+        if (src && !stopped) ease(want, 0.15);
+      },
+      move: (x, y, z) => {
+        if (!pan?.positionX) return;
+        pan.positionX.value = x;
+        pan.positionY.value = y;
+        pan.positionZ.value = z;
+      },
+      stop: (fade = 0.4) => {
+        if (stopped) return;
+        stopped = true;
+        this.loops.delete(handle);
+        ease(0, fade);
+        src?.stop(this.ctx.currentTime + fade + 0.02);
+      },
+    };
+    this.loops.add(handle);
+    return handle;
+  }
+
+  /** Your head is under water: the world goes dull and the tank hums. */
+  underwater(on: boolean) {
+    if (on === (this.under !== null)) return;
+    this.mixer.setUnderwater(on);
+    if (on) this.under = this.loop('water-under');
+    else {
+      this.under?.stop(0.25);
+      this.under = null;
+    }
+  }
+
   // ── Weapon ─────────────────────────────────────────────────────────────────
   /** Your own rail shot: full layered stereo discharge + room reverb. */
   railShot(vol = 1, at?: number) {
     const v = this.voice(vol, at);
-    railShot(v, this.bank, true, 1);
+    railShot(v, this.bank, true, 1, this.layer('rail'));
     this.mixer.toWorld(v, this.mixer.sendMid);
     return this.commit(v, 'self');
   }
@@ -171,9 +335,9 @@ export class SfxEngine {
   }
 
   // ── Hit / kill ─────────────────────────────────────────────────────────────
-  hitTick(headshot: boolean, vol = 1, at?: number) {
+  hitTick(headshot: boolean, vol = 1, at?: number, kind?: HitSound) {
     const v = this.voice(vol, at);
-    hitTick(v, this.bank, headshot);
+    hitTick(v, this.bank, headshot, kind);
     v.out.connect(this.mixer.hud);
     return this.commit(v, 'hud');
   }
@@ -181,7 +345,7 @@ export class SfxEngine {
   /** Kill confirm: the victim bursting (non-positional — it's your frag). */
   kill(headshot: boolean, vol = 1, at?: number) {
     const v = this.voice(vol, at);
-    gib(v, this.bank, headshot, 1);
+    robotBreak(v, this.bank, headshot, 1, this.layer('kill'));
     this.mixer.toWorld(v, this.mixer.sendLo);
     return this.commit(v, 'self');
   }
@@ -191,7 +355,7 @@ export class SfxEngine {
     const d = this.mixer.audible(x, y, z, GIB_3D.max);
     if (d < 0) return null;
     const v = this.voice(vol, at);
-    gib(v, this.bank, false, 0.5);
+    robotBreak(v, this.bank, false, 0.5);
     this.mixer.spatial(v, x, y, z, d, GIB_3D);
     return this.commit(v, 'impact');
   }
@@ -205,9 +369,18 @@ export class SfxEngine {
     return this.commit(v, 'self');
   }
 
+  /** The multi-kill ladder (`level` = kills in the chain) or a streak milestone (1..5). */
   medalSting(kind: StingKind, level: number, vol = 1, at?: number) {
     const v = this.voice(vol, at);
-    medalSting(v, kind, level);
+    if (kind === 'multi') multiSting(v, this.bank, level);
+    else streakSting(v, level);
+    v.out.connect(this.mixer.hud);
+    return this.commit(v, 'hud');
+  }
+
+  sting(name: StingName, vol = 1, at?: number) {
+    const v = this.voice(vol, at);
+    sting(v, this.bank, name);
     v.out.connect(this.mixer.hud);
     return this.commit(v, 'hud');
   }
@@ -224,21 +397,11 @@ export class SfxEngine {
     return star ? this.railShot(vol) : this.railAt(x, y, z, vol);
   }
 
-  /** A rail striking geometry (a miss), heard at the impact point. */
-  railImpactAt(x: number, y: number, z: number, vol = 1) {
-    const d = this.mixer.audible(x, y, z, GIB_3D.max);
-    if (d < 0) return null;
-    const v = this.voice(vol);
-    wallImpact(v, this.bank);
-    this.mixer.spatial(v, x, y, z, d, GIB_3D);
-    return this.commit(v, 'impact');
-  }
-
   /** A replayed frag: the gib + the killer's finisher accent (centred for the star, else 3D). */
   replayGib(x: number, y: number, z: number, style: string, headshot: boolean, star: boolean, vol = 1) {
     if (star) {
       const v = this.voice(vol);
-      gib(v, this.bank, headshot, 1);
+      robotBreak(v, this.bank, headshot, 1, this.layer('kill'));
       finisherAccent(v, this.bank, style);
       this.mixer.toWorld(v, this.mixer.sendLo);
       return this.commit(v, 'self');
@@ -246,7 +409,7 @@ export class SfxEngine {
     const d = this.mixer.audible(x, y, z, GIB_3D.max);
     if (d < 0) return null;
     const v = this.voice(vol);
-    gib(v, this.bank, false, 0.5);
+    robotBreak(v, this.bank, false, 0.5);
     finisherAccent(v, this.bank, style);
     this.mixer.spatial(v, x, y, z, d, GIB_3D);
     return this.commit(v, 'impact');
@@ -260,7 +423,7 @@ export class SfxEngine {
   localMove(kind: LocalMoveKind, a = 0, at?: number) {
     if (!Number.isFinite(a)) a = 0; // strengths feed AudioParams (non-finite throws)
     const t = at ?? this.ctx.currentTime;
-    const s = this.surface;
+    const s = this.ears?.floor(this.mixer.lx, this.mixer.ly, this.mixer.lz) ?? this.surface;
     let v: Voice;
     let send: GainNode | null = this.mixer.sendLo;
     switch (kind) {
@@ -316,10 +479,11 @@ export class SfxEngine {
   /** Remote player / bot movement event at their feet. `strength` = speed m/s. */
   remoteMove(kind: MotionEventKind, x: number, y: number, z: number, strength: number, at?: number) {
     if (!Number.isFinite(strength)) return null;
-    const opts = kind === 'step' ? STEP_3D : MOVE_3D;
+    const reach = kind === 'step' ? this.ears?.reach?.(x, y, z) ?? 1 : 1;
+    const opts = kind !== 'step' ? MOVE_3D : reach === 1 ? STEP_3D : { ...STEP_3D, ref: STEP_3D.ref! * reach, max: STEP_3D.max! * reach };
     const d = this.mixer.audible(x, y, z, opts.max);
     if (d < 0) return null;
-    const s = this.surface;
+    const s = this.ears?.floor(x, y, z) ?? this.surface;
     const t = at ?? this.ctx.currentTime;
     let v: Voice;
     switch (kind) {
@@ -361,8 +525,19 @@ export class SfxEngine {
     return this.commit(v, 'remote');
   }
 
+  /** Everything to silence, before the context closes. */
+  fadeOut(sec: number) {
+    const now = this.ctx.currentTime;
+    const p = this.mixer.out.gain;
+    p.setValueAtTime(p.value, now);
+    p.linearRampToValueAtTime(0, now + sec);
+  }
+
   dispose() {
     this.stopAmbience(0.05);
+    for (const l of [...this.loops]) l.stop(0.03);
+    this.under = null;
     this.charge = null;
+    this.samples.clear();
   }
 }

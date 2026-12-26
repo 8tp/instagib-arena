@@ -7,6 +7,11 @@ import {
   MAX_LOOK_DELTA_DEG,
   type KeybindAction,
 } from './constants';
+import type { Near } from '../pad/assist';
+import { padNow, type PadAct, type PadGame } from '../pad/now';
+import { byPad } from '../pad/touch';
+import { AimWatch } from './aim-kind';
+import { keptFresh, mouseKept } from './kept-mouse';
 import type { InputState } from './types';
 
 const MAX_LOOK_DELTA_RAD = (MAX_LOOK_DELTA_DEG * Math.PI) / 180;
@@ -24,7 +29,10 @@ const IS_CHROMIUM =
     false) ||
     (/Chrome\//.test(navigator.userAgent) && !/Firefox/.test(navigator.userAgent)));
 
-export class InputManager {
+// Look motion (radians) from the last drained frame to the instant of a press.
+export type LookMark = { yaw: number; pitch: number };
+
+export class InputManager implements PadGame {
   private state: InputState = {
     forward: false,
     back: false,
@@ -47,13 +55,28 @@ export class InputManager {
   // Multiplier on look sensitivity — Game sets this to currentFov/baseFov while
   // zoomed so aiming feel stays proportional as the FOV narrows.
   lookScale = 1;
-  private prevJump = false;
-  private prevDash = false;
-  private prevBoost = false;
-  private prevFire = false;
+  zoomT = 0; // how far in the zoom is, for a stick
+  // Press edges, latched when the event arrives and held until a sim tick reads
+  // them. Comparing held state tick to tick lost every press + release that fit
+  // between two ticks: a trackpad tap, or any quick click on a slow frame.
+  private pressed = { jump: false, dash: false, boost: false, fire: false };
   private accumYaw = 0;
   private accumPitch = 0;
+  // The look motion already accumulated when fire / boost was pressed, so the
+  // shot leaves along the aim the player clicked on, not the one a frame later.
+  private fireLook: LookMark | null = null;
+  private boostLook: LookMark | null = null;
+  // Somebody plays: the browser gave us the mouse, or they have a pad in their hands and
+  // need none. Everybody who asks "is this player playing?" is told this one answer.
   private locked = false;
+  private caught = false; // … the mouse
+  private byPad = false; // … the pad
+  readonly aim = new AimWatch(padNow.on ? 'pad' : 'keys'); // which of them turns the view
+  private freed = false; // by us, not by Esc or another window
+  pitch = 0; // the view's, for a pad's "look level"; Game keeps these two
+  list = false;
+  act: (what: PadAct) => void = () => {};
+  near: () => Near | null = () => null; // who a pad's help is about
   // While the chat composer is open, every game input (keys, look, fire) is
   // ignored so typing doesn't drive the player — keystrokes go to the focused
   // chat input instead. The chat key edge is latched separately.
@@ -65,10 +88,12 @@ export class InputManager {
   wantRawInput = DEFAULT_RAW_INPUT;
   rawInputActive = false;
   private rawInputSupported: boolean | undefined = undefined;
+  private byEvent = false; // an older browser: only an event says that it was refused
   private justLocked = false;
-  // KeyboardEvent.code → action, rebuilt by setBindings().
+  private handed = false; // from the last match's canvas, not caught anew
+  // KeyboardEvent.code / 'Mouse<button>' → action, rebuilt by setBindings().
   private codeToAction = new Map<string, KeybindAction>(
-    (Object.entries(DEFAULT_KEYBINDS) as [KeybindAction, string][]).map(([a, code]) => [code, a]),
+    (Object.entries(DEFAULT_KEYBINDS) as [KeybindAction, string][]).filter(([, code]) => code).map(([a, code]) => [code, a]),
   );
 
   constructor(
@@ -87,31 +112,35 @@ export class InputManager {
   // Pointer lock with raw, OS-acceleration-free input when available, falling
   // back to plain lock if the platform rejects unadjustedMovement.
   requestLock() {
-    if (!this.wantRawInput || this.rawInputSupported === false) {
-      this.canvas.requestPointerLock();
-      this.rawInputActive = false;
+    // Already captured: asking again makes Chromium announce the lock a second
+    // time, and the first movement after an announcement is thrown away. Every
+    // shot and boost is a click on the canvas, so that cost aim on each one.
+    if (document.pointerLockElement === this.canvas) return;
+    if (byPad()) {
+      this.byPad = true;
+      this.tell();
       return;
     }
-    const req = this.canvas.requestPointerLock({ unadjustedMovement: true }) as
-      | Promise<void>
-      | undefined;
+    if (!this.canvas.requestPointerLock) return; // an iPhone: the menu stays until a controller is back
+    this.handed = mouseKept() && !keptFresh();
+    if (!this.wantRawInput || this.rawInputSupported === false) return this.lockPlain();
+    const req = this.ask({ unadjustedMovement: true });
     if (!req) {
       // Older browsers: the options overload returns undefined, not a promise.
       this.rawInputSupported = false;
-      this.rawInputActive = false;
-      this.canvas.requestPointerLock();
+      this.lockPlain();
       return;
     }
     req
       .then(() => {
         this.rawInputSupported = true;
         this.rawInputActive = true;
+        if (!this.caught) this.onLock(); // a change of the mode alone is not announced
       })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'NotSupportedError') {
           this.rawInputSupported = false;
-          this.rawInputActive = false;
-          this.canvas.requestPointerLock();
+          this.lockPlain();
         } else {
           // No user gesture, security error, or unsupported environment — tell
           // the client so it can prompt instead of leaving a dimmed screen (#14).
@@ -120,12 +149,26 @@ export class InputManager {
       });
   }
 
+  private lockPlain() {
+    this.rawInputActive = false;
+    this.ask()?.catch(() => this.onLockError());
+  }
+
+  // Where the browser answers with a promise, that is the answer. Its error event says the
+  // same again, and Safari's also comes for the raw try, with the mouse caught by the plain one.
+  private ask(how?: { unadjustedMovement: boolean }) {
+    const answer = this.canvas.requestPointerLock(how) as Promise<void> | undefined;
+    this.byEvent = !answer;
+    return answer;
+  }
+
   setSensitivity(s: number) {
     this.sensitivity = Math.max(0.01, s);
   }
 
+  // Below 0: mouse forward looks down.
   setVertScale(v: number) {
-    this.vertScale = Math.max(0.05, v);
+    this.vertScale = Math.sign(v) * Math.max(0.05, Math.abs(v));
   }
 
   setRawInput(on: boolean) {
@@ -151,8 +194,11 @@ export class InputManager {
   // Drain the accumulated look delta. Called once per RENDERED frame (not the
   // fixed sim step) so camera rotation is as smooth as the display refresh —
   // critical for flick aim on 144Hz+ monitors. See Game.applyLook().
-  consumeLook(): { yawDelta: number; pitchDelta: number } {
-    const look = { yawDelta: this.accumYaw, pitchDelta: this.accumPitch };
+  // `fire` / `boost`: where in that motion the button was pressed, if it was.
+  consumeLook(): { yawDelta: number; pitchDelta: number; fire: LookMark | null; boost: LookMark | null } {
+    const look = { yawDelta: this.accumYaw, pitchDelta: this.accumPitch, fire: this.fireLook, boost: this.boostLook };
+    this.fireLook = null;
+    this.boostLook = null;
     this.accumYaw = 0;
     this.accumPitch = 0;
     return look;
@@ -164,23 +210,37 @@ export class InputManager {
     // sim step only consumes movement + button edges, so zero these here.
     s.yawDelta = 0;
     s.pitchDelta = 0;
-    s.jumpPressed = !this.prevJump && this.state.jump;
-    s.dashPressed = !this.prevDash && this.state.dash;
-    s.boostPressed = !this.prevBoost && this.state.boost;
-    s.firePressed = !this.prevFire && this.state.fire;
+    s.jumpPressed = this.pressed.jump;
+    s.dashPressed = this.pressed.dash;
+    s.boostPressed = this.pressed.boost;
+    s.firePressed = this.pressed.fire;
+    this.clearPresses();
     s.chatPressed = this.chatQueued; // one-shot: the chat key was tapped this frame
     this.chatQueued = false;
-    this.prevJump = this.state.jump;
-    this.prevDash = this.state.dash;
-    this.prevBoost = this.state.boost;
-    this.prevFire = this.state.fire;
     return s;
+  }
+
+  private clearPresses() {
+    this.pressed.jump = this.pressed.dash = this.pressed.boost = this.pressed.fire = false;
+  }
+
+  // A button / key went down or up. Every "down" is a press, even if the last
+  // "up" never reached us; key repeat only says it is still held.
+  private hold(action: 'jump' | 'dash' | 'boost' | 'fire', down: boolean, repeat = false) {
+    if (down && !repeat) {
+      this.pressed[action] = true;
+      const mark = { yaw: this.accumYaw, pitch: this.accumPitch };
+      if (action === 'fire') this.fireLook = mark;
+      else if (action === 'boost') this.boostLook = mark;
+    }
+    this.state[action] = down;
   }
 
   // Toggle chat-typing mode: the game ignores all input while on (and held keys
   // are cleared so movement doesn't stick), so keystrokes land in the chat box.
   setChatting(on: boolean) {
     this.chatting = on;
+    padNow.playing = this.locked && !on;
     if (on) this.clearKeys();
   }
 
@@ -192,6 +252,7 @@ export class InputManager {
     window.removeEventListener('mouseup', this.onMouseup);
     window.removeEventListener('contextmenu', this.onContextMenu);
     window.removeEventListener('blur', this.onBlur);
+    padNow.playing = false;
     document.removeEventListener('pointerlockchange', this.onLock);
     document.removeEventListener('pointerlockerror', this.onLockErrorEvent);
     if (document.pointerLockElement === this.canvas) document.exitPointerLock();
@@ -210,7 +271,7 @@ export class InputManager {
   }
 
   private onLockErrorEvent = () => {
-    this.onLockError();
+    if (this.byEvent) this.onLockError();
   };
 
   setBindings(binds: Record<KeybindAction, string>) {
@@ -221,59 +282,99 @@ export class InputManager {
     this.codeToAction = map;
   }
 
-  private onKeydown = (e: KeyboardEvent) => {
+  private onKeydown = (e: KeyboardEvent) => this.onDown(e, e.code, e.repeat);
+  private onKeyup = (e: KeyboardEvent) => this.onUp(e, e.code);
+
+  private onDown(e: Event, code: string, repeat = false) {
+    if (e.isTrusted) this.aim.other(performance.now()); // a pad presses keys too (pad/keys.ts)
     // While typing in chat, the game ignores everything — keystrokes belong to
     // the chat input. (The composer itself handles Enter/Esc.)
     if (this.chatting) return;
-    const action = this.codeToAction.get(e.code);
+    if (code === 'Escape' && this.byPad && !this.caught && !e.defaultPrevented) return this.free(); // no browser does it for a pad
+    const action = this.codeToAction.get(code);
     if (!action) return;
     // Scoreboard works regardless of lock (and always preventDefault so the
     // default Tab key never shifts focus); movement keys only while playing.
     if (action === 'scoreboard') {
+      // In the pause menu and on the results Tab goes from button to button.
+      if (!this.locked && document.querySelector('[role="dialog"]')) return;
       e.preventDefault();
       this.state.scoreboard = true;
       return;
     }
     if (!this.locked) return;
+    e.preventDefault();
     // Chat is an edge, not a held state — latch it for the next consume() and
     // don't let the key fall through to a movement action.
-    if (action === 'chat') {
-      this.chatQueued = true;
-      e.preventDefault();
-      return;
-    }
-    this.applyAction(action, true);
-    e.preventDefault();
-  };
+    if (action === 'chat') this.chatQueued = true;
+    else this.applyAction(action, true, repeat);
+  }
 
-  private onKeyup = (e: KeyboardEvent) => {
+  private onUp(e: Event, code: string) {
     if (this.chatting) return;
-    const action = this.codeToAction.get(e.code);
+    const action = this.codeToAction.get(code);
     if (!action) return;
     if (action === 'scoreboard') {
       e.preventDefault();
       this.state.scoreboard = false;
-      return;
-    }
-    if (action === 'chat') return;
-    this.applyAction(action, false);
-  };
+    } else if (action !== 'chat') this.applyAction(action, false);
+  }
 
-  private applyAction(action: KeybindAction, down: boolean) {
+  // ── A pad ──
+  // Asked right before the frame's look goes out, and then only while somebody plays.
+  readPad(dt: number) {
+    if (this.locked && !this.chatting) padNow.hands?.read(this, dt);
+  }
+  get zoomed(): boolean {
+    return this.state.zoom;
+  }
+  turn(yaw: number, pitch: number) {
+    this.aim.pad(performance.now());
+    this.accumYaw += yaw;
+    this.accumPitch += pitch;
+  }
+  walk(x: number, y: number) {
+    this.state.moveX = x;
+    this.state.moveY = y;
+  }
+  press(action: KeybindAction, down: boolean) {
+    this.applyAction(action, down);
+  }
+  // Whoever plays stops: the mouse is theirs again, and the menu has the pad.
+  free() {
+    const { byPad } = this;
+    this.byPad = false;
+    if (document.pointerLockElement) {
+      this.freed = this.caught;
+      document.exitPointerLock();
+    } else if (byPad) this.tell();
+  }
+  private tell() {
+    this.locked = padNow.playing = this.caught || this.byPad;
+    this.onLockChange(this.locked);
+    if (!this.locked) this.clearKeys();
+  }
+
+  private applyAction(action: KeybindAction, down: boolean, repeat = false) {
     switch (action) {
       case 'forward': this.state.forward = down; break;
       case 'back': this.state.back = down; break;
       case 'left': this.state.left = down; break;
       case 'right': this.state.right = down; break;
-      case 'jump': this.state.jump = down; break;
-      case 'dash': this.state.dash = down; break;
+      case 'jump': this.hold('jump', down, repeat); break;
+      case 'dash': this.hold('dash', down, repeat); break;
       case 'zoom': this.state.zoom = down; break;
       case 'scoreboard': this.state.scoreboard = down; break;
+      case 'fire':
+      case 'fireAlt': this.hold('fire', down, repeat); break;
+      case 'boost':
+      case 'boostAlt': this.hold('boost', down, repeat); break;
     }
   }
 
   private onMousemove = (e: MouseEvent) => {
-    if (!this.locked || this.chatting) return;
+    // A shaking table is no mouse that aims: pad/layer.ts says when it takes over.
+    if (!this.locked || this.chatting || padNow.on) return;
     // Some browsers emit one large spurious delta on the first event after
     // lock (cursor-warp leftover) — drop it.
     if (this.justLocked) {
@@ -292,18 +393,17 @@ export class InputManager {
     if (Math.abs(dyaw) > MAX_LOOK_DELTA_RAD || Math.abs(dpitch) > MAX_LOOK_DELTA_RAD) return;
     this.accumYaw += dyaw;
     this.accumPitch += dpitch;
+    this.aim.mouse(performance.now());
   };
 
   private onMousedown = (e: MouseEvent) => {
-    if (!this.locked || this.chatting) return;
-    if (e.button === 0) this.state.fire = true;
-    else if (e.button === 2) this.state.boost = true; // RMB → boost jump
+    if (this.locked) this.onDown(e, `Mouse${e.button}`);
   };
 
   private onMouseup = (e: MouseEvent) => {
-    if (this.chatting) return;
-    if (e.button === 0) this.state.fire = false;
-    else if (e.button === 2) this.state.boost = false;
+    // The side buttons would otherwise page the browser back out of the match.
+    if (this.locked && e.button > 2) e.preventDefault();
+    this.onUp(e, `Mouse${e.button}`);
   };
 
   // Suppress the browser context menu so RMB is a clean game input.
@@ -313,21 +413,26 @@ export class InputManager {
 
   private onBlur = () => {
     this.clearKeys();
+    // A mouse is freed by the browser when they go somewhere else; a pad isn't.
+    if (this.byPad) window.setTimeout(() => { if (this.byPad && !document.hasFocus()) this.free(); }, 250);
   };
 
   // Dev photo mode: behave as if the pointer were locked without a real lock
   // (automation can't grant one). Look deltas then come from setPlayerView().
   forceLocked() {
-    this.locked = true;
+    this.locked = padNow.playing = true;
     this.justLocked = true;
     this.onLockChange(true);
   }
 
   private onLock = () => {
-    this.locked = document.pointerLockElement === this.canvas;
-    if (this.locked) this.justLocked = true; // drop the first post-lock delta
-    this.onLockChange(this.locked);
-    if (!this.locked) this.clearKeys();
+    const was = this.caught;
+    this.caught = document.pointerLockElement === this.canvas;
+    if (this.caught && !was) this.justLocked = !this.handed; // drop the first post-lock delta
+    // Losing the mouse is the pause menu, but not for somebody with a pad in their hands.
+    if (!this.caught && (was || !padNow.on)) this.byPad = padNow.on && !this.freed;
+    this.freed = false;
+    this.tell();
   };
 
   private clearKeys() {
@@ -340,6 +445,11 @@ export class InputManager {
     this.state.boost = false;
     this.state.fire = false;
     this.state.zoom = false;
+    this.state.scoreboard = false; // a pad's buttons belong to the menu now: nobody would let go of it
+    this.state.moveX = this.state.moveY = 0;
+    this.clearPresses();
+    this.fireLook = null;
+    this.boostLook = null;
     this.accumYaw = 0;
     this.accumPitch = 0;
   }

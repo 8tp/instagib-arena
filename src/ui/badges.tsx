@@ -1,11 +1,17 @@
-/* ── Player badges: staff crown + verified blue check. Server-authoritative —
+import type { AimKind } from '../game/aim-kind';
+import { PAD_MARK } from './pad-mark';
+
+/* ── Player badges: staff crown + verified blue check + a controller for whoever aims with one. Server-authoritative —
    these components are purely presentational. Shown beside player names on the
    scoreboard, the leaderboard, and the playercard. (Extensible: future badges
    slot in here.) ── */
-export function VerifiedBadge({ size = 13 }: { size?: number }) {
+// They grow with the name beside them, and never get too small to tell apart.
+const SIZE = 'max(0.7em, 14px)';
+const box = { width: SIZE, height: SIZE };
+export function VerifiedBadge() {
   return (
     <svg
-      width={size} height={size} viewBox='0 0 24 24' role='img' aria-label='Verified'
+      style={box} viewBox='0 0 24 24' role='img' aria-label='Verified'
       className='inline-block shrink-0 align-[-0.15em]'
     >
       <title>Verified</title>
@@ -17,10 +23,10 @@ export function VerifiedBadge({ size = 13 }: { size?: number }) {
     </svg>
   );
 }
-export function AdminBadge({ size = 13 }: { size?: number }) {
+export function AdminBadge() {
   return (
     <svg
-      width={size} height={size} viewBox='0 0 24 24' role='img' aria-label='Staff'
+      style={box} viewBox='0 0 24 24' role='img' aria-label='Staff'
       className='inline-block shrink-0 align-[-0.15em]'
     >
       <title>Staff</title>
@@ -34,21 +40,32 @@ export function AdminBadge({ size = 13 }: { size?: number }) {
     </svg>
   );
 }
-// Crown (admin) then check (verified), placed to the right of a player name.
+// In the name's own color.
+const wide = { width: `calc(1.15 * ${SIZE})`, height: `calc(1.15 * ${SIZE})` }; // it is lower than it is wide
+function PadBadge() {
+  return (
+    <svg style={wide} viewBox='0 0 26 26' role='img' aria-label='Controller' className='inline-block shrink-0 align-[-0.15em]'>
+      <title>Controller</title>
+      <path d={PAD_MARK} fill='currentColor' fillRule='evenodd' />
+    </svg>
+  );
+}
+// Crown (admin), check (verified), controller, placed to the right of a player name.
 export function NameBadges({
   admin,
   verified,
-  size,
+  aim,
 }: {
   admin?: boolean;
   verified?: boolean;
-  size?: number;
+  aim?: AimKind;
 }) {
-  if (!admin && !verified) return null;
+  if (!admin && !verified && aim !== 'pad') return null;
   return (
-    <span className='inline-flex shrink-0 items-center gap-0.5'>
-      {admin && <AdminBadge size={size} />}
-      {verified && <VerifiedBadge size={size} />}
+    <span className='inline-flex shrink-0 items-center gap-[0.12em]'>
+      {admin && <AdminBadge />}
+      {verified && <VerifiedBadge />}
+      {aim === 'pad' && <PadBadge />}
     </span>
   );
 }

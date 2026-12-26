@@ -2,11 +2,9 @@ import { apiFetch } from '../backend';
 // Admin console data layer: typed GETs for the metrics endpoints (server/db.ts +
 // server/admin-metrics.ts) and the player search. Mutations stay on `econ`
 // (src/economy/api.ts). Every route is under /api/admin (requireAdmin).
-import { useEffect, useState } from 'react';
-import type { Tier } from '../game/items/types';
+import type { GameId } from '../game/casino/rules';
+import type { WeeklyId } from '../game/training/hud';
 import { econ, mockOn } from '../economy/api';
-
-export type Load<T> = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ok'; data: T };
 
 export async function getJSON<T>(url: string): Promise<{ ok: true; data: T } | { ok: false; message: string }> {
   try {
@@ -34,45 +32,7 @@ export async function postJSON<T>(url: string, body: object): Promise<T | null> 
   }
 }
 
-// Fetch-on-change with a retry handle. `key` changes refetch; stale responses are dropped.
-export function useLoad<T>(url: string | null, pick: (raw: unknown) => T): Load<T> & { retry: () => void } {
-  const [res, setRes] = useState<{ url: string | null; n: number; load: Load<T> }>({ url, n: 0, load: { state: 'loading' } });
-  const [n, setN] = useState(0);
-  useEffect(() => {
-    if (!url) return;
-    let live = true;
-    void getJSON<unknown>(url).then((r) => {
-      if (!live) return;
-      setRes({ url, n, load: r.ok ? { state: 'ok', data: pick(r.data) } : { state: 'error', message: r.message } });
-    });
-    return () => {
-      live = false;
-    };
-    // `pick` is a stable accessor at every call site.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, n]);
-  const load: Load<T> = res.url === url && res.n === n ? res.load : { state: 'loading' };
-  return { ...load, retry: () => setN((x) => x + 1) };
-}
-
 // ── Shapes (mirror the server) ──────────────────────────────────────────────
-export type MetricsWindow = { matches: number; activePlayers: number; newAccounts: number; logins: number };
-export type Overview = {
-  totalAccounts: number;
-  playersWithGames: number;
-  totalMatches: number;
-  onlineMatches: number;
-  totalKills: number;
-  totalDeaths: number;
-  globalAccuracy: number;
-  totalXp: number;
-  avgLifetimeDays: number;
-  stickiness: number;
-  windows: { day: MetricsWindow; week: MetricsWindow; month: MetricsWindow };
-};
-export type LiveCounts = { online: number; inMatch: number; rooms: number };
-export type Cohort = { date: string; size: number; d1: number; d7: number };
-export type WeekCohort = { start: string; size: number; active: number[] };
 export type MatchRow = {
   id: number;
   ts: number;
@@ -90,87 +50,20 @@ export type MatchRow = {
   partial?: boolean;
   mode: string | null;
 };
-export type PlayerRow = {
-  id: string;
-  userName: string;
-  level: number;
-  totalGames: number;
-  totalKills: number;
-  totalDeaths: number;
-  headshots: number;
-  bestAccuracy: number;
-  totalXp: number;
-  credits: number;
-  kd: number;
-  lastSeen: number;
-  createdAt: number;
-  admin: boolean;
-  verified: boolean;
-};
-export type EconFlows = {
-  faucet: number;
-  sink: number;
-  matchPayout: number;
-  salvage: number;
-  rewards: number;
-  grants: number;
-  caseSpend: number;
-  listingFees: number;
-  saleTax: number;
-  caseOpens: number;
-  marketSales: number;
-  marketVolume: number;
-  trades: number;
-  minted: number;
-};
-export type EconDay = EconFlows & { date: string; cases: Record<string, number> };
-export type EconomyMetrics = {
+// server/weekly.ts: weekStats, runsOf
+export type WeeklyStats = { week: number; id: WeeklyId; players: number; guests: number; runs: number; hidden: number; paid: number; bronze: number; silver: number; gold: number; star: number };
+export type WeeklyRun = { id: string; name: string; guest: number; score: number; medal: number; tries: number; at: number; ticks: number; late: number; parted: number | null; hidden: number; paid: number };
+
+// server/casino-book.ts, staffTable
+export type CasinoStaff = {
+  isOpen: boolean;
+  off: boolean; // CASINO=off: the switch does nothing
   days: number;
-  held: { credits: number; rolls: number; holders: number; items: number; listed: number; anomalous: number; tracked: number; killstreak: number; festive: number; staffMade: number };
-  cur: EconFlows;
-  prev: EconFlows;
-  series: EconDay[];
-  mintedByOrigin: { origin: string; n: number }[];
-  mintedByTier: { tier: Tier; n: number }[];
-  heldByTier: { tier: Tier; n: number }[];
-  topHeld: { def: string; n: number; anomalous: number }[];
+  games: { game: GameId; rounds: number; bet: number; paid: number; falls: number; pot: number | null }[];
+  wins: { at: number; id: string; name: string; game: GameId; staked: number; won: number; jackpot: boolean }[];
+  open: number;
 };
-export type EngagementTotals = { matches: number; onlineMatches: number; guestMatches: number; players: number; newAccounts: number; logins: number };
-export type EngagementDay = { date: string; dau: number; matches: number; guest: number; newAccounts: number; modes: Record<string, number> };
-export type EngagementMetrics = {
-  days: number;
-  dau: number;
-  wau: number;
-  mau: number;
-  cur: EngagementTotals;
-  prev: EngagementTotals;
-  series: EngagementDay[];
-  modes: { mode: string; n: number }[];
-  hours: number[];
-  topPlayers: { id: string; name: string; matches: number; wins: number; kills: number; deaths: number }[];
-  length: MatchLength;
-};
-export type MatchLength = {
-  measured: number;
-  avgMs: number | null;
-  prevAvgMs: number | null;
-  buckets: { label: string; n: number }[];
-  byMode: { mode: string; n: number; avgMs: number }[];
-};
-export type ConcurrencySample = { ts: number; online: number; inMatch: number; rooms: number };
-export type Concurrency = { since: number; hours: number; samples: ConcurrencySample[]; peak: ConcurrencySample | null; peak24h: ConcurrencySample | null };
-export type WeeklyChallengeStats = {
-  week: string;
-  participants: number;
-  runs: number;
-  winners: number;
-  bestTimeMs: number;
-  topKills: number;
-  replaysStored: number;
-  replayBytes: number;
-  map: string;
-  fragLimit: number;
-};
+export type OneSidedPair = { winner: string; winnerId: string; loser: string; loserId: string; games: number; wins: number; lastDay: string };
 
 // ── Players (combobox) ──────────────────────────────────────────────────────
 export type AdminPlayer = {

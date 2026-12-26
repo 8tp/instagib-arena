@@ -22,7 +22,28 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: npm run typecheck
-      - run: npm run test:security
-      - run: npm audit --audit-level=low
+      - run: npm test
+      # What we ship, high and critical only: a moderate advisory in a build tool
+      # must not block an unrelated fix.
+      - run: npm audit --omit=dev --audit-level=high
       - run: npm run build
       - run: npm run lint
+
+  # The image holds less than the repository, so only starting it shows that it can.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: docker build -t instagib .
+      - name: Start it with an empty data folder
+        run: |
+          mkdir empty
+          docker run -d --name game -p 8787:8787 -v "$PWD/empty:/app/data" instagib
+          for i in $(seq 60); do curl -fsS http://127.0.0.1:8787/api/health && up=yes && break; sleep 1; done
+          docker logs game
+          [ "$up" = yes ]
+          curl -fsS -o /dev/null http://127.0.0.1:8787/play
+      - run: docker stop game

@@ -3,13 +3,17 @@ import {
   BOT_HEADSHOT_THRESHOLD,
   BOT_HEIGHT,
   BOT_RADIUS,
+  HIT_HEIGHT,
+  HIT_RADIUS,
   BOT_RESPAWN_DELAY,
   DEFAULT_BOT_DIFFICULTY,
   type BotDifficulty,
 } from './constants';
 import type { ArenaMap } from './map';
-import { BotBrain, type BotTarget } from './bot-brain';
+import { BotBrain, type BotObjective, type BotTarget } from './bot-brain';
 import { navFor, pickSpawnPoint } from './bot-nav';
+import { noteSoloDeath, soloSpawn } from './spawns';
+import type { Medium } from './water/pool';
 import { CharacterAnimator, type CharacterAnimInput } from './character-anim';
 import { Character, skinColorFor } from './character/character';
 import { dyeById } from './dyes';
@@ -22,15 +26,17 @@ import {
   asV3,
   createTauntAura,
   emoteKindOfLook,
-  randomBotLoadout,
   resolveCosmetics,
   vfxHooks,
   type EyesLike,
   type TauntAuraLike,
 } from './look-runtime';
 import { emoteClip } from './emotes';
+import { fxFlags } from './fx/fx-settings';
 import { railgunFinishById, type KillEffectStyle } from './cosmetics';
 import type { Loadout } from './items/types';
+import { NameTag, type NameSide } from './name-tag';
+import { looksOfBot, nextBot } from './bot-looks';
 import type { BotState, EntityId, Vec3 } from './types';
 
 // The AI lives in bot-brain.ts (perception, aim, movement, tactics) over the
@@ -38,8 +44,6 @@ import type { BotState, EntityId, Vec3 } from './types';
 // headless. This module is the bot's body: model, animation, cosmetics.
 export type { BotTarget } from './bot-brain';
 export { pickFreeSpot, pickSpawnPoint } from './bot-nav';
-
-const BOT_NAMES = ['Vex', 'Razor', 'Strafe', 'Pyro', 'Vandal', 'Frost', 'Pulse', 'Echo'];
 
 // A bot's decision to fire this tick — resolved by Game against the world.
 export type BotFireIntent = { botId: string; botName: string; origin: Vec3; dir: Vec3; team: number | null };
@@ -56,60 +60,6 @@ const COMBATANT_MODEL: BotModel = Object.freeze({ kind: 'combatant' as const });
 // Resolves immediately. The URL (the old soldier.glb path) is ignored.
 export async function loadBotModel(_url?: string): Promise<BotModel | null> {
   return COMBATANT_MODEL;
-}
-
-function makeNameSprite(name: string, color = '#ffd1d8'): THREE.Sprite {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.font = 'bold 28px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const metrics = ctx.measureText(name);
-    const padding = 16;
-    const boxW = Math.min(canvas.width - 4, metrics.width + padding * 2);
-    const boxH = 40;
-    ctx.fillStyle = 'rgba(8,10,14,0.7)';
-    roundRect(ctx, (canvas.width - boxW) / 2, (canvas.height - boxH) / 2, boxW, boxH, 8);
-    ctx.fill();
-    ctx.strokeStyle = color;
-    ctx.globalAlpha = 0.4;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = color;
-    ctx.fillText(name, canvas.width / 2, canvas.height / 2 + 1);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const mat = new THREE.SpriteMaterial({
-    map: tex,
-    // Respect the depth buffer so nameplates are hidden when the bot is
-    // behind a wall — depthTest: true is the WebGL way to do simple
-    // occlusion without per-frame raycasts.
-    depthTest: true,
-    depthWrite: false,
-    transparent: true,
-  });
-  const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(2.0, 0.5, 1);
-  return sprite;
-}
-
-function roundRect(
-  ctx: CanvasRenderingContext2D,
-  x: number, y: number, w: number, h: number, r: number,
-) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
 }
 
 // Emissive-only highlight for plain MeshStandardMaterials (the capsule
@@ -138,8 +88,10 @@ export class Bot {
   state: BotState;
   group: THREE.Group;
   private readonly brain: BotBrain;
+  medium: Medium = null; // the water the bot may be in this tick (Deep End)
+  objective: BotObjective | null = null; // where the mode wants it (King of the Hill)
   private gear: BodyGear | null = null;
-  readonly loadout: Loadout = randomBotLoadout(); // random cosmetics for variety (solo)
+  readonly loadout: Loadout;
   private tauntLeft = 0;
   private streak = 0;
   private tauntAura: TauntAuraLike | null = null; // an Unusual emote's aura while it plays
@@ -161,14 +113,13 @@ export class Bot {
   private lastMap: ArenaMap | null = null; // for the gib floor probe (visual only)
   private fallbackBody: THREE.Mesh | null = null;
   private fallbackHead: THREE.Mesh | null = null;
-  private nameSprite: THREE.Sprite;
+  private readonly nameTag: NameTag;
   // The in-world nameplate (Game hides an enemy's plate for a frame when no
   // part of the body is in line of sight — see Game.gateEnemyPlates).
   get plate(): THREE.Sprite {
-    return this.nameSprite;
+    return this.nameTag.sprite;
   }
   private team: number | null = null; // TDM team (0/1); null in FFA/Duel — drives targeting + nameplate color
-  private nameColor = '#ffd1d8'; // current nameplate color (team-tinted in TDM)
 
   constructor(
     id: EntityId,
@@ -178,6 +129,7 @@ export class Bot {
     model: BotModel | null,
     difficulty: BotDifficulty = DEFAULT_BOT_DIFFICULTY,
   ) {
+    this.loadout = looksOfBot(name);
     this.brain = new BotBrain(id, spawn, difficulty);
     this.state = {
       id,
@@ -194,9 +146,8 @@ export class Bot {
       this.installFallback();
     }
 
-    this.nameSprite = makeNameSprite(name);
-    this.nameSprite.position.y = BOT_HEIGHT + 0.35;
-    this.group.add(this.nameSprite);
+    this.nameTag = new NameTag({ name, pointer: dyeById(this.loadout.dye?.d)?.a ?? skinColorFor(name) });
+    this.group.add(this.nameTag.sprite);
     this.group.position.set(spawn.x, spawn.y, spawn.z);
     scene.add(this.group);
     // LocomotionBlender (created in installModel) already starts in idle.
@@ -238,18 +189,22 @@ export class Bot {
       }
       this.state.respawnTimer -= dt;
       if (this.state.respawnTimer <= 0) {
-        const spot = pickSpawnPoint(map, enemies.filter((e) => e.id !== this.state.id).map((e) => e.pos));
+        const others = enemies.filter((e) => e.id !== this.state.id);
+        const foes = others.filter((e) => this.team == null || e.team !== this.team);
+        const spot = soloSpawn(map, foes.map((e) => ({ pos: e.pos, yaw: null })), others.map((e) => e.pos));
         this.brain.respawn(spot, map);
         this.state.pos = this.brain.pos;
         this.group.position.set(spot.x, spot.y, spot.z);
         this.state.alive = true;
         this.group.visible = true;
         this.anim?.respawn(this.group.position); // clear the gibs, back to idle
-        this.nameSprite.visible = !this.plateSuppressed;
+        this.plate.visible = !this.plateSuppressed;
       }
       return null;
     }
 
+    this.brain.medium = this.medium;
+    this.brain.objective = this.objective;
     const shot = this.brain.step(dt, map, enemies);
     this.state.pos = this.brain.pos;
     this.group.position.set(this.state.pos.x, this.state.pos.y, this.state.pos.z);
@@ -281,27 +236,18 @@ export class Bot {
     this.anim.update(ai);
   }
 
-  // TDM team assignment (null = FFA/Duel). `color` tints the nameplate so the
-  // player can tell allies (green) from foes (team color) — required since
-  // friendly fire is off. Rebuilds the name sprite with the new color.
-  setTeam(team: number | null, color = '#ffd1d8') {
+  // TDM team assignment (null = FFA/Duel): the armour's color, and whose side the
+  // name is on, so you can tell allies from foes (friendly fire is off).
+  setTeam(team: number | null, color?: string, side: NameSide | null = null) {
     this.team = team;
     this.brain.team = team;
     // TDM: the armour wears the team colour too (identification > highlight).
-    const look = team != null ? color : null;
+    this.nameTag.set({ side });
+    const look = team != null ? color ?? null : null;
     if (look !== this.teamLook) {
       this.teamLook = look;
       this.resolveLook();
     }
-    if (color === this.nameColor) return;
-    this.nameColor = color;
-    const next = makeNameSprite(this.state.name, color);
-    next.position.copy(this.nameSprite.position);
-    this.group.remove(this.nameSprite);
-    this.nameSprite.material.map?.dispose();
-    this.nameSprite.material.dispose();
-    this.nameSprite = next;
-    this.group.add(this.nameSprite);
   }
   getTeam(): number | null {
     return this.team;
@@ -324,6 +270,7 @@ export class Bot {
     if (!this.state.alive) return;
     this.state.alive = false;
     this.state.respawnTimer = BOT_RESPAWN_DELAY;
+    if (this.lastMap) noteSoloDeath(this.lastMap, this.state.pos);
     // Instagib: the body bursts into its armour chunks where it stood; step()
     // hides it once they've shrunk away. Capsule fallback: vanish at once.
     let floor: GibFloor = null;
@@ -333,7 +280,7 @@ export class Bot {
       if (y !== null && this.state.pos.y - y < 4) floor = { y };
     }
     if (!this.anim?.die(floor, style)) this.group.visible = false;
-    this.nameSprite.visible = false; // no floating name over the gibs
+    this.plate.visible = false; // no floating name over the gibs
   }
 
   isHeadshot(hitY: number): boolean {
@@ -360,14 +307,14 @@ export class Bot {
   bounds(): { min: Vec3; max: Vec3 } {
     return {
       min: {
-        x: this.state.pos.x - BOT_RADIUS,
+        x: this.state.pos.x - HIT_RADIUS,
         y: this.state.pos.y,
-        z: this.state.pos.z - BOT_RADIUS,
+        z: this.state.pos.z - HIT_RADIUS,
       },
       max: {
-        x: this.state.pos.x + BOT_RADIUS,
-        y: this.state.pos.y + BOT_HEIGHT,
-        z: this.state.pos.z + BOT_RADIUS,
+        x: this.state.pos.x + HIT_RADIUS,
+        y: this.state.pos.y + HIT_HEIGHT,
+        z: this.state.pos.z + HIT_RADIUS,
       },
     };
   }
@@ -394,7 +341,7 @@ export class Bot {
   private plateSuppressed = false;
   setPlateSuppressed(off: boolean) {
     this.plateSuppressed = off;
-    this.nameSprite.visible = !off && this.state.alive;
+    this.plate.visible = !off && this.state.alive;
   }
 
   get isTaunting(): boolean {
@@ -430,7 +377,7 @@ export class Bot {
     this.tauntAura = null;
   }
 
-  // Killstreak on the gun (sheen) — bots roll a random finish, some are killstreak-capable.
+  // Killstreak on the gun (sheen), for a finish that has one.
   setStreak(n: number) {
     if (n === this.streak) return;
     this.streak = n;
@@ -472,23 +419,23 @@ export class Bot {
       this.fallbackHead.geometry.dispose();
       (this.fallbackHead.material as THREE.Material).dispose();
     }
-    const smMat = this.nameSprite.material as THREE.SpriteMaterial;
-    smMat.map?.dispose();
-    smMat.dispose();
+    this.nameTag.dispose();
     this.anim?.dispose();
   }
 
   private installModel(_model: BotModel) {
     // The code-built combatant: one skinned mesh on a clean rig, the hat on
     // the helmet socket, the railgun in the right-hand socket.
-    const ch = new Character({ colorHex: skinColorFor(this.state.name) });
+    const ch = new Character({ colorHex: skinColorFor(this.state.name), far: true });
     this.group.add(ch.root);
     this.character = ch;
     this.gear = new BodyGear(ch.sockets.headTop);
     this.gear.setLooks(this.loadout);
     const cos = resolveCosmetics(this.loadout);
-    this.gun = attachRailgun(ch, railgunFinishById(cos.railgunFinish).data);
-    applyFinishLook(this.gun, this.loadout.finish);
+    const finish = railgunFinishById(cos.railgunFinish).data;
+    // Low spec: the finish's colours on the plain gun.
+    this.gun = attachRailgun(ch, fxFlags.low ? { ...finish, model: undefined } : finish, 'far');
+    applyFinishLook(this.gun, this.loadout.finish, this.loadout);
     // Gait, aim, gun hold, jumps/landings and gibs live in the animator — the
     // same one remote players use.
     this.anim = new CharacterAnimator(ch, { driveYaw: true, holdGun: true });
@@ -499,9 +446,9 @@ export class Bot {
   private resolveLook() {
     const ch = this.character;
     if (!ch) return;
-    if (this.teamLook) ch.setLook(this.teamLook, 'natural');
+    if (this.teamLook) ch.setLook(this.teamLook, 'team');
     else if (this.highlight) ch.setLook(this.highlight, 'highlight');
-    else ch.wearDye(dyeById(this.loadout.dye?.d), skinColorFor(this.state.name));
+    else ch.wearDye(dyeById(this.loadout.dye?.d), skinColorFor(this.state.name), this.state.name);
   }
 
   private installFallback() {
@@ -530,7 +477,7 @@ export class Bot {
       roughness: 0.35,
     });
     this.fallbackHead = new THREE.Mesh(headGeom, headMat);
-    this.fallbackHead.position.y = BOT_HEIGHT * BOT_HEADSHOT_THRESHOLD + 0.12;
+    this.fallbackHead.position.y = BOT_HEIGHT - BOT_RADIUS * 0.78; // its top at the top of the box
     this.fallbackHead.castShadow = true;
     this.group.add(this.fallbackHead);
   }
@@ -560,10 +507,12 @@ export class BotManager {
     // Build (or fetch) the map's nav graph now, during the countdown, rather
     // than on the first live tick.
     navFor(map);
-    const names = pickN(BOT_NAMES, count);
+    const names = new Set<string>();
     for (let i = 0; i < count; i++) {
       const spawn = pickSpawnPoint(map, [playerSpawn, ...this.bots.map((b) => b.state.pos)]);
-      const bot = new Bot(`bot-${i}`, names[i] ?? `Bot${i}`, spawn, scene, model, difficulty);
+      const name = nextBot(names) ?? `Bot${i}`;
+      names.add(name);
+      const bot = new Bot(`bot-${i}`, name, spawn, scene, model, difficulty);
       bot.initFacing(map);
       this.bots.push(bot);
     }
@@ -578,9 +527,11 @@ export class BotManager {
   // Steps every bot and returns the fire intents they produced this tick.
   // `enemies` should include the local player and all bots (each bot skips
   // itself); Game resolves the returned shots against the world.
-  step(dt: number, map: ArenaMap, enemies: BotTarget[], frozen = false): BotFireIntent[] {
+  // `medium` = the pool at this moment of the match (null on a dry map).
+  step(dt: number, map: ArenaMap, enemies: BotTarget[], frozen = false, medium: Medium = null): BotFireIntent[] {
     const intents: BotFireIntent[] = [];
     for (const b of this.bots) {
+      b.medium = medium;
       const intent = b.step(dt, map, enemies, frozen);
       if (intent) intents.push(intent);
       b.updateHat(dt);
@@ -592,13 +543,4 @@ export class BotManager {
     for (const b of this.bots) b.dispose(scene);
     this.bots.length = 0;
   }
-}
-
-function pickN<T>(arr: T[], n: number): T[] {
-  const copy = arr.slice();
-  const out: T[] = [];
-  for (let i = 0; i < n && copy.length > 0; i++) {
-    out.push(copy.splice(Math.floor(Math.random() * copy.length), 1)[0]);
-  }
-  return out;
 }

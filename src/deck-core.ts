@@ -6,7 +6,7 @@
 //  - the modal stack (only the topmost open dialog handles Esc / Tab)
 //  - the menu toast store + hook (rendered by <ToastStack /> in deck.tsx)
 
-import { useCallback, useEffect, useRef, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react';
 import { playUi, unlockUiAudio, type UiSoundName } from './game/audio';
 
 /* ── Motion ─────────────────────────────────────────────────────────────── */
@@ -20,8 +20,6 @@ export function prefersReducedMotion(): boolean {
   }
 }
 
-// Must match the .deck-modal-exit / .deck-toast-exit durations in index.css.
-export const MODAL_EXIT_MS = 140;
 export const TOAST_EXIT_MS = 140;
 
 /* ── UI sounds ──────────────────────────────────────────────────────────── */
@@ -57,68 +55,44 @@ export function uiSfx(name: UiSoundName | 'none') {
   if (name !== 'none') playUi(name);
 }
 
-// Spread onto any interactive element: hover blip + a click cue (fired in the
-// capture phase so it never interferes with the element's own onClick).
-export function sfxProps(sound: UiSoundName | 'none' = 'uiClick'): {
-  onPointerEnter: (e: ReactPointerEvent<HTMLElement>) => void;
-  onClickCapture?: () => void;
-} {
-  return {
-    onPointerEnter: uiHover,
-    onClickCapture: sound === 'none' ? undefined : () => playUi(sound),
-  };
-}
-
 /* ── Modal stack ────────────────────────────────────────────────────────── */
 
 // Every open dialog registers here on mount. Escape and the Tab focus trap are
 // only honoured by the topmost entry, so a nested modal (Settings → Feedback,
 // Weekly → replay viewer) never closes or fights the one under it.
-const modalStack: object[] = [];
-const modalListeners = new Set<() => void>();
-let modalDepth = 0;
+type Layer = { covers: boolean };
+const modalStack: Layer[] = [];
+const coverListeners = new Set<() => void>();
 
-function setModalDepth(n: number) {
-  if (n === modalDepth) return;
-  modalDepth = n;
-  for (const l of modalListeners) l();
-}
-
-export function useModalStack(): () => boolean {
-  const token = useRef<object | null>(null);
-  if (token.current === null) token.current = {};
-  useEffect(() => {
-    const t = token.current as object;
-    modalStack.push(t);
-    setModalDepth(modalStack.length);
-    return () => {
-      const i = modalStack.lastIndexOf(t);
-      if (i >= 0) modalStack.splice(i, 1);
-      setModalDepth(modalStack.length);
-    };
-  }, []);
-  return useCallback(() => modalStack[modalStack.length - 1] === token.current, []);
-}
-
-function subscribeModals(l: () => void) {
-  modalListeners.add(l);
+// Something opened; call the result when it closes.
+export function openLayer(layer: Layer): () => void {
+  modalStack.push(layer);
+  for (const l of [...coverListeners]) l();
   return () => {
-    modalListeners.delete(l);
+    const i = modalStack.lastIndexOf(layer);
+    if (i >= 0) modalStack.splice(i, 1);
+    for (const l of [...coverListeners]) l();
   };
 }
 
-const getModalOpen = () => modalDepth > 0;
+// Is a dialog, a first visit or a case being opened on top? News waits for it (notes.ts).
+export const covered = (): boolean => modalStack.some((l) => l.covers);
+export function onCover(fn: () => void): () => void {
+  coverListeners.add(fn);
+  return () => void coverListeners.delete(fn);
+}
 
-// True while any deck dialog is open anywhere — the live menu backdrop pauses
-// under a modal (it is mostly hidden by the dim sheet anyway).
-export function useAnyModalOpen(): boolean {
-  return useSyncExternalStore(subscribeModals, getModalOpen, getModalOpen);
+export function useModalStack(covers = false): () => boolean {
+  const [layer] = useState<Layer>(() => ({ covers }));
+  useEffect(() => openLayer(layer), [layer]);
+  return useCallback(() => modalStack[modalStack.length - 1] === layer, [layer]);
 }
 
 /* ── Menu toasts ────────────────────────────────────────────────────────── */
 
 export type ToastTone = 'plain' | 'ok' | 'warn' | 'err';
-export type ToastItem = { id: number; text: string; tone: ToastTone; leaving: boolean };
+// feat: an achievement, with the coins it gave.
+export type ToastItem = { id: number; text: string; tone: ToastTone; leaving: boolean; feat?: { coins: number } };
 
 const MAX_TOASTS = 4;
 let toastList: ToastItem[] = [];
@@ -136,7 +110,7 @@ function subscribeToasts(l: () => void) {
   };
 }
 
-function getToasts() {
+export function getToasts() {
   return toastList;
 }
 
@@ -145,12 +119,12 @@ function getToasts() {
 // to stay silent (e.g. when the triggering button already played one).
 export function toast(
   text: string,
-  opts: { tone?: ToastTone; ttl?: number; sound?: UiSoundName | 'none' } = {},
+  opts: { tone?: ToastTone; ttl?: number; sound?: UiSoundName | 'none'; feat?: { coins: number } } = {},
 ): number {
   const tone = opts.tone ?? 'plain';
   const id = nextToastId++;
   const ttl = opts.ttl ?? (tone === 'err' ? 4200 : 2600);
-  toastList = [...toastList.slice(-(MAX_TOASTS - 1)), { id, text, tone, leaving: false }];
+  toastList = [...toastList.slice(-(MAX_TOASTS - 1)), { id, text, tone, leaving: false, feat: opts.feat }];
   emitToasts();
   const sound = opts.sound ?? (tone === 'err' ? 'uiError' : tone === 'ok' ? 'uiConfirm' : 'modalOpen');
   uiSfx(sound);

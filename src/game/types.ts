@@ -1,4 +1,8 @@
+import type { TrainingHud } from './training/hud';
+import type { AimKind } from './aim-kind';
+import type { Twice } from './events';
 import type { GameMode } from './constants';
+import type { Loadout } from './items/types';
 
 export type Vec3 = { x: number; y: number; z: number };
 
@@ -20,10 +24,13 @@ export type InputState = {
   fire: boolean;
   firePressed: boolean;
   zoom: boolean; // held → narrow FOV
+  moveX?: number; // a stick: to the right and forward, at most 1 long. The keys go before it.
+  moveY?: number;
   scoreboard: boolean;
   chatPressed: boolean; // edge: the chat key was just pressed (open the composer)
   yawDelta: number;
   pitchDelta: number;
+  boostAim?: { yaw: number; pitch: number }; // the view when boost was pressed (default: the current view)
 };
 
 export type BotState = {
@@ -47,7 +54,12 @@ export type Medal =
   | 'dominating'
   | 'unstoppable'
   | 'godlike'
-  | 'comeback';
+  | 'comeback'
+  // Six kills in a chain and up.
+  | 'overload'
+  | 'meltdown'
+  | 'blackout'
+  | 'extinction';
 
 export type MedalTier = 'multi' | 'streak' | 'special';
 
@@ -68,16 +80,21 @@ export type PlayerScore = {
   // Known for the local player + (online) remotes; absent for offline bots.
   hat?: string;
   emote?: string;
+  looks?: Loadout; // everything they wear, when known (the podium dresses from it)
   // Equipped title flair text ('' / undefined = none). Shown under the name on
   // the scoreboard; broadcast for online players, local for the player themself.
   title?: string;
   // Equipped nameplate-colour cosmetic id (e.g. 'name.gold'); tints the scoreboard name.
   nameColor?: string;
+  // Their name font id; undefined = the usual one.
+  nameFont?: string;
   // Round-trip ping (ms) for online players; undefined for bots / offline.
   ping?: number;
   // Account moderation flags (online only): staff badge + verified blue check.
   admin?: boolean;
   verified?: boolean;
+  aim?: AimKind; // what they aim with; undefined: mouse and keys
+  bot?: boolean; // run by the server, not a person (online)
 };
 
 // Duel HUD: round number + each side's round wins.
@@ -86,6 +103,8 @@ export type KillfeedEntry = {
   killer: string;
   killerLocal: boolean;
   victim: string;
+  killerFont?: string; // name fonts, when not the usual one
+  victimFont?: string;
   weapon: 'rail';
   special: 'mid-air' | 'headshot' | null;
   remaining: number;
@@ -107,6 +126,7 @@ export type ToastEntry = {
 export type ChatLine = {
   id: number;
   name: string;
+  font?: string; // their name font
   text: string;
   admin: boolean;
   verified: boolean;
@@ -121,6 +141,7 @@ export type BannerState = {
   subtitle?: string;
   remaining: number;
   total: number;
+  quiet?: boolean; // only for captions and screen readers: the screen shows it another way
 };
 
 export type HitMarker = {
@@ -137,7 +158,11 @@ export type KillConfirm = {
   headshot: boolean;
   remaining: number;
   total: number;
+  xp?: KillXpPart[]; // what it paid, by reason; absent when nothing says so (an older server)
+  twice?: Twice; // and what an event doubles of it
 };
+// One reason a kill paid XP (kill-xp.ts).
+export type KillXpPart = { why: 'kill' | 'streak' | Medal; xp: number };
 
 // Brief full-screen confirmation pulse when YOU score a kill (edge vignette, so
 // it never covers the crosshair). Tinted amber for headshots, cyan otherwise.
@@ -161,18 +186,41 @@ export type CardPayload = {
   title?: string; // equipped title flair text ('' = none); ownership-checked server-side
   verified?: boolean; // blue verified check (server-set from the account)
   admin?: boolean; // staff badge (server-set from the account)
+  aim?: AimKind; // what they aim with in this match
+  // The rest of the outfit (card-parts.ts ids), server-checked. Absent = plain.
+  border?: string;
+  fx?: string;
+  emblem?: string;
+  font?: string; // name font id
+  nameColor?: string; // name colour id
+  pins?: string[]; // up to 3 achievement ids
 };
+
+// A player as the replays' overlays (ui/replay-cards.tsx) name them.
+export type ReplayStar = {
+  id: string;
+  name: string;
+  nameColor?: string; // CSS colour, when they own one
+  color: string; // '#rrggbb', what their robot is painted in
+  bot: boolean;
+  kills: number; // this match
+  card: CardPayload;
+};
+
+// A small drawing of a player: a canvas (which the server, also reading this file,
+// has no word for). ui/player-plate.tsx `Drawn` shows it.
+export type Picture = { readonly width: number; readonly height: number };
+
+// Where an overlay is in its life, for its motion: coming in, standing, over a
+// running replay, going out.
+export type ReplayBeat = 'enter' | 'hold' | 'clip' | 'leave';
 
 export type KillcamState = {
   killerId: string;
-  killerName: string;
+  killer: ReplayStar;
   deathPos: Vec3;
   remaining: number;
   total: number;
-  killerCard?: CardPayload; // the killer's playercard (shown on the death screen)
-  // What the killer was holding (from their equipped Looks): the gun with its
-  // qualities and their finisher — shown on the killcam card when known.
-  killerKit?: { weapon: string; weaponKills?: number; finisher: string };
 };
 
 export type NetStatus = 'off' | 'idle' | 'connecting' | 'open' | 'closed' | 'error';
@@ -182,43 +230,41 @@ export type NetStatus = 'off' | 'idle' | 'connecting' | 'open' | 'closed' | 'err
 // (already converted to the local Date.now() clock).
 export type MapVoteState = {
   options: string[]; // mapIds on the ballot
+  modes?: GameMode[]; // what is played on each; missing: this room's mode
   endsAtClient: number; // Date.now()-domain deadline
   durationMs: number;
   counts: Record<string, number>; // mapId → votes
   myVote: string | null;
+  by?: Record<string, string>; // scoreboard id → the map they picked (online)
 };
 
-// "Play of the Match" cinematic state. While non-null the end-of-match replay
-// is playing in the live 3D scene (camera taken over by the ReplayPlayer) and
-// the results/podium/vote overlays are suppressed in React until it clears.
+// The end-of-match cinematic (replay-cinematic.ts). While non-null it has the 3D
+// picture, and the results/podium/vote overlays wait in React until it clears.
 export type PomState = {
-  // Sequence: slow-mo of the final blow → VICTORY/DEFEAT card → Play of the Match.
-  phase: 'finale' | 'verdict' | 'potg';
-  won: boolean; // drives the VICTORY/DEFEAT card
-  star: string; // star player's name
-  label: string; // headline, e.g. "TRIPLE KILL"
-  subLabel?: string; // e.g. "3 KILLS"
-  remaining: number; // seconds left in the clip (drives the auto-advance bar)
-  total: number; // clip duration in seconds
-  // Bumps each time the POV star scores a kill during the replay, so the overlay
-  // can flash a hit-marker (clarifies what's happening). `hitHeadshot` colours it.
+  id: number; // one per part: the overlay's entrance animations key off it
+  // tail = the last live moments; finale = the match-ending shot; winner = who won;
+  // intro, potg, outro = the play of the game: portrait, play, last frame.
+  phase: 'tail' | 'finale' | 'winner' | 'intro' | 'potg' | 'outro';
+  beat: ReplayBeat;
+  // A team won: which, and the final totals [red, blue]. `star` is its best player.
+  team: { side: number; scores: [number, number] } | null;
+  star: ReplayStar | null; // whose shot, portrait or play it is (null in the tail)
+  // Who is hit in this part, in order: the overlay strikes one out per hit. `head`:
+  // their picture, once there is one.
+  targets: { id: string; head: Picture | null }[];
+  // Bumps each time the star scores a kill in the play, so the overlay can flash
+  // a hit-marker and strike the next head out. `hitHeadshot` colours it; `hitChain`
+  // = how many came in one go (1 = a lone kill), for the kill badge.
   hitId: number;
   hitHeadshot: boolean;
-  // The star's kills in this clip: the overlay shows one tick per kill, lit as
-  // each one lands (hitId counts the landed ones).
-  killTotal?: number;
-  // The star's own crosshair (share-code; '' = draw the viewer's): online players echo theirs.
-  crosshairCode?: string;
-  // The star's setup for the Play of the Match title card (from their recorded Looks).
-  kit?: {
-    weapon: string;
-    weaponKills?: number;
-    finisher: string;
-    title: string;
-    cardBg: string;
-    cardAccent: string;
-    nameColor: string;
-  };
+  hitChain: number;
+  outside: boolean; // the picture has left the star's eyes: no crosshair
+  crosshairCode: string; // the star's own (share-code; '' = draw the viewer's)
+  // Their own intro (src/game/intros) has the whole picture: the side their name comes in at,
+  // whether it is there yet, and whether it has its own music.
+  opening?: { side: 'left' | 'right'; named: boolean; music: boolean };
+  remaining: number; // seconds left in this part
+  total: number;
 };
 
 // Live net diagnostics for the in-match debug overlay (toggle). Read-only — used
@@ -278,6 +324,11 @@ export type HudState = {
   localTeam: number | null; // your team index in TDM; null otherwise
   // TDM team frag totals [red, blue]; null outside TDM.
   teamScores: [number, number] | null;
+  // Online: the score this match is played to and what is left on its clock
+  // (null = not running). Overtime = time is up on a tie, the next kill that
+  // breaks it wins. Null offline and in ranked's clockless race.
+  match: { limit: number; secondsLeft: number | null; overtime: boolean } | null;
+  hill: HillHud | null; // King of the Hill; null in every other mode
   // Training-range live stats; null outside the training range.
   training: TrainingHud | null;
   // Play of the Match cinematic; non-null → replay playing, results deferred.
@@ -289,6 +340,29 @@ export type HudState = {
   // Spectator HUD: who you're watching + the roster you can cycle through, and
   // the watched player's crosshair (share-code). null when not spectating.
   spectator: SpectatorHud | null;
+  hub: HubHud | null; // the Plaza; null in every match
+};
+
+// `facing`: the person within 3 m you are looking at. `bot`: one of ours, who lives there
+// (hub/residents.ts); else `id` is the connection's, as in HubPerson.
+// `trading`: with a window open; you stand, and the picture shows both of you.
+// `seat`: the machine you sit at, by its number in HubPlaces.seats: the mouse is free and its
+// window belongs there. `before`: the free one you could sit down at.
+// trading: a window has the mouse (a trade, a battle, a car). spot: of the market, before you.
+export type HubHud = { third: boolean; trading: boolean; spot: number | null; seat: { n: number; game: string } | null; before: { n: number; game: string } | null; facing: { id: string; name: string; bot: boolean } | null };
+
+// Whose the hill is and how long it stays there.
+export type HillHud = {
+  id: string; // of the hill
+  by: string | null; // on the scoreboard; null: nobody's
+  team: number | null; // whose, in a team match
+  mine: boolean; // yours, or your team's
+  contested: boolean;
+  color: string; // of everything about it on this screen; the other half of it while contested
+  rival: string;
+  secondsLeft: number;
+  next: boolean; // the next one shows
+  here: boolean; // you stand on it
 };
 
 export type SpectatorHud = {
@@ -300,65 +374,4 @@ export type SpectatorHud = {
   crosshairCode: string; // watched player's crosshair share-code ('' = default)
 };
 
-export type TrainingHud = {
-  // Free-practice stats (only count while no challenge runs).
-  shots: number;
-  hits: number;
-  destroyed: number;
-  streak: number;
-  bestStreak: number;
-  accuracy: number; // 0..1
-  elapsed: number; // seconds
-  challenge: TrainingChallengeHud | null; // a challenge counting down / running
-  result: TrainingResultHud | null; // the last finished run (cleared after a few seconds)
-  notice: string | null; // short-lived line: "Left the firing line — cancelled"
-  pop: TrainingPopHud | null; // the last target kill (popup under the crosshair)
-};
-
-// A target kill: "+1" plus the reaction time (Flick) or HEADSHOT, and the
-// current streak. A new key per kill restarts the popup's CSS animation.
-export type TrainingPopHud = {
-  key: number;
-  label: string; // "+1", "HEADSHOT", "+2" (a rail through two)
-  ms: number | null; // Flick: time from the target popping up to the kill
-  streak: number; // kills in a row without a miss
-  headshot: boolean;
-};
-
-export type TrainingChallengeId = 'flick' | 'strafers' | 'course' | 'gauntlet';
-
-export type TrainingChallengeHud = {
-  id: TrainingChallengeId;
-  name: string;
-  kind: 'aim' | 'race';
-  phase: 'countdown' | 'running';
-  countdown: number; // whole seconds left before GO (3, 2, 1)
-  time: number; // aim: seconds left; race: seconds elapsed (tenths)
-  hits: number; // targets destroyed (a rail through two counts two)
-  shots: number;
-  landed: number; // shots that hit at least one target (accuracy = landed / shots)
-  gate: number; // race: gates passed
-  gates: number;
-  split: number | null; // race: seconds vs your best at the last gate (− = ahead)
-  targetsLeft: number | null; // gauntlet: targets still standing
-  missed: number | null; // flick: targets that timed out before you hit them
-  streak: number; // aim: kills in a row without a miss
-  best: number | null; // your best score (hits, or seconds for races)
-};
-
-export type TrainingResultHud = {
-  key: number; // changes per result (animation key)
-  id: TrainingChallengeId;
-  name: string;
-  kind: 'aim' | 'race';
-  score: number; // hits, or total seconds for races
-  hits: number;
-  shots: number;
-  landed: number;
-  penalty: number; // seconds added (Gauntlet)
-  avgMs: number | null; // flick: mean reaction time over the run's kills
-  missed: number | null; // flick: targets that timed out
-  bestStreak: number; // aim: longest run of kills without a miss
-  best: number | null; // best BEFORE this run
-  newBest: boolean;
-};
+export type { TrainingHud } from './training/hud';

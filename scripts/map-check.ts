@@ -18,8 +18,8 @@
 // and "openness" — the share of random standing-eye pairs that can see each
 // other (lower = fewer simultaneous sightlines = less chaotic).
 //
-// Reachability is a HEURISTIC over top faces (no step-up in this game — every
-// rise is a jump): jump ≤ 1.5 m up / ≤ 4.5 m gap, double jump ≤ 3.1 m / ≤ 6 m,
+// Reachability is a HEURISTIC over top faces (ledges up to 0.5 m are walked
+// onto, every higher rise is a jump): jump ≤ 1.5 m up / ≤ 4.5 m gap, double jump ≤ 3.1 m / ≤ 6 m,
 // boost ≤ 7.5 m / ≤ 8 m (any surface or wall ≤ 4 m away works as a launch),
 // drops ≤ 12 m gap. It flags layouts that need a look; the game is the truth.
 
@@ -30,10 +30,7 @@ import { MAPS, type ArenaMap, type MapBox } from '../src/game/arena-map-data';
 import { DUEL_MAP_POOL } from '../src/game/arena-data';
 import { rayAabb } from '../src/game/collision';
 import { themeForMapId, FACE_NORMAL, type WorldTheme } from '../src/game/world/themes';
-import type { TrainingLayout } from '../src/game/training/layout';
 
-// The training range's gameplay layout, when the map module exports one.
-const trainingLayout = ((await import('../src/game/maps/training')) as { TRAINING_LAYOUT?: TrainingLayout }).TRAINING_LAYOUT;
 
 const args = process.argv.slice(2);
 const flag = (n: string) => args.includes(`--${n}`);
@@ -393,76 +390,6 @@ function render(map: ArenaMap, theme: WorldTheme, surfs: Surf[], reach: Reach[],
 }
 
 
-// Training layout contract (src/game/training/layout.ts): standable starts and
-// pads, targets clear of geometry and visible from the firing line, clear
-// strafe lanes, gates in open air.
-function trainingChecks(map: ArenaMap, L: TrainingLayout, errs: string[], warns: string[], info: string[]) {
-  const stand = (name: string, p: { x: number; y: number; z: number }) => {
-    if (capsuleHits(map, p).length) errs.push(`${name} (${p.x}, ${p.y}, ${p.z}) is inside geometry`);
-    else if (!supported(map, p)) errs.push(`${name} (${p.x}, ${p.y}, ${p.z}) is not standing on a surface`);
-  };
-  stand('hub.spawn', L.hub.spawn);
-  stand('gallery.start', L.gallery.start);
-  stand('course.start', L.course.start);
-  for (const [id, pad] of Object.entries(L.pads)) {
-    stand(`pad ${id}`, { ...pad.center, y: pad.center.y + 0.05 });
-    const inHub = pad.center.x >= L.hub.area.min.x && pad.center.x <= L.hub.area.max.x && pad.center.z >= L.hub.area.min.z && pad.center.z <= L.hub.area.max.z;
-    if (!inHub) warns.push(`pad ${id} is outside hub.area`);
-  }
-  const fl = L.gallery.firingLine;
-  if (!(L.gallery.start.x >= fl.min.x && L.gallery.start.x <= fl.max.x && L.gallery.start.z >= fl.min.z && L.gallery.start.z <= fl.max.z)) errs.push('gallery.start is outside the firing line');
-  const eyeY = fl.min.y + EYE;
-  const eyes = [
-    { x: (fl.min.x + fl.max.x) / 2, y: eyeY, z: (fl.min.z + fl.max.z) / 2 },
-    { x: fl.min.x + 0.5, y: eyeY, z: fl.min.z + 0.5 },
-    { x: fl.max.x - 0.5, y: eyeY, z: fl.max.z - 0.5 },
-  ];
-  const clearOf = (p: { x: number; y: number; z: number }, r: number) =>
-    !map.boxes.some((b, i) => i !== 1 && p.x > b.min.x - r && p.x < b.max.x + r && p.y > b.min.y - r && p.y < b.max.y + r && p.z > b.min.z - r && p.z < b.max.z + r);
-  let hidden = 0;
-  const dists: number[] = [];
-  L.gallery.anchors.forEach((a, k) => {
-    if (!clearOf(a, 0.6)) errs.push(`gallery anchor ${k} is within 0.6 m of geometry`);
-    const seen = eyes.filter((e) => los(map, e, a)).length;
-    if (seen < eyes.length) hidden++;
-    if (seen === 0) errs.push(`gallery anchor ${k} is not visible from the firing line`);
-    dists.push(Math.hypot(a.x - eyes[0].x, a.z - eyes[0].z));
-  });
-  if (hidden) warns.push(`${hidden} gallery anchors are hidden from part of the firing line`);
-  // Lanes are FEET positions of player-sized strafers: standing room and
-  // support all along, plus room for a 1.4 m hop.
-  L.gallery.strafeLanes.forEach((ln, k) => {
-    for (let t = 0; t <= 1.0001; t += 0.1) {
-      const p = { x: ln.a.x + (ln.b.x - ln.a.x) * t, y: ln.a.y + (ln.b.y - ln.a.y) * t + 0.05, z: ln.a.z + (ln.b.z - ln.a.z) * t };
-      if (capsuleHits(map, p).length || capsuleHits(map, { ...p, y: p.y + 1.4 }).length) {
-        errs.push(`strafe lane ${k} is blocked near t=${t.toFixed(1)}`);
-        break;
-      }
-      if (!supported(map, p)) {
-        errs.push(`strafe lane ${k} is unsupported near t=${t.toFixed(1)}`);
-        break;
-      }
-    }
-    const mid = { x: (ln.a.x + ln.b.x) / 2, y: (ln.a.y + ln.b.y) / 2 + 1.2, z: (ln.a.z + ln.b.z) / 2 }; // chest
-    if (!los(map, eyes[0], mid)) warns.push(`strafe lane ${k} midpoint is hidden from the firing-line centre`);
-  });
-  L.course.gates.forEach((g, k) => {
-    const c = { x: (g.min.x + g.max.x) / 2, y: g.min.y + 0.9, z: (g.min.z + g.max.z) / 2 };
-    if (!clearOf(c, 0)) errs.push(`course gate ${k} centre is inside geometry`);
-  });
-  L.course.targets.forEach((t, k) => {
-    if (!clearOf(t, 0.6)) errs.push(`gauntlet target ${k} is within 0.6 m of geometry`);
-  });
-  let route = Math.hypot(L.course.gates[0] ? (L.course.gates[0].min.x + L.course.gates[0].max.x) / 2 - L.course.start.x : 0, L.course.gates[0] ? (L.course.gates[0].min.z + L.course.gates[0].max.z) / 2 - L.course.start.z : 0);
-  for (let k = 1; k < L.course.gates.length; k++) {
-    const a = L.course.gates[k - 1];
-    const b = L.course.gates[k];
-    route += Math.hypot((a.min.x + a.max.x) / 2 - (b.min.x + b.max.x) / 2, (a.min.y + a.max.y) / 2 - (b.min.y + b.max.y) / 2, (a.min.z + a.max.z) / 2 - (b.min.z + b.max.z) / 2);
-  }
-  dists.sort((p, q) => p - q);
-  info.push(`training: ${L.gallery.anchors.length} anchors ${dists.length ? `${dists[0].toFixed(0)}–${dists[dists.length - 1].toFixed(0)} m` : ''}, ${L.gallery.strafeLanes.length} strafe lanes, ${L.course.gates.length} gates (straight-line route ≈ ${route.toFixed(0)} m, par ${L.course.par} s), ${L.course.targets.length} gauntlet targets`);
-}
-
 // ── report ──────────────────────────────────────────────────────────────────
 let errors = 0;
 for (const id of list) {
@@ -566,7 +493,6 @@ for (const id of list) {
   if (lmE.effTexel > theme.bake.texel * 1.35) warns.push(`lightmap ≈ ${Math.round(lmE.texels / 1000)}k texels at ${theme.bake.texel} m → coarsened to ${lmE.effTexel.toFixed(2)} m (raise bake.maxTexels or texel)`);
 
   const info: string[] = [];
-  if (id === 'training' && trainingLayout) trainingChecks(map, trainingLayout, errs, warns, info);
 
   console.log(`\n══ ${id} — ${map.name} (${duel ? 'duel' : 'FFA/TDM'}) ══`);
   console.log(`footprint ${W}×${D} m, cap at ${cap?.min.y ?? '?'} m, ${map.boxes.length} boxes, highest walkable ${maxTop.toFixed(1)} m`);

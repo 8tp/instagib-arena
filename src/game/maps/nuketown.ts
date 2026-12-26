@@ -1,8 +1,9 @@
 import type { ArenaMap } from '../arena-map-data';
 import { B, C, shell, slab, spawnAt, steps, sym, symPoints, type MapBox } from './kit';
 
-// "Nuketown" — a cul-de-sac at golden hour, 96 × 72 m, open sky (cap 28 m).
-// A LAYOUT homage to CoD's Nuketown, built from boxes (flat roofs only).
+// "Cul-de-sac" — a dead-end street at golden hour, 96 × 72 m, open sky (cap
+// 28 m), built from boxes (flat roofs only). The id stays 'nuketown', its old
+// name: saved settings, replays and match records refer to it.
 //
 //   z −36 ┌───────────────────── DEAD END (cul-de-sac) ─────────────────────┐
 //         │ RV   fence│ pump 5.5   WATER TOWER catwalk 11 / tank 16  pump  │
@@ -15,7 +16,7 @@ import { B, C, shell, slab, spawnAt, steps, sym, symPoints, type MapBox } from '
 //         │ SOUTH GARDEN  treehouse 6, shed 3│ crates   │                    │
 //   z +36 └──────────────── BILLBOARD catwalk 6 (road mouth) ───────────────┘
 //
-// Architecture mirrors across x = 0 (green house west, yellow house east);
+// Architecture mirrors across x = 0 (brick-red house west, slate-blue house east);
 // the street vehicles are point-symmetric (bus SW ↔ truck NE, crates SE ↔
 // NW, car ↔ car). Tiers: 0 street/yards/rooms · 1.5–3.6 vehicles, sheds ·
 // 4.5–6 upper floors, balconies, garage roofs, pump houses, treehouse,
@@ -168,6 +169,10 @@ function yards(): MapBox[] {
     C(-29, 23, 1.6, 1.6, 0, 5.5, 'trunk'),
     slab(-32, 20, -26, 26, 6, 'treehouse'),
     B(-32, 6, 23.5, -29.5, 8.6, 26, 'hut'),
+    // its lookout by the road: 9 m off the end of the billboard catwalk (18 m
+    // of run-up), the map's speed gap; a short hop back to the treehouse
+    C(-20, 30.75, 1.2, 1.2, 0, 5.5, 'trunk'),
+    slab(-22, 28.5, -18, 33, 6, 'treehouse'),
     C(-22.5, 21, 3.5, 4, 0, 3, 'shed'),
     // front lawn hedge + driveway car
     C(-12, 5, 1.2, 7, 0, 1.1, 'hedge'),
@@ -232,12 +237,12 @@ export const NUKETOWN: ArenaMap = (() => {
     S(-29, -6), // kitchen
     S(-26, 3, L2), // upper floor
     S(-25, -16.5), // garage
-    S(-27.6, 21.6, 6), // treehouse deck
+    S(-25, 25), // south garden, below the treehouse
     S(-40, 28), // south garden
     S(-36, -29), // dead-end corner
   ], 'x');
   return {
-    name: 'Nuketown',
+    name: 'Cul-de-sac',
     boxes,
     spawns,
     spawn: spawns[0],

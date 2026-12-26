@@ -6,8 +6,9 @@
 // update with that entity's position; events come out through the sink.
 //
 // Detection (vertical velocity from position deltas):
-//  • jump      grounded → rising > 2.5 m/s sustained ≥ 25 ms (a one-tick
-//              step-up onto a ledge is not a jump); > 14 m/s reads as a boost
+//  • jump      grounded → rising > 2.5 m/s for ≥ 36 ms and three samples (a
+//              step-up onto a ledge takes one tick, so two frames at most, and
+//              is not a jump); > 14 m/s reads as a boost
 //  • airjump   airborne and vy departs from free fall (-g·dt per sample) by
 //              > 2.5 m/s upward, ending > 2 m/s up (double / wall jump)
 //  • land      airborne, having fallen faster than 2.5 m/s, then the same
@@ -39,7 +40,8 @@ class Track {
   z = 0;
   has = false;
   grounded = true;
-  rise = 0; // s spent rising while grounded (jump confirm)
+  rise = 0; // s spent rising while grounded (jump confirm) …
+  rises = 0; // … and samples
   fall = 0; // s spent falling while grounded (walked off a ledge)
   still = 0; // s vertically still while airborne (landing confirm)
   minVy = 0; // most negative vy this airborne arc
@@ -126,7 +128,8 @@ export class MotionTracker {
     if (tr.grounded) {
       if (vy > 2.5) {
         tr.rise += dt;
-        if (tr.rise >= 0.025) {
+        tr.rises += 1;
+        if (tr.rise >= 0.036 && tr.rises >= 3) {
           tr.grounded = false;
           tr.minVy = 0;
           tr.still = 0;
@@ -135,6 +138,7 @@ export class MotionTracker {
         }
       } else {
         tr.rise = 0;
+        tr.rises = 0;
         if (vy < -4) {
           tr.fall += dt;
           if (tr.fall >= 0.05) {
@@ -204,6 +208,7 @@ export class MotionTracker {
   private ground(tr: Track) {
     tr.grounded = true;
     tr.rise = 0;
+    tr.rises = 0;
     tr.fall = 0;
     tr.still = 0;
     tr.minVy = 0;

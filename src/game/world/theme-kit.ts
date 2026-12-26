@@ -49,21 +49,32 @@ export type LightDef = {
 
 export type SlotParams = { metalness: number; normalScale: number; ao: number };
 
+// Optional last word on one face of one box: a floor plate whose top is carpet
+// and whose underside is somebody else's tiled ceiling. `turn` lays the texture
+// on its side; `cast: false` keeps the face out of the realtime shadow map.
+export type FaceLook = { slot?: SurfaceKind; tint?: number; turn?: boolean; cast?: boolean };
+export type FaceInfo = { axis: 0 | 1 | 2; sign: 1 | -1; plane: number; u0: number; u1: number; v0: number; v1: number };
+
 export type DressStyle = {
   slot: SurfaceKind; // texture slot the trim pieces borrow
   tint: number; // vertex tint for trim (sRGB hex; multiplies the slot albedo — keep near white)
   bright?: number; // extra multiplier on the tint (default 1.3: trim a touch lighter than the slot)
-  baseboard?: { h: number; d: number };
+  baseboard?: { h: number; d: number; y?: number }; // y: the floor it stands on (default the ground)
   pilasters?: { spacing: number; w: number; d: number; top?: number };
   bands?: Array<{ y: number; h: number; d: number }>;
   crown?: { h: number; d: number }; // cap band along the top of perimeter walls
   beams?: { spacing: number; w: number; d: number }; // ceiling ribs (closed maps)
   collars?: { h: number; d: number }; // pillar base + capital
-  edges?: { h: number; d: number; hazard?: boolean }; // band on platform / cover top edges
+  edges?: { h: number; d: number; hazard?: boolean; only?: SurfaceKind }; // band on platform / cover top edges (or on one slot)
 };
 
 // Floor paint: min/max in world space (min[1] = the surface it sits on).
 export type Inlay = { min: V3; max: V3; color: number; glow?: number; hazard?: boolean };
+
+// Something flat hung on a wall: mosaic, boards, a towel. `at` = its centre on
+// the face plane; `d` = how proud it sits (≤ 0.15 m, so it never lies about
+// where a rail stops). Overlapping pieces need different `d`.
+export type Decor = { at: V3; face: Face; size: [number, number]; color: number; d?: number; fine?: boolean; glow?: number }; // fine: left out on low; glow: lit from inside, as bright as this
 
 // Render-only silhouette outside the arena (skyline, masts, cranes).
 export type SkyProp = { min: V3; max: V3; color?: number; beacon?: number };
@@ -75,13 +86,20 @@ export type WorldTheme = {
   openSky: boolean; // don't draw the ceiling (render-only; it still collides)
   perimeterTop?: number; // render boundary walls only up to this height (sky brush)
   slots: Record<SurfaceKind, SlotParams>;
+  wainscot?: { color: number; y: number }; // pool maps: glazed tile on the walls up to y
   // Per-box material slot / vertex tint. Prefer keying off `box.tag` (set in
   // the map module) over the index, so edits to the box list don't shift looks.
   slotFor?: (index: number, box: MapBox, fallback: SurfaceKind) => SurfaceKind;
   tintFor?: (index: number, box: MapBox, slot: SurfaceKind) => number | null;
+  faceLook?: (box: MapBox, f: FaceInfo) => FaceLook | null;
+  doorGlow?: (x: number, y: number, z: number) => number; // noclip doors: colour of the light where you come out
+  rooms?: RoomsLook; // tiled rooms under a floor with holes, instead of one pool hall
   trim: { color: number | null; intensity: number } | null; // accent edge light (null colour = map accent)
   dress: DressStyle;
   inlays?: Inlay[];
+  decor?: Decor[];
+  marks?: { inlays?: Inlay[]; decor?: Decor[] }; // what of it says something about play, and stays on a map in flat colors
+  clock?: { at: V3; face: Face; r: number }; // a wall clock that runs backwards (wrong-clock.ts)
   skyline?: SkyProp[];
   lights: LightDef[];
   bake: {
@@ -93,6 +111,8 @@ export type WorldTheme = {
     sunIgnoreCeiling: boolean; // interiors: the "sun" is a skylight key
     texel: number;
     maxTexels?: number; // atlas budget (default 120k); the texel grows until the bake fits
+    clip?: boolean; // cut away every part of a face another box stands against (many small boxes)
+    ambientOf?: (box: MapBox, f: FaceInfo) => { up: number; down: number; ambient: number; under?: number } | null; // a storey with its own ambient (under: on faces looking down)
   };
   sun: { dir: V3; color: number; intensity: number; mapScale: number };
   hemi: { sky: number; ground: number; intensity: number; mapScale: number };
@@ -101,7 +121,7 @@ export type WorldTheme = {
   worldSaturation: number; // map-material-only desaturation (players keep theirs)
   // Chroma cap on map surfaces (linear (max-min)/max; default 0.6 ≈ 35 % HSV on
   // screen). Keeps players the most saturated thing in view — map.ts clamps it
-  // to ≤ 0.8. Raise it only for colour-blocked looks (Ratz-style furniture).
+  // to ≤ 0.95. Raise it only for colour-blocked looks (Ratz-style furniture).
   satCap?: number;
   shadowBox?: number; // realtime sun shadow box edge (default 56 m)
   shadowLift?: number; // share of baked light a player's realtime shadow removes (default 0.3 open / 0.55 closed)
@@ -109,6 +129,17 @@ export type WorldTheme = {
   fog: { color: number; near: number; far: number };
   background: number;
   sky: SkyParams;
+};
+
+// What the water module needs to know about a building with two floors
+// (water/rooms.ts): heights of the lower ceiling, the upper floor and the upper
+// ceiling, the big hole in between, and where the carpet is wet.
+export type RoomsLook = {
+  y: readonly [under: number, floor: number, ceiling: number];
+  pit: readonly [x0: number, z0: number, x1: number, z1: number];
+  damp: readonly [x: number, z: number, reach: number];
+  blocks: readonly (readonly [x: number, z: number, halfX: number, halfZ: number])[]; // lamps that go out together
+  buzz: readonly [x: number, z: number, reach: number]; // the tube that never quite works
 };
 
 export const norm = (v: V3): V3 => {

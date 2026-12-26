@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Browser-based, server-authoritative Quake-style instagib FPS. Three.js client + Node WebSocket game server.",
+  "description": "Browser-based, server-authoritative instagib FPS. Three.js client + Node WebSocket game server.",
   "engines": {
     "node": ">=24.0.0 <25 || >=26.0.0"
   },
@@ -18,7 +18,11 @@
     "lan": "node scripts/lan-url.mjs",
     "netcode:load": "tsx scripts/netcode-load.ts",
     "bots:sim": "tsx scripts/bot-sim.ts",
+    "db:backup": "tsx scripts/backup-db.ts",
+    "sounds": "node scripts/sounds.mjs",
+    "prebuild": "node scripts/sounds.mjs --if-set",
     "build": "vite build",
+    "build:server": "vite build --config vite.server.config.ts",
     "build:wavedash": "vite build --mode wavedash --outDir dist-wavedash",
     "wavedash:push": "npm run build:wavedash && wavedash build push",
     "preview": "vite preview",
@@ -26,6 +30,7 @@
     "serve": "npm run build && npm run start",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit",
+    "test": "node --import tsx --test --test-force-exit tests/*.test.ts",
     "test:security": "node --import tsx --test tests/security.test.ts"
   },
   "dependencies": {

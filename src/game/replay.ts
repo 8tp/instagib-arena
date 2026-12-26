@@ -2,24 +2,25 @@ import * as THREE from 'three';
 import { RemotePlayer } from './remote-player';
 import type { BotModel } from './bots';
 import type { RemotePlayerSnapshot } from './net';
-import type { Vec3 } from './types';
+import type { AABB, Vec3 } from './types';
+import type { HighlightClip } from './replay-recorder';
 import type { KillEffectStyle } from './cosmetics';
 import { EYE_HEIGHT, MULTIKILL_WINDOW_SEC, TEAM_COLORS } from './constants';
+import { room, shoulderView, victimView, type OutsideView } from './replay-camera';
+import type { Program } from './replay-program';
 import {
-  REPLAY_VERSION,
   type ReplayActorProfile,
-  type ReplayData,
   type ReplayFrame,
   type ReplayKill,
   type ReplayPose,
   type ReplayShot,
   type ReplayTaunt,
 } from './replay-codec';
-import type { Look } from './items/types';
 import { emoteClip } from './emotes';
 import { emoteKindOfLook } from './look-runtime';
 import { isKillEffectStyle, DEFAULT_KILL_EFFECT } from './cosmetics';
 import { MotionTracker, type MotionEventKind } from './sfx/motion-tracker';
+import { between, type DoorPair } from './doors/doors';
 
 // The pure data shapes live in replay-codec (so the server can import them too);
 // re-export here so existing call sites keep importing them from './replay'.
@@ -32,271 +33,24 @@ export type {
   ReplayShot,
   ReplayTaunt,
 } from './replay-codec';
-
-// ── Play of the Match: record the match, pick the best moment, replay it ──────
-//
-// The recorder is pure data (no THREE / Game coupling) so it stays cheap and
-// testable; the player (ReplayPlayer) owns the THREE actors + cinematic camera
-// and is driven by Game each frame while the clip plays. Everything is captured
-// CLIENT-SIDE from data the client already has every frame, so it works both
-// offline-vs-bots and online with no server changes.
-
-const RECORD_HZ = 30;
-const RECORD_DT = 1 / RECORD_HZ;
-// Hard caps so a pathologically long match can't grow the buffer without bound.
-const MAX_FRAMES = 9000; // 300s @ 30Hz — well past the frag limit / mercy rule
-const MAX_SHOTS = 2000; // FIFO; only shots inside the final clip window matter
-const MAX_TAUNTS = 400;
-
-// Clip framing around the chosen kill cluster.
-const PREROLL_SEC = 2.0;
-const POSTROLL_SEC = 1.8;
-const CLIP_MIN_SEC = 5;
-const CLIP_MAX_SEC = 8; // keep short so the online map-vote countdown isn't eaten
-// Consecutive kills within this gap belong to the same "play" — reuse the
-// multi-kill window so clip labels line up with the medal system.
-const CLUSTER_GAP_SEC = MULTIKILL_WINDOW_SEC;
-
-// Finale: a short clip around the match-ending kill, played in slow motion as a
-// cinematic "victory" beat before the Play of the Match. Kept tight so the
-// slow-mo + freeze lands fast and doesn't stall the results screen.
-const FINALE_PREROLL_SEC = 0.9;
-const FINALE_POSTROLL_SEC = 0.7;
-
-export type HighlightClip = {
-  starId: string;
-  starName: string;
-  label: string;
-  subLabel?: string;
-  startT: number;
-  endT: number;
-  kills: ReplayKill[];
-};
-
-export class MatchRecorder {
-  readonly profiles = new Map<string, ReplayActorProfile>();
-  readonly frames: ReplayFrame[] = [];
-  readonly kills: ReplayKill[] = [];
-  readonly shots: ReplayShot[] = [];
-  readonly taunts: ReplayTaunt[] = [];
-
-  private clock = 0;
-  private frameAccum = 0;
-
-  get durationSec(): number {
-    return this.clock;
-  }
-
-  // Capture this entity's static identity once (idempotent). Cosmetics are read
-  // at first sight; they don't change mid-match.
-  // Idempotent, but a profile first seen BEFORE its looks arrived (a remote whose
-  // loadout snapshot lands a beat after they appear) is upgraded in place — the
-  // replay must dress everyone in what they actually wore.
-  ensureProfile(p: ReplayActorProfile) {
-    const cur = this.profiles.get(p.id);
-    if (!cur) {
-      this.profiles.set(p.id, p);
-      return;
-    }
-    if (p.looks && (!cur.looks || Object.keys(p.looks).length > Object.keys(cur.looks).length)) {
-      cur.looks = p.looks;
-      cur.hat = p.hat;
-      cur.unusual = p.unusual;
-      cur.nameColor = p.nameColor;
-    }
-  }
-
-  // A taunt started (any actor): recorded so the replay plays the emote.
-  logTaunt(actorId: string, look: Look | undefined) {
-    this.taunts.push({ t: this.clock, actorId, look });
-    if (this.taunts.length > MAX_TAUNTS) this.taunts.shift();
-  }
-
-  // Advance the recorder clock and capture a downsampled pose frame. `sample`
-  // returns the per-actor poses for "now"; the recorder owns the timeline.
-  tick(dt: number, sample: () => Record<string, ReplayPose>) {
-    this.clock += dt;
-    this.frameAccum += dt;
-    if (this.frameAccum < RECORD_DT) return;
-    this.frameAccum -= RECORD_DT;
-    if (this.frameAccum > RECORD_DT) this.frameAccum = 0; // big hitch → don't backlog
-    if (this.frames.length >= MAX_FRAMES) return;
-    this.frames.push({ t: this.clock, poses: sample() });
-  }
-
-  logKill(k: Omit<ReplayKill, 't'>) {
-    this.kills.push({ ...k, t: this.clock });
-  }
-
-  logShot(s: Omit<ReplayShot, 't'>) {
-    this.shots.push({ ...s, t: this.clock });
-    if (this.shots.length > MAX_SHOTS) this.shots.shift();
-  }
-
-  reset() {
-    this.profiles.clear();
-    this.frames.length = 0;
-    this.kills.length = 0;
-    this.shots.length = 0;
-    this.taunts.length = 0;
-    this.clock = 0;
-    this.frameAccum = 0;
-  }
-
-  // Snapshot the whole recording into the portable replay shape (for encoding +
-  // upload). `localId` is the actor whose eyes the rewatch rides; `won`/the clock
-  // summarize the run for the leaderboard + the server's score sanity-check.
-  export(localId: string, mapId: string, won: boolean): ReplayData {
-    return {
-      version: REPLAY_VERSION,
-      hz: RECORD_HZ,
-      mapId,
-      durationMs: Math.round(this.clock * 1000),
-      localId,
-      won,
-      profiles: [...this.profiles.values()],
-      frames: this.frames,
-      kills: this.kills,
-      shots: this.shots,
-      taunts: this.taunts,
-    };
-  }
-
-  // Pick the most impressive kill cluster of the match and frame a clip around
-  // it. Returns null when there's nothing worth showing (no kills recorded).
-  selectHighlight(localId: string): HighlightClip | null {
-    if (this.kills.length === 0 || this.frames.length === 0) return null;
-
-    // Group each killer's kills into clusters separated by > CLUSTER_GAP_SEC.
-    const byKiller = new Map<string, ReplayKill[]>();
-    for (const k of this.kills) {
-      const arr = byKiller.get(k.killerId);
-      if (arr) arr.push(k);
-      else byKiller.set(k.killerId, [k]);
-    }
-
-    type Cluster = { killerId: string; kills: ReplayKill[]; score: number };
-    const clusters: Cluster[] = [];
-    for (const [killerId, list] of byKiller) {
-      list.sort((a, b) => a.t - b.t);
-      let cluster: ReplayKill[] = [];
-      for (const k of list) {
-        const prev = cluster[cluster.length - 1];
-        if (prev && k.t - prev.t > CLUSTER_GAP_SEC) {
-          clusters.push({ killerId, kills: cluster, score: scoreCluster(cluster) });
-          cluster = [];
-        }
-        cluster.push(k);
-      }
-      if (cluster.length > 0) {
-        clusters.push({ killerId, kills: cluster, score: scoreCluster(cluster) });
-      }
-    }
-
-    let best: Cluster | null = null;
-    for (const c of clusters) {
-      if (isBetter(c, best, localId)) best = c;
-    }
-    if (!best) return null;
-
-    const kills = best.kills;
-    const firstT = kills[0].t;
-    const lastT = kills[kills.length - 1].t;
-    const duration = this.durationSec;
-
-    let startT = Math.max(0, firstT - PREROLL_SEC);
-    let endT = Math.min(duration, lastT + POSTROLL_SEC);
-    // Enforce max length: trim the lead-in first so the payoff stays on screen.
-    if (endT - startT > CLIP_MAX_SEC) startT = Math.max(startT, endT - CLIP_MAX_SEC);
-    // Enforce min length: pad the tail, then the head, within the match bounds.
-    if (endT - startT < CLIP_MIN_SEC) {
-      endT = Math.min(duration, startT + CLIP_MIN_SEC);
-      startT = Math.max(0, endT - CLIP_MIN_SEC);
-    }
-
-    const star = this.profiles.get(best.killerId);
-    const { label, subLabel } = labelFor(kills);
-    return {
-      starId: best.killerId,
-      starName: star?.name ?? kills[0].killerName,
-      label,
-      subLabel,
-      startT,
-      endT,
-      kills,
-    };
-  }
-
-  // The match-ending blow: a short clip around the very last kill, framed
-  // first-person from the finisher. Played in slow motion as a victory beat
-  // before the Play of the Match. Returns null when no kills were recorded.
-  selectFinale(): HighlightClip | null {
-    if (this.kills.length === 0 || this.frames.length === 0) return null;
-    const last = this.kills[this.kills.length - 1];
-    const duration = this.durationSec;
-    const star = this.profiles.get(last.killerId);
-    return {
-      starId: last.killerId,
-      starName: star?.name ?? last.killerName,
-      label: 'FINAL BLOW',
-      subLabel: last.victimName,
-      startT: Math.max(0, last.t - FINALE_PREROLL_SEC),
-      endT: Math.min(duration, last.t + FINALE_POSTROLL_SEC),
-      kills: [last],
-    };
-  }
-}
-
-function scoreCluster(kills: ReplayKill[]): number {
-  const count = kills.length;
-  const headshots = kills.filter((k) => k.headshot).length;
-  return count * 10 + headshots * 3 + multikillBonus(count);
-}
-
-function multikillBonus(count: number): number {
-  if (count >= 5) return 35;
-  if (count === 4) return 22;
-  if (count === 3) return 12;
-  if (count === 2) return 5;
-  return 0;
-}
-
-// Higher score wins; ties favor the local player's own play, then the more
-// recent cluster (its last kill is later).
-function isBetter(
-  c: { killerId: string; kills: ReplayKill[]; score: number },
-  best: { killerId: string; kills: ReplayKill[]; score: number } | null,
-  localId: string,
-): boolean {
-  if (!best) return true;
-  if (c.score !== best.score) return c.score > best.score;
-  const cLocal = c.killerId === localId ? 1 : 0;
-  const bLocal = best.killerId === localId ? 1 : 0;
-  if (cLocal !== bLocal) return cLocal > bLocal;
-  return c.kills[c.kills.length - 1].t > best.kills[best.kills.length - 1].t;
-}
-
-function labelFor(kills: ReplayKill[]): { label: string; subLabel?: string } {
-  const count = kills.length;
-  if (count >= 5) return { label: 'MONSTER KILL', subLabel: `${count} KILLS` };
-  if (count === 4) return { label: 'QUAD KILL', subLabel: '4 KILLS' };
-  if (count === 3) return { label: 'TRIPLE KILL', subLabel: '3 KILLS' };
-  if (count === 2) return { label: 'DOUBLE KILL', subLabel: '2 KILLS' };
-  // Single kill — still always show *something* (Overwatch always has a PotG).
-  if (kills[0].headshot) return { label: 'HEADSHOT', subLabel: kills[0].victimName };
-  return { label: 'BEST PICK', subLabel: kills[0].victimName };
-}
+export { MatchRecorder, type HighlightClip } from './replay-recorder';
 
 // ── Playback ─────────────────────────────────────────────────────────────────
+
+// A finisher's pieces are gone from the air 0.46 s after the death (gibs.ts).
+const BURST_SEC = 0.44;
 
 export type ReplayDeps = {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   botModel: BotModel | null;
+  map?: { doors?: readonly DoorPair[] }; // the arena, for bodies going through its noclip doors
   // `shooterId` = the replay actor who fired; `star` = it's the POV star's own
   // shot (the host can start that beam at the first-person gun's muzzle).
   spawnBeam: (origin: Vec3, end: Vec3, shooterId: string, star: boolean) => void;
   spawnMuzzleFlash: (at: Vec3) => void;
+  // The shooter's rail colour, for the flash on their gun's claw.
+  railHelix?: (shooterId: string) => number;
   // The host draws the star's first-person gun (its own muzzle bloom covers the
   // star's shots, so no world flash is spawned at the recorded origin — for a
   // bot that is the eye, i.e. right in the lens).
@@ -327,6 +81,8 @@ export type ReplayDeps = {
   onStarEvent?: (kind: 'fire' | MotionEventKind, strength: number) => void;
   // Replay audio (see replay-audio.ts). Optional: the player is silent without it.
   sfx?: ReplaySfx;
+  // The map's walls: where an outside camera may stand. Without them there is none.
+  boxes?: () => readonly AABB[];
 };
 
 export interface ReplaySfx {
@@ -337,6 +93,8 @@ export interface ReplaySfx {
   // Footsteps / jumps / lands of replay actors (feet position, strength = m/s).
   move(kind: MotionEventKind, x: number, y: number, z: number, strength: number, star: boolean): void;
 }
+
+const LENS_CLEAR_M = 1.5; // nobody but the star may stand this close to an outside lens
 
 // First-person replay camera: the clip is shown through the star's own eyes
 // (like Overwatch's Play of the Game). Light exponential smoothing masks the
@@ -362,7 +120,17 @@ const REPLAY_PLATE_SCALE = 0.5;
 // `aimHoldAfter` (final blow): from this match-time on, the star's view holds the
 // line of their shot that landed there instead of following their recorded
 // look — the freeze sits on the kill, not on the killer spinning to a new target.
-export type ReplayOptions = { timeScale?: number; freezeSec?: number; holdAtEnd?: boolean; aimHoldAfter?: number };
+// `program` (the end-of-match replays) replaces timeScale / freezeSec: it says
+// which moment is on screen at every second (see replay-program.ts), and `outside`
+// which outside view its cut goes to (dropped when the walls leave no room for it).
+export type ReplayOptions = {
+  timeScale?: number;
+  freezeSec?: number;
+  holdAtEnd?: boolean;
+  aimHoldAfter?: number;
+  program?: (outside: boolean) => Program;
+  outside?: 'victim' | 'shoulder';
+};
 
 // The buffers ReplayPlayer reads. MatchRecorder satisfies this directly; a
 // downloaded+decoded replay is adapted into it (replay-viewer). The fields match
@@ -373,7 +141,13 @@ export type ReplaySource = {
   kills: ReplayKill[];
   shots: ReplayShot[];
   taunts?: ReplayTaunt[];
+  localLag?: number; // see MatchRecorder.localLag
 };
+
+// A victim glides onto the spot they were hit at over this long before the shot.
+const HIT_ALIGN_SEC = 0.35;
+// Past the last recorded frame everyone coasts to a stop with this time constant.
+const COAST_SEC = 0.14;
 
 function lerpAngle(a: number, b: number, t: number): number {
   let diff = b - a;
@@ -443,6 +217,15 @@ export class ReplayPlayer {
   private paused = false;
   private atEnd = false;
   private seekSnap = false;
+  // The end-of-match clock + its outside view.
+  private program: Program | null = null;
+  private view: OutsideView | null = null;
+  private viewT = 0; // wall seconds since the cut
+  private rateNow = 1; // match-seconds per wall second, this frame
+  private lastKillT = Infinity;
+  private burst = 0; // how far the last kill's effects have run, seconds
+  private shift = 0; // how far 'you' are moved back onto the star's clock
+  private fixes: { id: string; t: number; dx: number; dy: number; dz: number }[] = [];
   done = false;
 
   constructor(private deps: ReplayDeps) {}
@@ -460,6 +243,33 @@ export class ReplayPlayer {
   get isFrozen(): boolean {
     return this.frozen;
   }
+  // The picture has left the star's eyes (their gun and crosshair go too).
+  get isOutside(): boolean {
+    return this.view !== null && this.program !== null && this.program.cut !== null && this.t >= this.program.cut;
+  }
+  get hasOutside(): boolean {
+    return this.view !== null;
+  }
+  // The outside lens, or null for the viewer's own.
+  get fov(): number | null {
+    return this.isOutside ? this.view!.fov : null;
+  }
+  get isSlow(): boolean {
+    return this.rateNow < 0.7;
+  }
+  // How fast beams, bursts and gibs run. From the last kill on they slow toward
+  // BURST_SEC and never reach it, so the flash and the finisher play out and the
+  // pieces are still in the air behind the last picture.
+  // Where in the match the picture is, in the recorder's seconds.
+  get at(): number {
+    return this.t;
+  }
+
+  get fxRate(): number {
+    if (!this.program) return this.timeScale;
+    if (this.t >= this.lastKillT) return 0.7 * Math.max(0, 1 - this.burst / BURST_SEC);
+    return Math.min(1, this.rateNow >= 0.99 ? 1 : Math.max(0.6, this.rateNow));
+  }
 
   // ── Full-run rewatch controls (the standalone ReplayViewer) ──
   get currentT(): number { return this.t; }
@@ -470,6 +280,11 @@ export class ReplayPlayer {
   get speed(): number { return this.timeScale; }
   // The star's camera orientation + horizontal speed, for the first-person
   // viewmodel's sway / bob (the game feeds these to its viewmodel motion).
+  // Match time being shown, and where everyone is in it (the pool reads both).
+  get clockSec(): number { return this.t; }
+  eachActor(fn: (id: string, x: number, y: number, z: number, visible: boolean) => void): void {
+    for (const [id, a] of this.actors) fn(id, a.group.position.x, a.group.position.y, a.group.position.z, a.group.visible);
+  }
   get camYawNow(): number { return this.camYaw; }
   get camPitchNow(): number { return this.camPitch; }
   get starStreak(): number { return this.streaks.get(this.clip?.starId ?? '') ?? 0; }
@@ -518,6 +333,13 @@ export class ReplayPlayer {
     for (const [id, actor] of this.actors) actor.setStreak(this.streaks.get(id) ?? 0);
   }
 
+  private diesWithin(id: string, sec: number): boolean {
+    for (let i = this.nextKillIdx; i < this.kills.length && this.kills[i].t <= this.t + sec; i++) {
+      if (this.kills[i].victimId === id) return true;
+    }
+    return false;
+  }
+
   // The finisher a killer's frag plays: their recorded Look, else the caller's
   // lookup (profiles recorded without looks), else the default.
   private finisherOf(killerId: string): KillEffectStyle {
@@ -556,10 +378,42 @@ export class ReplayPlayer {
     this.aimHoldAfter = typeof opts.aimHoldAfter === 'number' ? opts.aimHoldAfter : null;
     this.totalWallSec = (clip.endT - clip.startT) / this.timeScale + this.freezeSec;
 
+    // Seen through someone else's eyes, you go back onto their clock.
+    this.shift = clip.starId === 'you' ? 0 : src.localLag ?? 0;
+    if (this.shift > 0) {
+      const late = <T extends { t: number; killerId: string }>(list: T[]): T[] =>
+        list.map((e) => (e.killerId === 'you' ? { ...e, t: e.t + this.shift } : e)).sort((a, b) => a.t - b.t);
+      this.kills = late(this.kills);
+      this.shots = late(this.shots);
+    }
+    this.fixes = [];
+    for (const k of clip.kills) {
+      const at = k.hit && this.poseAt(k.victimId, k.t - 1e-3);
+      if (!at || !at.visible || !k.hit) continue;
+      const f = { id: k.victimId, t: k.t, dx: k.hit.x - at.x, dy: k.hit.y - at.y, dz: k.hit.z - at.z };
+      if (Math.hypot(f.dx, f.dy, f.dz) < 5) this.fixes.push(f);
+    }
+    this.view = null;
+    this.viewT = 0;
+    this.rateNow = 1;
+    this.burst = 0;
+    if (opts.program) {
+      const last = clip.kills[clip.kills.length - 1];
+      const boxes = this.deps.boxes?.();
+      const from = this.poseAt(clip.starId, last.t);
+      const to = last.hit ?? this.poseAt(last.victimId, last.t - 1e-3);
+      if (boxes && opts.outside && from && to) this.view = (opts.outside === 'victim' ? victimView : shoulderView)(boxes, from, to);
+      this.program = opts.program(this.view !== null);
+      this.lastKillT = last.t;
+      this.t = this.program.startT;
+      this.totalWallSec = this.program.total;
+      clip = this.clip = { ...clip, startT: this.program.startT, endT: this.program.endT };
+    }
+
     // Only build actors that actually appear (visible) in the clip window, or
     // are kill participants — avoids spawning ghosts for players long gone. The
-    // star is skipped: we ride their eyes (first person), so their own body is
-    // never on camera.
+    // star is skipped while we ride their eyes the whole way; with an outside view
+    // their body is built too, and shown from the cut.
     const present = new Set<string>();
     for (const f of this.frames) {
       if (f.t < clip.startT || f.t > clip.endT) continue;
@@ -569,30 +423,23 @@ export class ReplayPlayer {
       present.add(k.killerId);
       present.add(k.victimId);
     }
-    present.delete(clip.starId);
+    if (this.view) present.add(clip.starId);
+    else present.delete(clip.starId);
 
     for (const [id, profile] of src.profiles) {
       if (!present.has(id)) continue;
       const pooled = this.deps.acquireActor?.(id, profile.name) ?? null;
       const actor = pooled ?? new RemotePlayer(id, profile.name, this.deps.scene, this.deps.botModel);
-      if (pooled) {
-        // A body from an earlier replay: drop what it was doing there.
-        pooled.endTaunt();
-        pooled.replayFinisher = null;
-      }
-      actor.team = profile.team;
-      if (profile.team != null && TEAM_COLORS[profile.team]) {
-        actor.setTeamColor(TEAM_COLORS[profile.team]);
-      } else if (pooled) {
-        actor.setTeamColor(null);
-      }
+      dressReplayActor(actor, profile); // (a body from an earlier replay drops what it was doing)
       // Seed cosmetics with one apply() at the actor's first pose so the hat /
       // unusual / name-color install; snap() drives every frame after that.
       const first = this.poseAt(id, clip.startT) ?? ZERO_POSE;
       actor.apply(seedSnapshot(profile, first), 0);
+      actor.setStreak(0);
       actor.group.visible = false;
       actor.setPlateScale(REPLAY_PLATE_SCALE);
-      actor.setPlateSuppressed(this.deps.plates === 'off');
+      actor.setPlateSuppressed(this.deps.plates === 'off' || id === clip.starId); // (their name is on screen already)
+      if (id === clip.starId) actor.setFirstPersonHidden(true);
       this.actors.set(id, actor);
     }
 
@@ -600,7 +447,7 @@ export class ReplayPlayer {
     // shot's time straight at where the rail ended.
     this.starShots = [];
     this.lastStarShotT = -1e9;
-    for (const s of src.shots) {
+    for (const s of this.shots) {
       if (s.killerId !== clip.starId) continue;
       if (s.t < clip.startT - AIM_LOCK_SEC || s.t > clip.endT + AIM_LOCK_SEC) continue;
       const p = this.poseAt(clip.starId, s.t);
@@ -632,7 +479,18 @@ export class ReplayPlayer {
     if (this.done) return;
     this.lastDt = dt;
     this.wallElapsed += dt;
-    if (this.frozen) {
+    if (this.program) {
+      if (this.wallElapsed >= this.program.total) {
+        this.done = true;
+        return;
+      }
+      const next = this.program.at(this.wallElapsed);
+      this.rateNow = dt > 1e-5 ? Math.max(0, (next - this.t) / dt) : this.rateNow;
+      this.t = next;
+      this.frozen = this.wallElapsed >= this.program.moving;
+      this.timeScale = Math.max(0.05, this.rateNow);
+      if (this.t >= this.lastKillT) this.burst += dt * this.fxRate;
+    } else if (this.frozen) {
       // Holding on the final frame (the cinematic pause): keep rendering the
       // last pose but stop advancing the clock and spawning events.
       this.holdRemaining -= dt;
@@ -677,6 +535,10 @@ export class ReplayPlayer {
       if (this.forcedDead.has(id)) {
         if (!pose.visible) this.forcedDead.delete(id);
         else pose = { ...pose, visible: false };
+      } else if (this.program && !pose.visible && this.wasVisible.get(id) && this.diesWithin(id, 0.15)) {
+        // Hidden a frame or two early (the news and the bodies run on different
+        // clocks): they stand until the shot that drops them lands.
+        pose = { ...pose, visible: true };
       }
       // A hidden → visible flip on a live clock is a respawn: play their own
       // spawn-in effect (cosmetic; first sight / a seek never triggers it).
@@ -685,7 +547,14 @@ export class ReplayPlayer {
         this.deps.spawnIn?.(new THREE.Vector3(pose.x, pose.y, pose.z), actor.equippedSpawnEffect);
       }
       this.wasVisible.set(id, pose.visible);
-      actor.snap(pose, dt);
+      if (id === this.clip.starId) {
+        if (this.isOutside) {
+          actor.setFirstPersonHidden(false);
+          pose = this.aimLocked({ ...pose });
+        }
+      }
+      // Bodies move on the match's clock; one that is bursting, on the effects'.
+      actor.snap(pose, !this.program ? dt : pose.visible ? (this.frozen ? 1e-4 : dt * this.rateNow) : dt * this.fxRate);
     }
 
     // Taunts that started in this slice of time: the emote clip + its aura.
@@ -708,7 +577,7 @@ export class ReplayPlayer {
     // The star's ground speed (viewmodel bob), measured from the sampled poses.
     const sp = poses[this.clip.starId];
     if (sp) {
-      if (advancing && this.lastStarValid && dt > 1e-4) {
+      if (advancing && this.lastStarValid && dt > 1e-4 && Math.hypot(sp.x - this.lastStar.x, sp.z - this.lastStar.z) < 4) {
         const k = 1 - Math.exp(-14 * dt);
         this.starVel.x += ((sp.x - this.lastStar.x) / (dt * this.timeScale) - this.starVel.x) * k;
         this.starVel.z += ((sp.z - this.lastStar.z) / (dt * this.timeScale) - this.starVel.z) * k;
@@ -727,8 +596,12 @@ export class ReplayPlayer {
     while (this.nextShotIdx < this.shots.length && this.shots[this.nextShotIdx].t <= this.t) {
       const s = this.shots[this.nextShotIdx++];
       const star = s.killerId === this.clip.starId;
-      this.deps.spawnBeam(s.origin, s.end, s.killerId, star);
-      if (!reduced && !(star && this.deps.starViewmodel)) this.deps.spawnMuzzleFlash(s.origin);
+      const eyes = star && !this.isOutside;
+      // A body on screen fires from its gun, not from its eyes.
+      const from = eyes ? null : this.actors.get(s.killerId)?.gunMuzzle(this.tmpMuzzle);
+      this.deps.spawnBeam(from ?? s.origin, s.end, s.killerId, eyes);
+      if (!eyes) this.actors.get(s.killerId)?.notifyFire(this.deps.railHelix?.(s.killerId));
+      if (!reduced && !from && !(eyes && this.deps.starViewmodel)) this.deps.spawnMuzzleFlash(s.origin);
       if (star) {
         this.lastStarShotT = s.t;
         this.deps.onStarEvent?.('fire', 0);
@@ -762,6 +635,12 @@ export class ReplayPlayer {
       if (isStarKill) this.deps.onStarKill?.(k.headshot, chain);
     }
 
+    if (this.isOutside) {
+      this.placeOutsideCam(dt, poses[this.clip.starId] ?? null);
+      this.clearLens(poses);
+      this.seekSnap = false;
+      return;
+    }
     // First-person camera riding the star's eyes (snap on the frame after a seek
     // so the view jumps to the new vantage instead of sliding across the map).
     const star = poses[this.clip.starId] ?? this.poseAt(this.clip.starId, this.t);
@@ -769,9 +648,47 @@ export class ReplayPlayer {
     this.seekSnap = false;
   }
 
+  // The outside lens drifts slowly from the cut to the last frame, then stands.
+  private placeOutsideCam(dt: number, star: ReplayPose | null) {
+    const v = this.view!;
+    if (!this.frozen) this.viewT += dt;
+    const u = this.deps.reducedEffects() ? 0 : Math.min(1, this.viewT / 1.2);
+    const e = u * (2 - u);
+    const cam = this.deps.camera;
+    cam.position.set(
+      v.from.x + (v.to.x - v.from.x) * e,
+      v.from.y + (v.to.y - v.from.y) * e,
+      v.from.z + (v.to.z - v.from.z) * e,
+    );
+    // Over the shoulder it goes where they go (they are mid-jump, often as not).
+    if (v.rides && star) {
+      const head = { x: star.x, y: star.y + EYE_HEIGHT - 0.05, z: star.z };
+      const off = { x: cam.position.x - v.rides.x, y: cam.position.y - v.rides.y, z: cam.position.z - v.rides.z };
+      const len = Math.hypot(off.x, off.y, off.z);
+      const k = room(this.deps.boxes?.() ?? [], head, off, len) / Math.max(1e-3, len);
+      cam.position.set(head.x + off.x * k, head.y + off.y * k, head.z + off.z * k);
+    }
+    cam.up.set(0, 1, 0);
+    cam.lookAt(v.look.x, v.look.y, v.look.z);
+  }
+
+  // Somebody else standing right at the outside lens would be all one sees.
+  private clearLens(poses: Record<string, ReplayPose>) {
+    const c = this.deps.camera.position;
+    for (const [id, actor] of this.actors) {
+      if (id === this.clip.starId) continue;
+      const p = poses[id];
+      const near = p !== undefined && Math.hypot(p.x - c.x, p.z - c.z) < LENS_CLEAR_M && c.y > p.y - 0.4 && c.y < p.y + 2.6;
+      actor.setFirstPersonHidden(near);
+    }
+  }
+
+  private readonly tmpMuzzle = new THREE.Vector3();
+
   dispose() {
     const release = this.deps.releaseActor;
     for (const actor of this.actors.values()) {
+      actor.setFirstPersonHidden(false);
       if (release) release(actor);
       else actor.dispose(this.deps.scene);
     }
@@ -799,6 +716,9 @@ export class ReplayPlayer {
       }
     }
     if (!best || pose === ZERO_POSE) return pose;
+    // (A noclip door in between: the shot was lined up in another room.)
+    const there = this.poseAt(this.clip.starId, best.t);
+    if (there && Math.hypot(there.x - pose.x, there.y - pose.y, there.z - pose.z) > 6) return pose;
     const x = 1 - bestD / AIM_LOCK_SEC;
     const w = x * x * (3 - 2 * x);
     pose.yaw = lerpAngle(pose.yaw, best.yaw, w);
@@ -812,7 +732,8 @@ export class ReplayPlayer {
     const eyeX = star.x;
     const eyeY = star.y + EYE_HEIGHT;
     const eyeZ = star.z;
-    if (immediate) {
+    // (Further than anybody moves in a frame: they respawned or took a door.)
+    if (immediate || Math.hypot(eyeX - this.camPos.x, eyeY - this.camPos.y, eyeZ - this.camPos.z) > 4) {
       this.camPos.set(eyeX, eyeY, eyeZ);
       this.camYaw = star.yaw;
       this.camPitch = star.pitch;
@@ -833,33 +754,59 @@ export class ReplayPlayer {
   private lastDt = 1 / 60;
 
   // Sample every present actor's pose at the current replay time, reusing a
-  // scratch object to avoid per-frame allocation.
+  // scratch object to avoid per-frame allocation. (The star is sampled the same
+  // way whether or not they have a body here.)
   private sampleAll(): Record<string, ReplayPose> {
     // Advance the frame cursor to the pair straddling `t`.
     while (this.frameIdx < this.frames.length - 1 && this.frames[this.frameIdx + 1].t <= this.t) {
       this.frameIdx++;
     }
-    const f0 = this.frames[this.frameIdx];
-    const f1 = this.frames[Math.min(this.frameIdx + 1, this.frames.length - 1)];
-    const span = f1.t - f0.t;
-    const alpha = span > 1e-6 ? Math.max(0, Math.min(1, (this.t - f0.t) / span)) : 0;
-
     const out = this.tmpPose;
-    const fm = this.frames[Math.max(0, this.frameIdx - 1)];
-    const f2 = this.frames[Math.min(this.frames.length - 1, this.frameIdx + 2)];
-    for (const id of this.actors.keys()) {
-      out[id] = cubicPose(fm.poses[id], f0.poses[id], f1.poses[id], f2.poses[id], alpha);
-    }
-    // The star isn't an actor (we ride their eyes) but is sampled the same way.
+    for (const id of this.actors.keys()) out[id] = this.smoothPose(id);
     const sid = this.clip.starId;
-    out[sid] = cubicPose(fm.poses[sid], f0.poses[sid], f1.poses[sid], f2.poses[sid], alpha);
+    out[sid] = this.smoothPose(sid);
     return out;
+  }
+
+  private smoothPose(id: string): ReplayPose {
+    const fr = this.frames;
+    const t = id === 'you' ? this.t - this.shift : this.t;
+    let i = this.frameIdx;
+    while (i > 0 && fr[i].t > t) i--;
+    const f0 = fr[i];
+    const f1 = fr[Math.min(i + 1, fr.length - 1)];
+    const span = f1.t - f0.t;
+    const alpha = span > 1e-6 ? Math.max(0, Math.min(1, (t - f0.t) / span)) : 0;
+    const pose = cubicPose(fr[Math.max(0, i - 1)].poses[id], f0.poses[id], f1.poses[id], fr[Math.min(fr.length - 1, i + 2)].poses[id], alpha, this.deps.map);
+    // Past the end of the recording: coast to a stop instead of a dead halt.
+    if (this.program && t > f1.t && i > 0) {
+      const a = fr[i - 1].poses[id];
+      const b = f0.poses[id];
+      const dt = f0.t - fr[i - 1].t;
+      if (a?.visible && b?.visible && dt > 1e-3 && Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.z - b.z) < 3) {
+        const k = (COAST_SEC * (1 - Math.exp(-(t - f0.t) / COAST_SEC))) / dt;
+        pose.x += (b.x - a.x) * k;
+        pose.y += (b.y - a.y) * k;
+        pose.z += (b.z - a.z) * k;
+      }
+    }
+    // Someone about to be hit eases onto the spot the shooter hit them at.
+    for (const f of this.fixes) {
+      if (f.id !== id || this.t < f.t - HIT_ALIGN_SEC || this.t > f.t + 0.3) continue;
+      const x = Math.min(1, (this.t - f.t + HIT_ALIGN_SEC) / HIT_ALIGN_SEC);
+      const w = x * x * (3 - 2 * x);
+      pose.x += f.dx * w;
+      pose.y += f.dy * w;
+      pose.z += f.dz * w;
+    }
+    return pose;
   }
 
   // Pose of one actor at an arbitrary match-time (binary-search the frames).
   private poseAt(id: string, time: number): ReplayPose | null {
     const fr = this.frames;
     if (fr.length === 0) return null;
+    if (id === 'you') time -= this.shift;
     let lo = 0;
     let hi = fr.length - 1;
     while (lo < hi) {
@@ -872,7 +819,7 @@ export class ReplayPlayer {
     const f1 = fr[i];
     const span = f1.t - f0.t;
     const alpha = span > 1e-6 ? Math.max(0, Math.min(1, (time - f0.t) / span)) : 0;
-    return blendPose(f0.poses[id], f1.poses[id], alpha);
+    return blendPose(f0.poses[id], f1.poses[id], alpha, this.deps.map);
   }
 }
 
@@ -886,10 +833,11 @@ function cubicPose(
   p2: ReplayPose | undefined,
   p3: ReplayPose | undefined,
   t: number,
+  map: ReplayDeps['map'],
 ): ReplayPose {
-  if (!p0 || !p1 || !p2 || !p3 || !p0.visible || !p1.visible || !p2.visible || !p3.visible) return blendPose(p1, p2, t);
+  if (!p0 || !p1 || !p2 || !p3 || !p0.visible || !p1.visible || !p2.visible || !p3.visible) return blendPose(p1, p2, t, map);
   const jump = (a: ReplayPose, b: ReplayPose) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.z - b.z) > 6;
-  if (jump(p0, p1) || jump(p1, p2) || jump(p2, p3)) return blendPose(p1, p2, t);
+  if (jump(p0, p1) || jump(p1, p2) || jump(p2, p3)) return blendPose(p1, p2, t, map);
   const cr = (a: number, b: number, c: number, d: number) =>
     0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (-a + 3 * b - 3 * c + d) * t * t * t);
   const unwrap = (a: number, ref: number) => {
@@ -909,7 +857,7 @@ function cubicPose(
   };
 }
 
-function blendPose(a: ReplayPose | undefined, b: ReplayPose | undefined, alpha: number): ReplayPose {
+function blendPose(a: ReplayPose | undefined, b: ReplayPose | undefined, alpha: number, map: ReplayDeps['map']): ReplayPose {
   // Across a death / respawn (visibility flips; the body teleports to its new
   // spawn while hidden) never slide between the two spots: hold the visible
   // end's place, so a victim dies — and gibs — exactly where they stood.
@@ -918,6 +866,8 @@ function blendPose(a: ReplayPose | undefined, b: ReplayPose | undefined, alpha: 
     return { ...p, visible: alpha < 0.5 ? a.visible : b.visible };
   }
   if (a && b) {
+    const door = map ? between(map, a, b, alpha) : null; // in one doorway, out of the other
+    if (door) return { ...door, pitch: a.pitch + (b.pitch - a.pitch) * alpha, visible: b.visible };
     return {
       x: a.x + (b.x - a.x) * alpha,
       y: a.y + (b.y - a.y) * alpha,
@@ -944,6 +894,16 @@ export function buildReplayActor(profile: ReplayActorProfile, scene: THREE.Scene
   return actor;
 }
 
+// Put a (pooled) body into what `profile` wears now.
+export function dressReplayActor(actor: RemotePlayer, profile: ReplayActorProfile) {
+  actor.team = profile.team;
+  actor.setTeamColor(profile.team != null ? TEAM_COLORS[profile.team] ?? null : null, profile.team === 0 || profile.team === 1 ? { team: profile.team, ours: false } : null);
+  actor.endTaunt();
+  actor.replayFinisher = null;
+  actor.setFirstPersonHidden(false);
+  actor.apply(seedSnapshot(profile, ZERO_POSE), 0);
+}
+
 function seedSnapshot(profile: ReplayActorProfile, pose: ReplayPose): RemotePlayerSnapshot {
   return {
     id: profile.id,
@@ -962,6 +922,7 @@ function seedSnapshot(profile: ReplayActorProfile, pose: ReplayPose): RemotePlay
     nameColor: profile.nameColor,
     spawnEffect: 'spawn.beam',
     title: 'title.none',
+    titleText: profile.titleText,
     railColor: 'rail.cyan',
     railgunFinish: 'gun.stock',
     crosshair: '',

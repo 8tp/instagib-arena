@@ -1,0 +1,37 @@
+.cs-page { position: absolute; inset: 0; overflow: hidden; }
+.cs-canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.cs-canvas.is-up { opacity: 1; transition: opacity 0.16s; }
+.cs-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, rgba(var(--k-shade), 0.5), rgba(var(--k-shade), 0) 40%), linear-gradient(0deg, rgba(var(--k-shade), 0.5), rgba(var(--k-shade), 0) 26%); }
+.cs-top { position: absolute; left: var(--k-edge); right: var(--k-edge); top: calc(32 * var(--u)); display: flex; align-items: center; gap: calc(28 * var(--u)); }
+.cs-top h1 { margin: calc(-10 * var(--u)) 0; }
+.cs-kinds { position: absolute; left: var(--k-edge); top: calc(112 * var(--u)); }
+.cs-purse { margin-left: auto; font-size: max(16px, calc(24 * var(--u))); }
+.cs-words { position: absolute; left: var(--k-edge); top: calc(184 * var(--u)); display: grid; justify-items: start; gap: calc(12 * var(--u)); max-width: 42%; }
+.cs-words > * { transform-origin: 0 50%; }
+.cs-words h1 { margin: 0; font: 400 calc(66 * var(--u)) / 0.95 var(--k-font-big); letter-spacing: -0.03em; text-wrap: balance; }
+.cs-tier { font-size: calc(32 * var(--u)); }
+.cs-repeat { display: inline-flex; align-items: center; gap: 0.4em; font-size: calc(25 * var(--u)); }
+.cs-spot { position: absolute; transform: translate(-50%, 0); max-width: 9em; text-align: center; font-size: max(13px, calc(24 * var(--u))); line-height: 1.1; }
+.cs-acts { position: absolute; left: var(--k-edge); bottom: calc(44 * var(--u)); display: flex; align-items: flex-end; gap: var(--k-gap); }
+.cs-acts .k-slab { min-height: max(44px, calc(56 * var(--u))); }
+.cs-acts .cs-main { min-width: calc(200 * var(--u)); min-height: max(52px, calc(76 * var(--u))); justify-content: center; font-size: calc(32 * var(--u)); }
+.cs-acts .k-name { display: flex; align-items: center; gap: 0.35em; }
+/* The first visit's lines stand over the buttons: clear of the case and of the robot. */
+.cs-acts:has(.cs-note) { flex-wrap: wrap; right: var(--k-edge); }
+.cs-note { order: -1; flex-basis: 100%; }
+@media (max-width: 700px) and (orientation: portrait) {
+  /* The kinds on a line of their own, to push sideways. */
+  .cs-top { flex-wrap: wrap; gap: 14px; }
+  .cs-kinds { left: 0; right: 0; }
+  .cs-kinds .k-tabs { flex-wrap: nowrap; padding: 0 var(--k-edge) 10px; overflow: auto hidden; scrollbar-width: none; }
+  .cs-kinds .k-slab { flex: none; }
+  .cs-words { top: 136px; max-width: 62%; }
+  .cs-spot { max-width: 4.8em; }
+}
+.cs-odds > div { width: min(100%, calc(430 * var(--u) + 60px)); }
+.cs-odds table { width: 100%; border-collapse: collapse; font: var(--k-medium) var(--k-label) / 1.2 var(--k-font); }
+.cs-odds tbody + tbody::before { content: ''; display: block; height: calc(18 * var(--u)); }
+.cs-odds th { padding: calc(5 * var(--u)) 0; font-weight: inherit; text-align: left; }
+.cs-odds td { font-weight: var(--k-bold); text-align: right; vertical-align: top; padding: calc(5 * var(--u)) 0; font-variant-numeric: tabular-nums; }
+.cs-odds i { display: inline-block; width: 0.75em; height: 0.75em; margin-right: 0.6em; border-radius: 0.15em; }
+.cs-odds small { margin-left: 0.6em; font-size: var(--k-text); opacity: 0.8; }

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeAttributes, mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { finish } from '../../character/body';
 import type { RailgunFinish } from '../../cosmetics';
+import { SHINE, SHINE_END, SHINE_PARS } from '../../shine';
 import { BARREL_Y, MUZZLE_Z } from '../gun-geometry';
 import type { CustomGunInstance, CustomGunState } from './types';
 
@@ -31,7 +33,7 @@ import type { CustomGunInstance, CustomGunState } from './types';
 
 export { BARREL_Y, MUZZLE_Z };
 export type V3 = [number, number, number];
-export type Lod = 'high' | 'low';
+export type Lod = 'high' | 'low' | 'far';
 
 // Palette slots (the finish's colours, so a recolour is a uniform write).
 export const PAL = { LIT: 0, BODY: 1, METAL: 2, METAL_LT: 3, ACCENT: 4, HOT: 5 } as const;
@@ -415,8 +417,13 @@ export class Parts {
     return this.add(make(), { ...o, mirrorX: true });
   }
 
-  merge(name: string): THREE.BufferGeometry {
-    const merged = mergeGeometries(this.list, false) ?? new THREE.BufferGeometry();
+  // One attribute per step.
+  *merge(name: string): Generator<void, THREE.BufferGeometry> {
+    const merged = new THREE.BufferGeometry();
+    for (const key of ['position', 'normal', 'color', 'surf']) {
+      merged.setAttribute(key, mergeAttributes(this.list.map((g) => g.getAttribute(key) as THREE.BufferAttribute)));
+      yield;
+    }
     for (const g of this.list) g.dispose();
     this.list.length = 0;
     merged.computeBoundingSphere();
@@ -451,6 +458,42 @@ export function cached<T>(key: string, build: () => T): T {
     geoCache.set(key, v);
   }
   return v;
+}
+
+// A model's body: built once per lod, with a `yield` every few parts so it can be
+// spread over frames (prepare.ts). Whoever needs one now finishes it on the spot.
+export type GunBody = { geo: THREE.BufferGeometry; mount: TrackerMount };
+type BodySteps = (lod: Lod) => Generator<void, GunBody>;
+const bodySteps = new Map<string, BodySteps>();
+const bodies = new Map<string, GunBody>();
+const building = new Map<string, Generator<void, GunBody>>();
+
+export function modelBody(key: string, steps: BodySteps): (lod: Lod) => GunBody {
+  bodySteps.set(key, steps);
+  return (lod) => bodies.get(`${key}-${lod}`) ?? finish(bodyWork(key, lod)!);
+}
+
+export const bodyDone = (key: string, lod: Lod): boolean => bodies.has(`${key}-${lod}`) || !bodySteps.has(key);
+
+// The work left on a body, shared by everyone who wants it. Null: nothing to do.
+export function bodyWork(key: string, lod: Lod): Generator<void, GunBody> | null {
+  const steps = bodySteps.get(key);
+  const id = `${key}-${lod}`;
+  if (!steps || bodies.has(id)) return null;
+  let work = building.get(id);
+  if (!work) {
+    work = (function* () {
+      try {
+        const body = yield* steps(lod);
+        bodies.set(id, body);
+        return body;
+      } finally {
+        building.delete(id);
+      }
+    })();
+    building.set(id, work);
+  }
+  return work;
 }
 
 // Deterministic RNG (mulberry32) for shared particle seeds.
@@ -489,7 +532,7 @@ export function surfaceMaterial(drive: Drive, o: SurfaceOpts): THREE.MeshStandar
   m.name = `customgun-${o.key}`;
   m.envMapIntensity = o.envIntensity ?? 1;
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, drive);
+    Object.assign(s.uniforms, drive, { uShine: SHINE });
     s.vertexShader = s.vertexShader
       .replace(
         '#include <common>',
@@ -506,8 +549,9 @@ export function surfaceMaterial(drive: Drive, o: SurfaceOpts): THREE.MeshStandar
     s.fragmentShader = s.fragmentShader
       .replace(
         '#include <common>',
-        `#include <common>\n${DRIVE_GLSL}\n${NOISE_GLSL}\nvarying vec4 vSurf;\nvarying vec3 vOP;\nvarying vec3 vON;\n${o.fragPars ?? ''}`,
+        `#include <common>\n${DRIVE_GLSL}\n${NOISE_GLSL}\nvarying vec4 vSurf;\nvarying vec3 vOP;\nvarying vec3 vON;\n${SHINE_PARS}\n${o.fragPars ?? ''}`,
       )
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${SHINE_END}`)
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
@@ -537,11 +581,25 @@ export function surfaceMaterial(drive: Drive, o: SurfaceOpts): THREE.MeshStandar
           ${o.frag}
           totalEmissiveRadiance += cgCap(glow, vOP);
         }`,
-      );
+      )
+      // The sun on polished metal is a highlight, never a flare (as on the
+      // standard gun).
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n  reflectedLight.directSpecular /= 1.0 + reflectedLight.directSpecular * 0.9;');
   };
   m.customProgramCacheKey = () => `customgun-${o.key}`;
   return m;
 }
+
+// What every custom gun wears at lod 'far': the model's own colours, its glowing
+// parts in the finish's accent, refilling from the breech with the charge.
+const FAR_FRAG = /* glsl */ `
+  if (gmask > 0.0) {
+    float m = min(gmask, 1.0);
+    diffuseColor.rgb *= 1.0 - 0.7 * m;
+    float k = mix(0.12, 0.8, cgFill(vOP.z, 0.05, -0.86)) + 0.25 * fres + 0.4 * uStreak + 2.2 * uFire;
+    glow = mix(uA, uB, 0.15 + 0.6 * uFire) * k * m;
+  }
+`;
 
 // ── VFX: GPU-animated points ────────────────────────────────────────────────
 
@@ -556,6 +614,20 @@ export function pxHook(drive: Drive) {
     drive.uPx.value = h * cam.projectionMatrix.elements[5] * 0.5;
   };
 }
+
+// First person: nothing that glows or flies about may come closer to the
+// crosshair than the gun's own muzzle (skins must not differ in how much they
+// leave clear). 0 = gone, 1 = as drawn. `tip` = the muzzle in view space. Other
+// players' guns, and a gun turned side-on to be looked at, are left alone.
+const ASIDE_GLSL = /* glsl */ `
+  float cgAside(vec3 v, float r, vec3 tip, vec3 back) {
+    if (tip.z < -1.7) return 1.0;
+    float lim = length(tip.xy) / max(-tip.z, 0.01);
+    float s = smoothstep(lim, lim * 1.07, (length(v.xy) - r) / max(-v.z, 0.01));
+    return mix(1.0, s, smoothstep(0.88, 0.96, normalize(back).z));
+  }
+`;
+const TIP_GLSL = `vec4(0.0, ${BARREL_Y.toFixed(3)}, ${MUZZLE_Z.toFixed(3)}, 1.0)`;
 
 export type MotesOpts = {
   key: string;
@@ -607,6 +679,7 @@ export function motes(drive: Drive, o: MotesOpts): THREE.Mesh {
       ${DRIVE_GLSL}
       ${NOISE_GLSL}
       attribute vec4 seed;
+      ${ASIDE_GLSL}
       attribute vec2 corner;
       varying vec3 vCol;
       varying vec2 vQ;
@@ -624,6 +697,7 @@ export function motes(drive: Drive, o: MotesOpts): THREE.Mesh {
         float depth = max(-mv.z, 0.01);
         float px = size * sc * uPx / depth;
         float cgHalfExtent = max(px, 1.2) * depth / uPx * 0.5;
+        a *= cgAside(mv.xyz, cgHalfExtent, (modelViewMatrix * ${TIP_GLSL}).xyz, modelViewMatrix[2].xyz);
         mv.xy += corner * cgHalfExtent;
         gl_Position = projectionMatrix * mv;
         vCol = cgCapFx(col * max(a, 0.0), p) * min(1.0, (px * px) / 1.44);
@@ -718,6 +792,7 @@ export function strips(drive: Drive, o: StripsOpts): THREE.Mesh {
       attribute vec4 rnd;
       varying vec3 vCol;
       varying float vSide;
+      ${ASIDE_GLSL}
       ${o.pars ?? ''}
       void cgPath(float id, float t, vec4 rnd, out vec3 p, out float w, out vec3 col, out float a) {
         p = vec3(0.0); w = 0.004; col = uA; a = 1.0;
@@ -734,6 +809,7 @@ export function strips(drive: Drive, o: StripsOpts): THREE.Mesh {
         vec3 tg = (v1.xyz - v0.xyz) * sign(dt);
         vec3 side = cross(normalize(tg + vec3(0.0, 0.0, 1e-5)), normalize(-v0.xyz));
         float sc = length(modelViewMatrix[0].xyz);
+        a *= cgAside(v0.xyz, w * sc, (modelViewMatrix * ${TIP_GLSL}).xyz, modelViewMatrix[2].xyz);
         v0.xyz += normalize(side + vec3(1e-6)) * arc.z * w * sc;
         gl_Position = projectionMatrix * v0;
         vCol = cgCapFx(c * max(a, 0.0), p0);
@@ -851,16 +927,21 @@ export type FxMeshOpts = {
   depthWrite?: boolean;
 };
 
+const toMesh = new THREE.Matrix4();
 // An effect-shaded mesh (discs, flames, hard light, auras) on given geometry.
 export function fxMesh(drive: Drive, geo: THREE.BufferGeometry, o: FxMeshOpts): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
   // Mesh-local → gun space (for the bloom cap); refreshed before each draw.
   const meshToGun = { value: new THREE.Matrix4() };
+  const tip = { value: new THREE.Vector3() }; // the muzzle, mesh-local
   const m = new THREE.ShaderMaterial({
-    uniforms: { ...drive, uMeshToGun: meshToGun },
+    uniforms: { ...drive, uMeshToGun: meshToGun, uTip: tip },
     vertexShader: /* glsl */ `
       ${DRIVE_GLSL}
       ${NOISE_GLSL}
+      ${ASIDE_GLSL}
       uniform mat4 uMeshToGun;
+      uniform vec3 uTip;
+      varying float vAside;
       varying vec2 vUv;
       varying vec3 vP;
       varying vec3 vPd;
@@ -874,6 +955,7 @@ export function fxMesh(drive: Drive, geo: THREE.BufferGeometry, o: FxMeshOpts): 
         ${o.vert ?? ''}
         vPd = (uMeshToGun * vec4(p, 1.0)).xyz;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        vAside = cgAside(mv.xyz, 0.0, (modelViewMatrix * vec4(uTip, 1.0)).xyz, modelViewMatrix[2].xyz);
         vV = normalize(-mv.xyz);
         vN = normalize(normalMatrix * normal);
         gl_Position = projectionMatrix * mv;
@@ -887,12 +969,13 @@ export function fxMesh(drive: Drive, geo: THREE.BufferGeometry, o: FxMeshOpts): 
       varying vec3 vPd;
       varying vec3 vV;
       varying vec3 vN;
+      varying float vAside;
       ${o.pars ?? ''}
       void main() {
         vec3 col = vec3(0.0);
         float a = 1.0;
         ${o.frag}
-        col = ${o.premultiplied ? 'cgCap' : 'cgCapFx'}(col, vPd); // additive layers: the VFX cap
+        col = ${o.premultiplied ? 'cgCap' : 'cgCapFx'}(col, vPd)${o.premultiplied ? '' : ' * vAside'}; // additive layers: the VFX cap
         gl_FragColor = vec4(col, a);
         #include <colorspace_fragment>
       }
@@ -909,7 +992,10 @@ export function fxMesh(drive: Drive, geo: THREE.BufferGeometry, o: FxMeshOpts): 
   const mesh = new THREE.Mesh(geo, m);
   // The fx meshes sit directly under the gun group: their local matrix is the
   // mesh → gun transform (identity for most; the disc is placed/rotated).
-  mesh.onBeforeRender = () => meshToGun.value.copy(mesh.matrix);
+  mesh.onBeforeRender = () => {
+    meshToGun.value.copy(mesh.matrix);
+    tip.value.set(0, BARREL_Y, MUZZLE_Z).applyMatrix4(toMesh.copy(mesh.matrix).invert());
+  };
   mesh.name = `${o.key}-fx`;
   mesh.frustumCulled = false;
   mesh.renderOrder = 3;
@@ -944,7 +1030,8 @@ export class GunRig {
     this.drive = makeDrive(finish);
   }
 
-  // Add a mesh/points and own its material (freed on dispose).
+  // Add a mesh/points and own its material (freed on dispose). At 'far' only
+  // the body is drawn.
   add<T extends THREE.Mesh | THREE.Points>(obj: T): T {
     const mat = obj.material;
     if (Array.isArray(mat)) this.materials.push(...mat);
@@ -952,17 +1039,21 @@ export class GunRig {
     obj.userData.shared = true; // geometry is a shared cache
     // Third person: let off-screen guns cull (bounds cover the animation).
     // First person keeps drawing (the viewmodel is always in view).
-    obj.frustumCulled = this.lod === 'low';
-    this.group.add(obj);
+    obj.frustumCulled = this.lod !== 'high';
+    if (this.lod !== 'far') this.group.add(obj);
     return obj;
   }
 
   // Body mesh (lit, the silhouette): shared geometry, per-gun material.
-  body(geo: THREE.BufferGeometry, mat: THREE.Material): THREE.Mesh {
-    const mesh = this.add(new THREE.Mesh(geo, mat));
+  body(geo: THREE.BufferGeometry, mat: THREE.MeshStandardMaterial): THREE.Mesh {
+    const far = this.lod === 'far';
+    const shown = far
+      ? surfaceMaterial(this.drive, { key: 'far', frag: FAR_FRAG, envIntensity: mat.envMapIntensity, side: THREE.DoubleSide })
+      : mat;
+    const mesh = this.add(new THREE.Mesh(geo, shown));
+    if (far) this.group.add(mesh);
     mesh.name = `${this.key}-body`;
-    mesh.frustumCulled = this.lod === 'low';
-    mesh.castShadow = this.lod === 'low';
+    mesh.castShadow = this.lod !== 'high';
     return mesh;
   }
 
@@ -1019,7 +1110,7 @@ export class GunRig {
 // zone of its own gets the kit's stipple (KZ.GRIP).
 export function addGrip(p: Parts, o: { grip: PartOpts; guard: PartOpts; hi: boolean }): void {
   const grip: PartOpts = { ...o.grip, zone: o.grip.zone ?? KZ.GRIP };
-  const tilt: V3 = [0.32, 0, 0];
+  const tilt: V3 = [-0.24, 0, 0]; // the base sits back, toward the palm
   // Grip-local: axis = Y (top +0.1 … bottom −0.1), front = −Z. Rectangles
   // [y, width, depth, zCentre] hulled: slim neck, palm swell, flared base.
   const pts: V3[] = [];
@@ -1039,15 +1130,15 @@ export function addGrip(p: Parts, o: { grip: PartOpts; guard: PartOpts; hi: bool
     }
   }
   const g = hull(pts);
-  p.add(g, { ...grip, at: [0, -0.15, 0.1], rot: tilt });
+  p.add(g, { ...grip, at: [0, -0.145, 0.098], rot: tilt });
   // Grip-local → model space (the same rotation + offset as the grip).
   const ct = Math.cos(tilt[0]), sn = Math.sin(tilt[0]);
-  const gp = (x: number, y: number, z: number): V3 => [x, -0.15 + y * ct - z * sn, 0.1 + y * sn + z * ct];
+  const gp = (x: number, y: number, z: number): V3 => [x, -0.145 + y * ct - z * sn, 0.098 + y * sn + z * ct];
   // Base plate (magwell lip), as on the standard gun.
-  p.add(chamferBox(0.066, 0.016, 0.092, 0.005), { ...o.guard, at: [0, -0.245, 0.132], rot: tilt });
+  p.add(chamferBox(0.066, 0.016, 0.092, 0.005), { ...o.guard, at: gp(0, -0.104, 0.002), rot: tilt });
   if (o.hi) {
     // Beavertail over the web of the hand.
-    p.add(chamferBox(0.052, 0.012, 0.03, 0.004), { ...o.guard, at: gp(0, 0.094, 0.046), rot: [tilt[0] - 0.35, 0, 0], flat: true });
+    p.add(chamferBox(0.052, 0.012, 0.03, 0.004), { ...o.guard, at: gp(0, 0.094, 0.046), rot: [0.1, 0, 0], flat: true });
     // Finger ridges on the front strap (between the fingers).
     for (const yy of [0.03, -0.015, -0.058]) {
       p.add(chamferBox(0.05, 0.007, 0.01, 0.003), { ...grip, at: gp(0, yy, -0.041), rot: tilt });
@@ -1060,6 +1151,7 @@ export function addGrip(p: Parts, o: { grip: PartOpts; guard: PartOpts; hi: bool
   } else {
     p.add(chamferBox(0.014, 0.01, 0.11, 0.003), { ...o.guard, at: [0, -0.093, -0.002] });
     p.add(chamferBox(0.014, 0.056, 0.012, 0.003), { ...o.guard, at: [0, -0.066, -0.055] });
+    p.add(new THREE.BoxGeometry(0.011, 0.032, 0.009), { ...o.guard, at: [0, -0.066, -0.002] });
   }
 }
 

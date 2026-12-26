@@ -65,6 +65,51 @@ export function movePlayer(
   return { position: { x: nx, y: ny, z: nz }, blocked, groundContact, wallNormal };
 }
 
+// The same move, but a ledge up to `stepUp` above the floor you are over is
+// walked onto instead of stopping you. The ledge is measured from that floor,
+// never from the feet, so stepping up in the middle of a jump reaches nothing
+// that walking couldn't. `stepped` = how far the feet were lifted.
+export function movePlayerStepped(
+  pos: Vec3,
+  size: Vec3,
+  delta: Vec3,
+  boxes: AABB[],
+  stepUp: number,
+): CollisionResult & { stepped: number } {
+  const plain = { ...movePlayer(pos, size, delta, boxes), stepped: 0 };
+  if (stepUp <= 0 || (!plain.blocked.x && !plain.blocked.z)) return plain;
+  const floor = floorUnder(pos, size, stepUp, boxes);
+  if (floor === null) return plain;
+  const lifted = movePlayer(pos, size, { x: 0, y: floor + stepUp + 2e-4 - pos.y, z: 0 }, boxes).position;
+  if (lifted.y <= pos.y) return plain;
+  const over = movePlayer(lifted, size, { x: delta.x, y: 0, z: delta.z }, boxes);
+  const gain = (p: Vec3) => Math.abs(p.x - pos.x) + Math.abs(p.z - pos.z);
+  if (gain(over.position) <= gain(plain.position) + 1e-4) return plain;
+  const rising = delta.y > 0;
+  const down = movePlayer(over.position, size, { x: 0, y: pos.y + delta.y - lifted.y, z: 0 }, boxes);
+  if (!down.groundContact && !rising) return plain;
+  return {
+    position: down.position,
+    blocked: { x: over.blocked.x, y: down.groundContact && !rising, z: over.blocked.z },
+    groundContact: down.groundContact && !rising,
+    wallNormal: over.wallNormal,
+    stepped: down.groundContact ? Math.max(0, down.position.y - pos.y) : 0,
+  };
+}
+
+// Highest floor under the footprint, at most `reach` below the feet.
+export function floorUnder(pos: Vec3, size: Vec3, reach: number, boxes: AABB[]): number | null {
+  const hx = size.x / 2;
+  const hz = size.z / 2;
+  let top: number | null = null;
+  for (const b of boxes) {
+    const y = b.max.y;
+    if (y > pos.y + 1e-3 || y < pos.y - reach || (top !== null && y <= top)) continue;
+    if (pos.x - hx < b.max.x && pos.x + hx > b.min.x && pos.z - hz < b.max.z && pos.z + hz > b.min.z) top = y;
+  }
+  return top;
+}
+
 function overlap(
   ax0: number, ay0: number, az0: number,
   ax1: number, ay1: number, az1: number,

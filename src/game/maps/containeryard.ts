@@ -75,7 +75,12 @@ export const CONTAINERYARD: ArenaMap = (() => {
     ...stack(-15, -28, -9, -25.5, ['c-a'], 1), // 5.2 half
     ...stack(-9, -28, 3, -25.5, ['c-a', 'c-c', 'c-b']), // 7.8 (twin at x −3…9, z 25.5…28)
     // ── south perimeter row (west part) ────────────────────────────────
-    ...stack(-33, 25.5, -27, 28, ['c-b']),
+    ...stack(-33, 25.5, -27, 28, ['c-b', 'c-a', 'c-c']), // 7.8
+    // The speed gap: 25 m along the warehouse roof, 9 m over the yard, onto
+    // this gangway at the same height (the lane runs on below it).
+    slab(-32, 21.5, -27, 25.5, 7.8, 'gangway', 0.4),
+    C(-31.75, 21.75, 0.4, 0.4, 0, 7.4, 'crane'),
+    C(-27.25, 21.75, 0.4, 0.4, 0, 7.4, 'crane'),
     ...stack(-27, 25.5, -15, 28, ['c-c', 'c-b']),
     ...stack(-15, 25.5, -3, 28, ['c-a']),
 
@@ -134,7 +139,6 @@ export const CONTAINERYARD: ArenaMap = (() => {
       spawnAt(-28, 9), // hall
       spawnAt(-31, -7, 3.9), // mezzanine
       spawnAt(-29, -24), // stair yard, lane end
-      spawnAt(-15, 4.25, 5.2), // apron deck
       spawnAt(-28, 20), // SW yard
     ],
     'rot',
@@ -145,6 +149,7 @@ export const CONTAINERYARD: ArenaMap = (() => {
     boxes,
     spawns,
     spawn: spawns[0],
+    duel: [spawns[3], spawns[7]], // the two far yards
     bounds,
     accent: 0x5ce1ff,
     openTop: true,

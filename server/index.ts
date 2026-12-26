@@ -18,17 +18,32 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { statsRouter } from './stats';
 import { leaderboardRouter } from './leaderboard';
 import { rankedRouter } from './ranked';
-import { challengeRouter } from './challenge';
+import { eventsNow } from './events';
+import { weeklyRouter } from './weekly';
 import { feedbackRouter } from './feedback';
 import { telemetryRouter } from './telemetry';
 import { mountSeoPages, NOT_FOUND_HTML } from './seo-pages';
+import { shellFor } from './pages/shell';
+import { casinoRouter } from './casino-routes';
 import { economyRouter } from './economy-routes';
+import { friendsRouter } from './friends';
+import { reportsRouter } from './reports';
+import { startBattles } from './battles';
 import { startTradeSweep } from './trades';
-import { authRouter, adminUsernamesFromEnv } from './auth';
-import { adminApiTokenEnabled, adminRouter, setLiveCountsSource } from './admin';
-import { syncAdminsFromEnv } from './db';
+import { startPrivacyClearing } from './addresses';
+import { countVisit } from './visits';
+import { startGuestPrune } from './guests';
+import { accountId, authRouter } from './auth';
+import { adminUsernamesFromEnv } from './account-names';
+import { passwordRouter, privatePage } from './password-reset';
+import { adminApiTokenEnabled, adminRouter, connectCasino, setLiveCountsSource } from './admin';
+import { isAdminId, syncAdminsFromEnv } from './db';
+import { connectDesk } from './admin-desk';
+import { count } from './day-totals';
 import { attachInstagibWs } from './instagib-game';
-import { allowedOrigin, clientIp, portalCors, protectApi } from './security';
+import { allowedOrigin, clientIp, isPortalOrigin, portalCors, protectApi } from './security';
+import { openFor } from './where-open';
+import { isStopping, stopOnSignal } from './shutdown';
 
 const INSTAGIB_WS_PATH = '/ws/instagib';
 
@@ -86,7 +101,7 @@ app.use((_req, res, next) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader(
     'Permissions-Policy',
-    'geolocation=(), camera=(), microphone=(), payment=(), usb=()',
+    'geolocation=(), camera=(), microphone=(), payment=(), gamepad=(self), hid=(self), usb=(self)', // controllers, their gyro, waking a Switch 2's: only this page
   );
   if (!dev) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   next();
@@ -115,16 +130,24 @@ let liveCounts: () => {
   loopLagMs: 0,
   loopLagMaxMs: 0,
 });
-app.get('/api/live', (_req, res) => res.json(liveCounts()));
+// `hall: false`: the games hall is closed on the page that asks, so its "What's new" leaves it out.
+app.get('/api/live', (req, res) => res.json({ ...liveCounts(), ...(!openFor(isPortalOrigin(req.get('origin'))) && { hall: false }) }));
+app.get('/api/events', (_req, res) => res.json(eventsNow()));
 app.use('/api', authRouter);
+app.use('/api', passwordRouter);
 app.use('/api', statsRouter);
 app.use('/api', leaderboardRouter);
 app.use('/api', rankedRouter);
-app.use('/api', challengeRouter);
+app.use('/api', weeklyRouter);
 app.use('/api', feedbackRouter);
 app.use('/api', telemetryRouter);
+app.use('/api/casino', casinoRouter);
 app.use('/api', economyRouter);
+app.use('/api', friendsRouter);
+app.use('/api', reportsRouter);
 app.use('/api/admin', adminRouter);
+// A page from before a release may ask for something that is gone.
+app.use('/api', (_req, res) => void res.status(404).json({ error: 'not_found' }));
 
 // Promote configured ADMIN_USERNAMES only after their accounts exist.
 // Register your account first, then configure its name on Railway and redeploy.
@@ -134,6 +157,7 @@ app.use('/api/admin', adminRouter);
   if (admins.length) console.log(`[admin] ADMIN_USERNAMES=[${admins.join(', ')}] — ${n} synced`);
 }
 
+app.use(countVisit);
 // Server-rendered content pages for search (server/seo-pages.ts).
 mountSeoPages(app);
 
@@ -145,12 +169,13 @@ if (hasBuild) {
       setHeaders: (res, filePath) => {
         if (filePath.endsWith('.html')) {
           res.setHeader('Cache-Control', 'no-cache');
-        } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
-          // Vite fingerprints these (content-hashed filenames) → safe forever.
+        } else if (filePath.includes(`${path.sep}assets${path.sep}`) || filePath.includes(`${path.sep}sounds${path.sep}music${path.sep}`)) {
+          // Vite fingerprints these (content-hashed filenames) → safe forever. The songs
+          // carry a version in their address (src/music/songs.ts), and are the largest files.
           res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
         } else {
           // Stable-named public files: models/*.glb, sounds/**/*.{ogg,mp3},
-          // og-image.png, fonts. Previously sent with NO Cache-Control, so every
+          // cover.webp, fonts. Previously sent with NO Cache-Control, so every
           // visit revalidated (304 round-trips) or cold-downloaded multi-MB files
           // through the Node origin — which shares its egress with the realtime
           // game socket. A player surge cold-loading these (soldier.glb is 2.1MB)
@@ -169,33 +194,28 @@ if (hasBuild) {
   // but a page that self-canonicalizes to a DIFFERENT url gets folded into it
   // by Google ("Alternate page with proper canonical tag") — which conflicts
   // with the sitemap listing /play as indexable. For the small allowlist of
-  // indexable routes, rewrite the canonical + og:url to the route itself.
+  // indexable routes, rewrite them, and the title and description (pages/shell.ts).
   // Variants are built once per process (the shell only changes on deploy).
   const CANONICAL_ROUTES = ['/play'];
   const shellHtml = fs.readFileSync(indexHtml, 'utf8');
   const shellByRoute = new Map<string, string>();
-  for (const route of CANONICAL_ROUTES) {
-    shellByRoute.set(
-      route,
-      shellHtml
-        .replaceAll('href="https://instagib.win/"', `href="https://instagib.win${route}"`)
-        .replaceAll('content="https://instagib.win/"', `content="https://instagib.win${route}"`),
-    );
-  }
+  for (const route of CANONICAL_ROUTES) shellByRoute.set(route, shellFor(route, shellHtml));
   // Client routes (src/main.tsx). The dev labs and admin stay reachable but
   // out of the index; anything else is a real 404 rather than a soft-404 shell.
   const INDEXED_ROUTES = new Set(['/', '/play']);
-  const NOINDEX_ROUTES = new Set(['/admin', '/podiumlab', '/lockerlab', '/rewardslab', '/gunlab', '/fxlab', '/customgunlab']);
+  const NOINDEX_ROUTES = new Set(['/admin', '/lockerlab', '/cardlab', '/gunlab', '/fxlab', '/customgunlab', '/reset']);
   // app.get also answers HEAD (Express sends the headers without the body).
   app.get(/.*/, (req, res, next) => {
     if (req.path.startsWith('/api')) return next();
     res.setHeader('Cache-Control', 'no-cache');
     const route = req.path.length > 1 ? req.path.replace(/\/+$/, '') : req.path;
-    if (!INDEXED_ROUTES.has(route) && !NOINDEX_ROUTES.has(route)) {
+    // The staff page is there for staff only; for everybody else there is no such page.
+    if ((!INDEXED_ROUTES.has(route) && !NOINDEX_ROUTES.has(route)) || (route === '/admin' && !isAdminId(accountId(req)))) {
       res.status(404).type('html').send(NOT_FOUND_HTML);
       return;
     }
     if (NOINDEX_ROUTES.has(route)) res.setHeader('X-Robots-Tag', 'noindex');
+    if (route === '/reset') privatePage(res);
     res.type('html').send(shellByRoute.get(route) ?? shellHtml);
   });
 } else if (!dev) {
@@ -220,6 +240,7 @@ app.use((err: Error & { type?: string; status?: number }, _req: express.Request,
     return;
   }
   console.error('[http] unhandled route error', err);
+  count('tech.errors');
   res.status(500).json({ error: 'server_error' });
 });
 
@@ -237,22 +258,27 @@ const instagibWss = new WebSocketServer({
   maxPayload: 16 * 1024,
   perMessageDeflate: false,
 });
-({ liveCounts } = attachInstagibWs(instagibWss));
+const game = attachInstagibWs(instagibWss);
+({ liveCounts } = game);
+stopOnSignal(server, instagibWss, game.close);
 // Let the token-gated metrics API report live concurrency too (one-call /report).
 setLiveCountsSource(liveCounts);
+connectDesk({ live: liveCounts, here: game.whoIsHere });
+connectCasino(game.casino);
 instagibWss.on('error', (err) => console.error('[ws] server error', err));
 
 // Connection caps so a flood can't exhaust slots/memory on a public alpha.
 // Env-overridable so load/stress tests can raise them from a single host (and so
 // ops can retune without a code change); the defaults are the production values.
 const MAX_WS_TOTAL = parseInt(process.env.MAX_WS_TOTAL || '600', 10);
-const MAX_WS_PER_IP = parseInt(process.env.MAX_WS_PER_IP || '12', 10);
+// A classroom shares one address, and every player holds a socket or two.
+const MAX_WS_PER_IP = parseInt(process.env.MAX_WS_PER_IP || '60', 10);
 let wsTotal = 0;
 const wsPerIp = new Map<string, number>();
 server.on('upgrade', (req, socket, head) => {
   const { url } = req;
   const pathname = url ? url.split('?')[0] : '';
-  if (pathname !== INSTAGIB_WS_PATH) {
+  if (pathname !== INSTAGIB_WS_PATH || isStopping()) {
     socket.destroy();
     return;
   }
@@ -293,10 +319,16 @@ server.on('upgrade', (req, socket, head) => {
 
 // Heartbeat: terminate sockets that stop answering pings (half-open TCP, yanked
 // network) so dead peers don't hold game slots until the app-level stale sweep.
+const WS_HEARTBEAT_MS = 15_000;
+let lastHeartbeat = Date.now();
 const wsHeartbeat = setInterval(() => {
+  // A round that fires late means WE were frozen, with the answers still unread
+  // in the socket buffers: judge nobody on it.
+  const late = Date.now() - lastHeartbeat > WS_HEARTBEAT_MS + 1_000;
+  lastHeartbeat = Date.now();
   for (const ws of instagibWss.clients) {
     const w = ws as WebSocket & { isAlive?: boolean };
-    if (w.isAlive === false) {
+    if (w.isAlive === false && !late) {
       ws.terminate();
       continue;
     }
@@ -307,9 +339,12 @@ const wsHeartbeat = setInterval(() => {
       /* socket already closing */
     }
   }
-}, 15_000);
+}, WS_HEARTBEAT_MS);
 wsHeartbeat.unref();
 startTradeSweep(); // expire stale trade offers (48 h)
+startBattles(); // the things of a case battle whose show a restart broke off
+startGuestPrune(); // guests nobody can sign in to any more (30 days)
+startPrivacyClearing(); // IP addresses (90 days), copies made before a migration (14 days)
 
 server.listen(port, host, () => {
   console.log(`> Instagib Arena server ready on http://${host}:${port}`);

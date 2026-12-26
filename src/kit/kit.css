@@ -1,0 +1,263 @@
+/* Shared parts. The click rule: a solid slab with words on it can be pressed,
+   nothing else can. Words that can't be pressed sit on the picture (.k-x). */
+
+/* ── Slab ─────────────────────────────────────────────────────────────── */
+.k-slab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(11 * var(--u));
+  min-height: max(38px, calc(46 * var(--u)));
+  padding: 0 calc(14 * var(--u));
+  border: 0;
+  border-radius: var(--k-round);
+  background: var(--b);
+  color: var(--c);
+  box-shadow: 0 var(--k-lip) 0 var(--l), 0 calc(16 * var(--u)) calc(26 * var(--u)) rgba(30, 14, 42, 0.34);
+  font: var(--k-bold) var(--k-label) / 1 var(--k-font);
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: transform 120ms ease-out, box-shadow 120ms ease-out, background-color 90ms linear;
+}
+/* The lip is part of the button, and the hit area stays put while it is down.
+   However small a button looks, it is hit on 36 px each way. */
+.k-slab::before {
+  --hit: min(0px, calc(50% - 18px));
+  content: '';
+  position: absolute;
+  inset: var(--hit) var(--hit) min(calc(-1 * var(--k-lip)), var(--hit));
+}
+.k-yellow { --b: var(--k-yellow); --c: var(--k-ink); --l: var(--k-yellow-lip); --h: var(--k-yellow-hi); --ac: #fbf0dc; }
+.k-paper { --b: var(--k-paper); --c: var(--k-ink); --l: var(--k-paper-lip); --h: var(--k-paper-hi); --ac: #e39a00; }
+.k-fill { --b: var(--k-fill); --c: var(--k-ink); --l: color-mix(in srgb, var(--k-fill), #241630 40%); --h: color-mix(in srgb, var(--k-fill), #fff 18%); }
+.k-you { --b: var(--k-you); --c: var(--k-ink); --l: color-mix(in srgb, var(--k-you), #241630 40%); --h: color-mix(in srgb, var(--k-you), #fff 18%); --ac: #fbf0dc; }
+.k-plum { --b: var(--k-plum); --c: var(--k-cream); --l: var(--k-plum-lip); --h: var(--k-plum-hi); --ac: #ffc71f; }
+.k-red { --b: var(--k-red); --c: var(--k-cream); --l: var(--k-red-lip); --h: var(--k-red-hi); --ac: #fbf0dc; }
+.k-slab.k-s { --k-lip: max(4px, calc(5 * var(--u))); box-shadow: 0 var(--k-lip) 0 var(--l), 0 calc(10 * var(--u)) calc(18 * var(--u)) rgba(30, 14, 42, 0.3); }
+
+@media (hover: hover) {
+  .k-slab:hover:not(:disabled, [aria-disabled='true']) { background: var(--h); }
+}
+.k-slab.is-hover { background: var(--h); }
+.k-slab:active:not(:disabled, [aria-disabled='true']),
+.k-slab.is-down {
+  transform: translateY(var(--k-lip));
+  box-shadow: 0 0 0 var(--l), 0 calc(4 * var(--u)) calc(10 * var(--u)) rgba(30, 14, 42, 0.34);
+  transition-duration: 80ms;
+}
+.k-slab:active::before,
+.k-slab.is-down::before { inset: calc(var(--hit) - var(--k-lip)) var(--hit) min(0px, calc(var(--hit) + var(--k-lip))); }
+
+.k :focus-visible,
+.k-slab.is-focus {
+  outline: max(3px, calc(4 * var(--u))) solid var(--k-cream);
+  outline-offset: max(3px, calc(5 * var(--u)));
+}
+.k-slab:focus-visible,
+.k-slab.is-focus { border-radius: var(--k-round); z-index: 2; }
+
+/* Switched off: dull and without a shadow, but at the height of its neighbors. */
+.k-slab:disabled,
+.k-slab[aria-disabled='true']:not([aria-busy='true']) {
+  --b: var(--k-off);
+  --c: var(--k-off-ink);
+  box-shadow: 0 var(--k-lip) 0 color-mix(in srgb, var(--k-off), #000 28%);
+  cursor: default;
+}
+.k-slab:disabled .k-obj,
+.k-slab[aria-disabled='true']:not([aria-busy='true']) .k-obj { filter: grayscale(1) brightness(0.7); }
+.k-slab[aria-busy='true'] { cursor: progress; }
+.k-slab[aria-busy='true'] > :not(.k-busy) { visibility: hidden; }
+
+.k-busy { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 0.3em; }
+.k-busy i { width: 0.42em; height: 0.42em; background: currentColor; animation: k-busy 900ms infinite; }
+.k-busy i:nth-child(2) { animation-delay: 120ms; }
+.k-busy i:nth-child(3) { animation-delay: 240ms; }
+@keyframes k-busy { 0%, 60%, 100% { transform: none; } 30% { transform: translateY(-0.45em); } }
+
+.k-slab > .k-sym { width: 1.3em; height: 1.3em; }
+.k-slab.k-mid { justify-content: center; }
+.k-slab.k-wide { display: flex; width: 100%; }
+.k-count { margin-left: auto; padding-left: 0.4em; font: var(--k-medium) var(--k-text) / 1 var(--k-font); opacity: 0.85; }
+
+/* Tall: symbol, big word, and a second line when there is news. */
+.k-slab.k-two {
+  display: inline-grid;
+  grid-template-columns: auto 1fr;
+  align-content: center;
+  align-items: center;
+  gap: calc(8 * var(--u)) calc(12 * var(--u));
+  min-height: max(56px, calc(76 * var(--u)));
+  padding: 0 calc(16 * var(--u));
+}
+.k-two > .k-name { font-size: var(--k-label-l); letter-spacing: var(--k-track-l); }
+.k-two > .k-sym { width: max(22px, calc(30 * var(--u))); height: max(22px, calc(30 * var(--u))); }
+.k-two > .k-sub { grid-column: 2; }
+.k-sub { font: var(--k-medium) var(--k-text) / 1 var(--k-font); white-space: nowrap; }
+
+/* The thing a button is about stands on it. */
+.k-obj { position: absolute; pointer-events: none; transform-origin: 50% 100%; transition: transform 160ms cubic-bezier(0.3, 1.5, 0.5, 1); }
+.k-obj img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: 50% 100%; }
+.k-slab:active .k-obj,
+.k-slab.is-down .k-obj { transform: scale(1.06, 0.88); transition-duration: 80ms; }
+
+/* ── Words on the picture ─────────────────────────────────────────────── */
+.k-x { color: var(--k-cream); text-shadow: 0 1px 2px rgba(var(--k-ink-rgb), 0.75), 0 0 18px rgba(var(--k-ink-rgb), 0.6); }
+.k-big { font: var(--k-big-w) var(--k-title) / var(--k-lead-big) var(--k-font-big); letter-spacing: var(--k-track-big); }
+/* A word with a letter Big doesn't have (see big-word.ts): Text, as capitals. */
+.k-plain { font-family: var(--k-font) !important; font-weight: var(--k-bold) !important; text-transform: uppercase; }
+.k-small { font: var(--k-medium) var(--k-text) / 1.2 var(--k-font); }
+.k-slab, .k-list, .k-field, .k-switch { text-shadow: none; }
+.k-num { font-feature-settings: 'tnum'; }
+
+.k-sym { display: block; flex: none; width: 1.3em; height: 1.3em; fill: currentColor; }
+.k-sym .y { fill: var(--ac, var(--k-yellow)); }
+
+/* ── Coin, level, pips ────────────────────────────────────────────────── */
+.k-coins { display: inline-flex; align-items: center; gap: 0.3em; font-feature-settings: 'tnum'; white-space: nowrap; }
+.k-coins img { display: block; width: auto; height: 1.12em; max-width: none; }
+.k-coins.is-gain img { height: 1.3em; }
+.k-coins.is-short { color: #ff9a85; }
+.k-bar { display: inline-block; width: calc(92 * var(--u)); height: max(7px, calc(9 * var(--u))); background: rgba(var(--k-ink-rgb), 0.55); vertical-align: 0.06em; overflow: hidden; }
+.k-bar > b { display: block; height: 100%; width: 100%; background: var(--k-fill); transform-origin: 0 50%; }
+.k-level { display: inline-flex; align-items: center; gap: 0.5em; white-space: nowrap; }
+.k-status { display: flex; align-items: center; justify-content: flex-end; gap: calc(26 * var(--u)); font-size: var(--k-stat); }
+.k-slab.k-level-go { min-height: max(34px, calc(40 * var(--u))); padding: 0 calc(12 * var(--u)); font-size: var(--k-stat); }
+.k-ready { position: absolute; z-index: 1; right: calc(-9 * var(--u)); top: calc(-11 * var(--u)); display: grid; place-items: center; min-width: max(20px, calc(24 * var(--u))); height: max(20px, calc(24 * var(--u))); padding: 0 0.3em; border-radius: var(--k-round); background: var(--k-yellow); color: var(--k-ink); font: var(--k-bold) var(--k-text) / 1 var(--k-font); text-shadow: none; pointer-events: none; }
+/* Something new behind this tab. */
+.k-dot { position: absolute; z-index: 1; right: calc(-5 * var(--u)); top: calc(-5 * var(--u)); width: max(10px, calc(13 * var(--u))); height: max(10px, calc(13 * var(--u))); border-radius: 50%; background: var(--k-yellow); pointer-events: none; }
+.k-pips { display: inline-flex; gap: 0.3em; vertical-align: -0.28em; }
+.k-pips > * { color: rgba(251, 240, 220, 0.42); --ac: rgba(var(--k-ink-rgb), 0.55); }
+.k-pips > .on { color: var(--k-cream); --ac: var(--k-yellow); }
+.k-pips .k-sym { width: 1.18em; height: 1.18em; }
+
+/* ── Player head ──────────────────────────────────────────────────────── */
+.k-head { position: relative; display: inline-block; flex: none; width: 2.6em; height: 2.4em; }
+.k-head > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: 50% 100%; }
+
+/* ── Tabs ─────────────────────────────────────────────────────────────── */
+.k-tabs { display: flex; flex-wrap: wrap; gap: calc(16 * var(--u)) calc(10 * var(--u)); }
+.k-tabs .k-slab { min-height: max(36px, calc(42 * var(--u))); padding: 0 calc(13 * var(--u)); }
+.k-tabs.is-down-the-side { flex-direction: column; flex-wrap: nowrap; gap: calc(11 * var(--u)); }
+.k-tabs .k-sym { width: max(18px, calc(23 * var(--u))); height: max(18px, calc(23 * var(--u))); }
+/* The chosen one is already where you are: it doesn't light up or move. */
+.k-tabs [aria-selected='true'] { cursor: default; }
+
+/* ── Things you set ───────────────────────────────────────────────────── */
+.k-row { display: flex; align-items: center; justify-content: space-between; gap: calc(18 * var(--u)); min-height: max(38px, calc(51 * var(--u))); }
+.k-row-name { display: flex; align-items: center; gap: calc(14 * var(--u)); min-width: 0; font: var(--k-bold) var(--k-label) / 1.1 var(--k-font); flex: 1; }
+.k-row-name small { margin-left: auto; opacity: 0.8; font: var(--k-medium) var(--k-text) / 1.1 var(--k-font); white-space: nowrap; }
+.k-row.is-off > * { opacity: 0.45; }
+.k-slab.k-reset { --k-lip: max(3px, calc(4 * var(--u))); min-height: max(20px, calc(23 * var(--u))); padding: 0 calc(9 * var(--u)); gap: 0.45em; font-size: var(--k-tiny); box-shadow: 0 var(--k-lip) 0 var(--l), 0 calc(8 * var(--u)) calc(14 * var(--u)) rgba(30, 14, 42, 0.28); }
+.k-reset > .k-sym { width: 0.85em; height: 0.85em; }
+
+/* Slider: a slot that fills up, a slab for a thumb. */
+.k-slide { flex-wrap: wrap; row-gap: 0; min-height: max(52px, calc(72 * var(--u))); align-content: center; }
+.k-slider { flex: 0 0 100%; min-width: 0; height: max(28px, calc(34 * var(--u))); margin: 0; background: none; appearance: none; cursor: pointer; }
+.k-slider::-webkit-slider-runnable-track { height: max(8px, calc(10 * var(--u))); border-radius: 5px; background: linear-gradient(90deg, var(--k-fill) var(--at, 0%), var(--k-slot) var(--at, 0%)); }
+.k-slider::-moz-range-track { height: 10px; border-radius: 5px; background: var(--k-slot); }
+.k-slider::-moz-range-progress { height: 10px; border-radius: 5px 0 0 5px; background: var(--k-fill); }
+.k-slider::-webkit-slider-thumb { appearance: none; width: max(16px, calc(20 * var(--u))); height: max(23px, calc(28 * var(--u))); margin-top: calc(max(23px, 28 * var(--u)) / -2 + max(8px, 10 * var(--u)) / 2 - 2px); border: 0; border-radius: var(--k-round); background: var(--k-paper); box-shadow: 0 max(4px, calc(5 * var(--u))) 0 var(--k-paper-lip); }
+.k-slider::-moz-range-thumb { width: 20px; height: 28px; border: 0; border-radius: 5px; background: var(--k-paper); box-shadow: 0 5px 0 var(--k-paper-lip); }
+.k-slider:hover::-webkit-slider-thumb { background: var(--k-paper-hi); }
+.k-num-in { width: 5.2em; height: 1.7em; padding: 0 0.3em; margin-right: -0.3em; border: 0; border-radius: var(--k-round); background: none; color: inherit; font: var(--k-bold) var(--k-label) / 1 var(--k-font); font-feature-settings: 'tnum'; text-align: right; text-shadow: inherit; cursor: text; }
+@media (hover: hover) { .k-num-in:hover { background: var(--k-slot); } }
+.k-num-in:focus { background: var(--k-slot); text-shadow: none; }
+
+/* Switch: a slot with a slab in it that says what it is. */
+.k-switch { position: relative; flex: none; width: max(70px, calc(88 * var(--u))); height: max(32px, calc(38 * var(--u))); padding: 0; border: 0; border-radius: var(--k-round); background: var(--k-slot); cursor: pointer; }
+.k-switch > span { position: absolute; top: calc(2 * var(--u)); left: calc(3 * var(--u)); display: grid; place-items: center; width: 50%; height: calc(100% - 4 * var(--u) - max(4px, 5 * var(--u))); border-radius: var(--k-round); background: var(--b); color: var(--c); box-shadow: 0 max(4px, calc(5 * var(--u))) 0 var(--l); font: var(--k-bold) max(13px, calc(17 * var(--u))) / 1 var(--k-font); transition: transform 100ms ease-out; }
+.k-switch::after { content: ''; position: absolute; inset: -4px; } /* never under 36 px to hit */
+.k-switch[aria-checked='true'] > span { transform: translateX(calc(100% - 6 * var(--u))); }
+@media (hover: hover) { .k-switch:hover > span { background: var(--h); } }
+
+/* List: a slab with an arrow; the others are slabs under it. */
+.k-select { position: relative; flex: none; width: max(168px, calc(210 * var(--u))); }
+.k-select > .k-slab { width: 100%; min-height: max(32px, calc(38 * var(--u))); justify-content: space-between; font-size: var(--k-control); }
+.k-select > .k-slab > .k-name { overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
+.k-select > .k-slab .k-count { opacity: 1; }
+.k-select > .k-slab .k-count .k-sym { width: 0.7em; height: 0.7em; }
+.k-list { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + max(5px, calc(8 * var(--u)))); display: grid; gap: max(5px, calc(6 * var(--u))); max-height: calc(312 * var(--u)); margin: 0; padding: 0 0 calc(6 * var(--u)); overflow: hidden auto; list-style: none; scrollbar-width: none; }
+.k-list.is-up { top: auto; bottom: calc(100% + 6 * var(--u)); padding-bottom: calc(10 * var(--u)); }
+.k-list > li { display: flex; align-items: center; min-height: max(30px, calc(36 * var(--u))); padding: 0 calc(13 * var(--u)); border-radius: var(--k-round); background: var(--k-plum); box-shadow: 0 max(4px, calc(5 * var(--u))) 0 var(--k-plum-lip); font: var(--k-bold) var(--k-control) / 1 var(--k-font); white-space: nowrap; cursor: pointer; }
+.k-list > li.at { background: var(--k-plum-hi); }
+.k-list > li[aria-disabled='true'] { color: var(--k-off-ink); cursor: default; }
+
+/* Few choices: all of them in one row. */
+.k-pick { display: flex; flex-wrap: wrap; gap: calc(12 * var(--u)) calc(10 * var(--u)); }
+.k-pick .k-slab { padding: 0 calc(13 * var(--u)); }
+
+/* Keys */
+.k-slab.k-key { min-width: max(36px, calc(44 * var(--u))); min-height: max(28px, calc(34 * var(--u))); padding: 0 calc(13 * var(--u)); font-size: var(--k-control); }
+.k-slab.k-key.k-yellow { min-width: max(112px, calc(141 * var(--u))); }
+
+/* A color: a slab in that color. The real input lies over it, unseen. */
+.k-slab.k-color { min-height: max(32px, calc(42 * var(--u))); font-size: var(--k-control); }
+.k-color > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.k-color:has(:focus-visible) { outline: max(3px, calc(4 * var(--u))) solid var(--k-cream); outline-offset: max(3px, calc(5 * var(--u))); }
+.k-cap { display: inline-flex; align-items: center; justify-content: center; min-width: 1.9em; min-height: max(26px, calc(34 * var(--u))); padding: 0 0.7em; border-radius: var(--k-round); background: var(--k-paper); color: var(--k-ink); font: var(--k-bold) var(--k-control) / 1 var(--k-font); text-shadow: none; }
+
+/* A field is a slot too. */
+.k-field { display: flex; align-items: center; gap: 0.4em; min-height: max(36px, calc(46 * var(--u))); padding: 0 calc(6 * var(--u)) 0 calc(14 * var(--u)); border-radius: var(--k-round); background: var(--k-slot); color: var(--k-cream); }
+.k-field:has(> input:focus-visible) { outline: max(3px, calc(4 * var(--u))) solid var(--k-cream); outline-offset: max(3px, calc(5 * var(--u))); }
+.k-field > input { flex: 1; min-width: 0; height: 100%; min-height: inherit; padding: 0; border: 0; outline: 0 !important; background: none; color: inherit; font: var(--k-bold) var(--k-label) / 1.2 var(--k-font); }
+.k-field > input::placeholder { color: var(--k-soft, #d9c8cf); opacity: 1; }
+.k-field > textarea { flex: 1; min-width: 0; min-height: 6.4em; padding: 0.55em 0; border: 0; outline: 0 !important; background: none; color: inherit; resize: vertical; font: var(--k-bold) var(--k-label) / 1.3 var(--k-font); }
+.k-field:has(> textarea:focus-visible) { outline: max(3px, calc(4 * var(--u))) solid var(--k-cream); outline-offset: max(3px, calc(5 * var(--u))); }
+.k-field.is-wrong { box-shadow: inset 0 calc(-4 * var(--u)) 0 var(--k-tomato); }
+.k-field.is-num { width: max(96px, calc(118 * var(--u))); min-height: max(32px, calc(38 * var(--u))); padding-right: calc(14 * var(--u)); }
+.k-field.is-num > input { text-align: right; }
+.k-label { display: grid; gap: calc(8 * var(--u)); }
+.k-wrong { color: #ffb3a3; font: var(--k-medium) var(--k-text) / 1.25 var(--k-font); }
+
+/* ── Page ─────────────────────────────────────────────────────────────── */
+.k-screen { position: absolute; inset: 0; overflow: hidden; }
+.k-page { position: absolute; inset: 0; display: flex; flex-direction: column; padding: calc(32 * var(--u)) var(--k-edge) 0; }
+.k-top { display: flex; align-items: center; gap: calc(28 * var(--u)); flex: none; min-height: calc(46 * var(--u)); }
+.k-top > h1 { margin: calc(-10 * var(--u)) 0; } /* taller than Back, which must stand at one height on every page */
+.k-top > .k-status { margin-left: auto; }
+.k-body { flex: 1; min-height: 0; margin: calc(18 * var(--u)) calc(-1 * var(--k-edge)) 0; padding: calc(10 * var(--u)) var(--k-edge) calc(40 * var(--u)); overflow: auto; scrollbar-width: thin; scrollbar-color: rgba(251, 240, 220, 0.5) transparent; }
+
+/* A question over whatever is behind it: shade, words, slabs. No box. */
+.k-ask { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: var(--k-edge); background: rgba(var(--k-shade), 0.95); overflow: auto; }
+.k-ask > div { display: grid; gap: calc(26 * var(--u)); width: min(100%, calc(560 * var(--u) + 60px)); }
+.k-ask h2 { margin: 0; text-wrap: balance; }
+.k-acts { display: flex; flex-wrap: wrap; gap: calc(20 * var(--u)) calc(14 * var(--u)); padding-bottom: var(--k-lip); }
+
+/* Asked for less motion: everything is where it ends up at once. The animations still
+   run, for a moment and once, so what fades away goes and what comes later comes. A bar
+   that says how long there is left (.k-run) goes on. The match looks after itself: hud.css. */
+@media (prefers-reduced-motion: reduce) {
+  .k:not(.o-root) :not(.k-run, .o-root *), .k:not(.o-root) ::before, .k:not(.o-root) ::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+}
+
+/* ── A word about what just happened ──────────────────────────────────── */
+.k.k-toasts { position: fixed; z-index: 300; left: 50%; top: calc(26 * var(--u)); translate: -50% 0; display: grid; justify-items: center; gap: calc(8 * var(--u)); width: max-content; max-width: calc(100vw - 32px); pointer-events: none; }
+.k-toast { display: flex; align-items: center; gap: 0.55em; padding: 0.62em 0.95em; border-radius: var(--k-round); background: var(--k-ink); color: var(--k-cream); box-shadow: 0 calc(8 * var(--u)) calc(18 * var(--u)) rgba(30, 14, 42, 0.4); font: var(--k-bold) var(--k-control) / 1.1 var(--k-font); animation: k-toast 140ms ease-out both; }
+.k-toast { overflow-wrap: anywhere; } /* an email can be long */
+.k-toast > .k-sym { flex: none; width: 1em; height: 1em; color: var(--k-yellow); --ac: currentColor; }
+.k-toast.is-err > .k-sym { color: #ff9a85; }
+.k-toast.is-leaving { opacity: 0; transition: opacity 140ms linear; }
+@keyframes k-toast { from { opacity: 0; transform: translateY(-40%); } }
+@media (prefers-reduced-motion: reduce) { .k-toast { animation: none; } }
+
+/* A list that goes on fades out at the bottom until its end is in view. Where a
+   browser can't tie that to the scrolling, it only has its scroll bar. */
+@property --k-end { syntax: '<number>'; inherits: false; initial-value: 1; }
+@supports (animation-timeline: scroll()) {
+  .k-more, .p-scroll:not(.u-road) {
+    --k-fade: calc(96 * var(--u));
+    mask: linear-gradient(#000 0 0) top / 100% calc(100% - var(--k-fade)) no-repeat, linear-gradient(#000, rgba(0, 0, 0, var(--k-end))) bottom / 100% var(--k-fade) no-repeat;
+    animation: k-end linear both;
+    animation-timeline: scroll(self);
+    animation-range: calc(100% - var(--k-fade)) 100%; /* the last stretch: a list that just fits never fades */
+  }
+}
+/* What Tab brings into view stands clear of the edge and of the fade, ring and all. */
+.k-more, .p-scroll, .k-body { scroll-padding: calc(16 * var(--u)) 0 calc(72 * var(--u)); }
+@keyframes k-end { from { --k-end: 0; } to { --k-end: 1; } }

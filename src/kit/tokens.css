@@ -1,0 +1,62 @@
+/* The look of every screen, in one place: colors, the unit, spacing. Type is
+   in type.css. Design: v4. Nothing here is used by the old menu. */
+
+.k {
+  /* Colors */
+  --k-ink: #241630;
+  --k-ink-rgb: 36, 22, 48; /* the same, for the dark around words on a picture */
+  --k-cream: #fbf0dc;
+  --k-yellow: #ffc71f;
+  --k-yellow-lip: #c67c00;
+  --k-yellow-hi: #ffd95c;
+  --k-paper: #fbf0dc;
+  --k-paper-lip: #c3a184;
+  --k-paper-hi: #fffaf0;
+  --k-plum: #432d57;
+  --k-plum-lip: #23142f;
+  --k-plum-hi: #5f447a;
+  --k-slot: rgba(var(--k-ink-rgb), 0.5); /* a recess: something you fill or type in */
+  --k-off: #3b2a4a;
+  --k-off-ink: #b3a3bd;
+  --k-tomato: #ff4d2e;
+  --k-red: #c03e2f; /* "Sure?" before something is gone */
+  --k-red-hi: #cf4a3a;
+  --k-red-lip: #7d2116;
+  --k-you: #a4dd2b; /* the player's own color; the page sets it */
+  --k-you-text: color-mix(in srgb, var(--k-you), #fff 28%); /* the same as letters on a dark picture */
+  --k-fill: var(--k-yellow); /* what is filled in: sliders, switches, bars */
+  --k-shade: 46, 24, 60; /* rgb of every soft shade laid over a picture */
+
+  /* One unit for every size: 1px in a 1440x810 window. It follows the height;
+     a window narrower than 16:9 shrinks with its width. */
+  --u: clamp(0.69px, min(100vh / 810, 100vw / 1440), 1.6px);
+
+  /* Spacing */
+  --k-edge: max(calc(44 * var(--u)), calc(50vw - 840 * var(--u))); /* screen margin; very wide windows bring the sides in */
+  --k-gap: calc(20 * var(--u)); /* between buttons in a row */
+  --k-gap-s: calc(12 * var(--u));
+  --k-round: calc(5 * var(--u));
+  --k-lip: calc(7 * var(--u));
+
+  /* The dark edge of words that stand on the game or the street, as names have in a match (match/name-tag.ts). */
+  --k-tag: 0.07em 0 0 #241630, -0.07em 0 0 #241630, 0 0.09em 0 #241630, 0 -0.07em 0 #241630, 0.05em 0.06em 0 #241630, -0.05em 0.06em 0 #241630, 0.05em -0.05em 0 #241630, -0.05em -0.05em 0 #241630, 0 0 0.3em rgba(36, 22, 48, 0.75);
+
+  color: var(--k-cream);
+  font: var(--k-bold) var(--k-label) / var(--k-lead) var(--k-font);
+  letter-spacing: var(--k-track);
+  word-spacing: 0.05em; /* its space is thin */
+  -webkit-font-smoothing: antialiased;
+}
+.k *,
+.k *::before,
+.k *::after {
+  box-sizing: border-box;
+}
+
+/* Phones: small windows held close. */
+@media (max-width: 700px) {
+  .k { --u: clamp(0.72px, 100vw / 520, 1px); --k-edge: 16px; }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .k { --u: clamp(0.55px, min(100vw / 1440, 100vh / 620), 0.8px); --k-edge: max(16px, env(safe-area-inset-left), env(safe-area-inset-right)); }
+}

@@ -4,7 +4,8 @@ import type { KillEffectStyle } from '../cosmetics';
 import type { Character } from './character';
 import { B, BONE_COUNT, REST_ABS } from './rig';
 import { getFxQuality, peekFxContext, type FxContext, type FxParticle, type FxShape } from '../fx-pool';
-import { FINISHER_TIMING, fxFlags, noteDeath, viewPos } from '../fx/fx-settings';
+import { FINISHER_TIMING, fxFlags, fxLevels, killedByHead, killScale, noteDeath, shotThrough, type Struck } from '../fx/fx-settings';
+import { FlyingHat } from './flying-hat';
 
 // ── Instagib death: the parts ARE the gibs ───────────────────────────────────
 //
@@ -14,8 +15,7 @@ import { FINISHER_TIMING, fxFlags, noteDeath, viewPos } from '../fx/fx-settings'
 // as ONE draw call, and nothing is allocated per kill (all state is
 // preallocated per character; particles come from the scene's shared pool).
 //
-// The KILLER's finisher picks how the body breaks apart (Ratz-Instagib
-// style), each with its own chunk motion, a body-shader look (body.ts) and
+// The KILLER's finisher picks how the body breaks apart, each with its own chunk motion, a body-shader look (body.ts) and
 // body-bound particles spawned from real surface samples, so they sit
 // exactly where the armour was:
 //   pulse / nova / starburst — chunk variants glowing in the VICTIM's colour
@@ -26,9 +26,10 @@ import { FINISHER_TIMING, fxFlags, noteDeath, viewPos } from '../fx/fx-settings'
 //   shatter    — the armour flash-freezes to glass and shatters into shards
 //   confetti   — pops like a party cannon: confetti + streamers
 //   derez      — sliced into glowing bands that slide apart and blink out
-//   vaporize   — flash-burnt to an ash statue that blows away on the wind
+//   vaporize   — burnt black where it stands, gone from the feet up
 //   overload   — arcs crawl over the twitching body, then a blue-white blast
 //   prism      — rainbow-seamed chunks and a spray of prismatic shards
+//   strike     — gone in a blink: ten bowling pins stand there (fx/finishers.ts)
 // The killer's burst (effects.spawnKillBurst) plays on top at the same spot.
 //
 // Quality: reducedEffects → calmer, shorter, fewer particles, no strobing,
@@ -94,14 +95,18 @@ const BASE: Motion = {
 };
 const M = (o: Partial<Motion>): Motion => ({ ...BASE, ...o });
 
+const TORN: Motion = M({ hold: 0.034, spin: 5, spinR: 9, gravity: 20, drag: 1.5, bounce: 0.38, shrinkAt: 1.15, shrinkAtR: 0.35, shrinkDur: 0.35, duration: 2.1 });
+
 const MOTION: Record<KillEffectStyle, Motion> = {
-  // A floor shockwave: chunks skim out low along the ground.
-  pulse: M({ speed: 3.2, speedR: 3, up: 0.6, upR: 1.2, vert: 0.15, drag: 0.9, gravity: 20 }),
+  // Torn by a rail (fx/finishers.ts): it stands for two frames, flaring up, then every part
+  // leaves along the shot, the nearer to where it struck the harder.
+  pulse: TORN,
   // A pillar: chunks thrown straight up.
   nova: M({ speed: 0.6, speedR: 0.8, up: 3.0, upR: 1.0, vert: 0.2, spin: 3, spinR: 6, gravity: 30, drag: 0.4, shrinkAt: 0.75, shrinkAtR: 0.25, duration: 1.7 }),
   // Spikes: fired straight out, no tumble, stopping hard.
   starburst: M({ speed: 6.5, speedR: 3, up: 0.4, upR: 1.0, vert: 0.45, spin: 0, spinR: 0, gravity: 10, drag: 3.6, shrinkAt: 0.75, shrinkAtR: 0.25, shrinkDur: 0.3 }),
-  gibstorm: M({ speed: 3.8, speedR: 4.2, up: 2.2, upR: 2.4, spin: 10, spinR: 14, gravity: 28, drag: 0.3, shrinkAt: 0.75, shrinkAtR: 0.255, bounce: 0.38 }),
+  // The same with more weight: it rains down.
+  gibstorm: M({ ...TORN, gravity: 27, spin: 9, spinR: 14, bounce: 0.42 }),
   // The body IS the voxels: it hands over to the cubes at once.
   voxel: M({ speed: 1.2, speedR: 1.2, up: 0.8, upR: 0.8, shrinkAt: 0.0, shrinkAtR: 0.015, shrinkDur: 0.03, duration: 0.4 }),
   // Buckles and burns where it fell, then crumbles.
@@ -112,12 +117,25 @@ const MOTION: Record<KillEffectStyle, Motion> = {
   shatter: M({ hold: 0.05, speed: 0.4, speedR: 0.8, up: 0, upR: 0.6, vert: 0.1, spin: 3, spinR: 5, gravity: 16, drag: 0.3, shrinkAt: 0.07, shrinkAtR: 0.06, shrinkDur: 0.12, duration: 0.6 }),
   // Pops: the body is gone in a blink, the confetti carries the moment.
   confetti: M({ speed: 1, speedR: 1, up: 1, upR: 1, shrinkAt: 0.02, shrinkAtR: 0.02, shrinkDur: 0.05, duration: 0.4 }),
+  strike: M({ speed: 1, speedR: 1, up: 1, upR: 1, shrinkAt: 0.02, shrinkAtR: 0.02, shrinkDur: 0.05, duration: 0.4 }),
   derez: M({ hold: Infinity, duration: 0.7 }),
   vaporize: M({ hold: Infinity, duration: 0.7 }),
   // Arcs over a collapsing body, then the blast drops the pieces (no launch).
-  overload: M({ hold: FINISHER_TIMING.overloadBlast, speed: 3, speedR: 3, up: 0.2, upR: 1.0, vert: 0.3, spin: 6, spinR: 8, gravity: 24, shrinkAt: 0.75, shrinkAtR: 0.25, bounce: 0.25 }),
+  overload: M({ hold: FINISHER_TIMING.overloadBlast, speed: 4.5, speedR: 4.5, up: 0.2, upR: 1.0, vert: 0.3, spin: 6, spinR: 8, gravity: 24, shrinkAt: 0.75, shrinkAtR: 0.25, bounce: 0.25 }),
   prism: M({ speed: 3.5, speedR: 3, up: 1.6, upR: 2, spin: 6, spinR: 8, gravity: 24, shrinkAt: 0.75, shrinkAtR: 0.25 }),
 };
+
+// How the parts of a torn body leave it.
+const TEAR = {
+  along: 2.4, alongNear: 7.5, // m/s down the rail's line: everywhere, and at the hit
+  // Away from that line. Whoever fired looks down it, so this is what they see of it.
+  out: 3.8, outNear: 7,
+  up: 2.8, upNear: 2.6,
+  reach: 0.5, // m: how quickly it is less further from the hit
+  headUp: 6.2, // a head that was hit goes up, not along
+};
+const FLARE_UP = 0.085; // s
+const HEAD_AT = 1.38; // m over the feet: from here up it was the head
 
 // Chunk leads for the reduced set (7 chunks): limbs stay whole.
 const LEAD_REDUCED: readonly number[] = (() => {
@@ -198,25 +216,9 @@ const UPPER: readonly number[] = [
 const WHITE = new THREE.Color(1, 1, 1);
 const _heat = new THREE.Color();
 const _c = new THREE.Color();
-// Black-body-ish cooling ramp for the gib seams (linear HDR).
-const HEAT_KEYS: ReadonlyArray<readonly [number, number, number, number]> = [
-  [0.0, 3.4, 3.0, 2.4], // white-hot
-  [0.18, 3.0, 1.35, 0.35], // yellow-orange
-  [0.5, 1.9, 0.42, 0.06], // orange
-  [1.1, 0.55, 0.06, 0.015], // deep red
-];
-function heatColor(t: number, out: THREE.Color): THREE.Color {
-  for (let i = 1; i < HEAT_KEYS.length; i++) {
-    const a = HEAT_KEYS[i - 1];
-    const b = HEAT_KEYS[i];
-    if (t <= b[0]) {
-      const k = (t - a[0]) / (b[0] - a[0]);
-      return out.setRGB(a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k);
-    }
-  }
-  const l = HEAT_KEYS[HEAT_KEYS.length - 1];
-  return out.setRGB(l[1], l[2], l[3]);
-}
+// Flames and ash cut out of paper (Pyre, Vaporize).
+const FLAME: readonly (readonly [number, number, number])[] = [[1, 0.54, 0.02], [1, 0.2, 0.01], [0.72, 0.03, 0.01]];
+const BLACK_ASH = [0.02, 0.018, 0.022] as const, PALE_ASH = [0.3, 0.28, 0.3] as const;
 
 // Confetti palette (linear-ish, vivid but not HDR — paper, not light).
 const CONFETTI: readonly (readonly [number, number, number])[] = [
@@ -278,7 +280,6 @@ export class GibBurst {
   private readonly spawned = new Uint8Array(SAMPLE_N);
   private readonly bandT = new Float32Array(DEREZ_BANDS);
   private readonly bandDone = new Uint8Array(DEREZ_BANDS);
-  private readonly wind = new THREE.Vector3();
   private castShadow0 = true;
   private readonly jit = new Float32Array(BONE_COUNT * 3); // overload twitch
   private jitT = 0;
@@ -292,26 +293,33 @@ export class GibBurst {
   private rollSign = 1; // which way a buckling body keels over
   private launched = false;
   private feetWorldY = 0;
+  // The rail that did it (style 'pulse'), or null.
+  private readonly hitBy: Struck = { dx: 0, dy: 0, dz: -1, x: 0, y: 0, z: 0, far: 0 };
+  private torn = false;
+  private large = 1; // drawn this much larger, for the distance (killScale)
+  private head = false;
+  private readonly hat: FlyingHat;
 
   constructor(private readonly ch: Character) {
+    this.hat = new FlyingHat(ch);
     for (let i = 0; i < BONE_COUNT; i++) {
       this.rel.push(new THREE.Matrix4());
       this.startM.push(new THREE.Matrix4());
-    }
-    const body = getBodyGeometry();
-    for (let i = 0; i < BONE_COUNT; i++) {
-      for (let k = 0; k < 3; k++) this.comLocal[i * 3 + k] = body.com[i * 3 + k] - REST_ABS[i][k];
     }
   }
 
   // Burst now. (vx, vy, vz) = the victim's world velocity at death.
   start(vx: number, vy: number, vz: number, floor: GibFloor, style: KillEffectStyle = 'pulse'): void {
     this.style = MOTION[style] ? style : 'pulse';
+    this.torn = this.style === 'pulse' || this.style === 'gibstorm';
     const mo = (this.mo = MOTION[this.style]);
     const ch = this.ch;
     const root = ch.root;
     const rig = ch.rig;
-    const body = getBodyGeometry();
+    const body = getBodyGeometry(this.ch.body);
+    for (let i = 0; i < BONE_COUNT; i++) {
+      for (let k = 0; k < 3; k++) this.comLocal[i * 3 + k] = body.com[i * 3 + k] - REST_ABS[i][k];
+    }
     this.active = true;
     this.done = false;
     this.t = 0;
@@ -349,7 +357,7 @@ export class GibBurst {
     // The hat rides the head bone, which shrinks to nothing — but point-sprite
     // size ignores object scale, so an unusual-effect cloud would collapse into
     // one full-size additive blob. Hide the whole hat socket while gibbed.
-    ch.sockets.headTop.visible = false;
+    if (!this.torn) ch.showHat(false);
     // Face + back gear ride the head/chest too (and a cape would hang in the
     // air where the body was): hide them for the burst as well.
     ch.sockets.face.visible = false;
@@ -388,6 +396,17 @@ export class GibBurst {
     this.pullW.copy(this.pullP).applyMatrix4(this.parentM);
 
     const speedMul = this.calm ? 0.55 : 1;
+    const by = this.hitBy;
+    let struck = false;
+    _w.set(feetX, feetY + 0.9, feetZ).applyMatrix4(this.parentM);
+    this.large = killScale(_w.x, _w.y, _w.z);
+    if (this.torn) {
+      struck = shotThrough(_w.x, _w.y, _w.z, by);
+      this.head = struck && (killedByHead(_w.x, _w.y, _w.z) ?? by.y > _w.y - 0.9 + HEAD_AT);
+      // Into the space the parts live in.
+      _H.set(by.x, by.y, by.z).applyMatrix4(_cA.copy(this.parentM).invert());
+      _A.set(by.dx, by.dy, by.dz).applyQuaternion(inv);
+    }
     for (let i = 0; i < BONE_COUNT; i++) {
       const l = this.lead[i];
       if (l !== i) {
@@ -425,6 +444,8 @@ export class GibBurst {
       this.vel[i * 3] = (dx / dl) * sp + _v2.x + (rnd() - 0.5) * 1.2 * speedMul;
       this.vel[i * 3 + 1] = (dy / dl) * sp * mo.vert + up + _v2.y;
       this.vel[i * 3 + 2] = (dz / dl) * sp + _v2.z + (rnd() - 0.5) * 1.2 * speedMul;
+      if (struck) this.tear(i, _v, speedMul);
+      for (let c = 0; c < 3; c++) this.vel[i * 3 + c] *= this.large;
       // Random tumble.
       const ax = rnd() - 0.5;
       const ay = rnd() - 0.5;
@@ -436,6 +457,10 @@ export class GibBurst {
       this.spinRate[i] = (mo.spin + rnd() * mo.spinR) * speedMul;
       this.shrinkAt[i] = mo.shrinkAt + rnd() * mo.shrinkAtR;
     }
+    if (this.torn) {
+      const k = struck && this.head ? 1 : 0.55;
+      this.hat.start(this.floorY, struck ? _A.x * (2.5 + 2 * k) : (rnd() - 0.5) * 3, (3.4 + 1.8 * k) * speedMul, struck ? _A.z * (2.5 + 2 * k) : (rnd() - 0.5) * 3);
+    }
 
     // Colours: the victim's energy tints the default-ish styles.
     ch.getColor(this.energy);
@@ -443,7 +468,6 @@ export class GibBurst {
     _w.set(feetX, feetY, feetZ).applyMatrix4(this.parentM);
     noteDeath(_w.x, _w.y + 0.9, _w.z, this.energy.r, this.energy.g, this.energy.b);
     this.feetWorldY = _w.y;
-    const feetWX = _w.x, feetWZ = _w.z;
     this.side.set(sideX, 0, sideZ).normalize();
     this.back.set(backX, 0, backZ).normalize();
     this.rollSign = rnd() < 0.5 ? -1 : 1;
@@ -493,35 +517,14 @@ export class GibBurst {
       u.uBandDir.value.set(sideX, 0, sideZ).normalize();
     }
     if (this.style === 'vaporize') {
-      // Wind: SIDEWAYS across the viewer's line of sight (never straight
-      // away along it, where the ash would veil whoever stands behind).
-      let vx = feetWX - viewPos.x, vz = feetWZ - viewPos.z;
-      let vl = Math.hypot(vx, vz);
-      if (!viewPos.set || vl < 0.3) {
-        const a = rnd() * TAU;
-        vx = Math.cos(a); vz = Math.sin(a); vl = 1;
-      }
-      vx /= vl; vz /= vl;
-      const side = rnd() < 0.5 ? -1 : 1;
-      let wx = -vz * side + vx * 0.25, wz = vx * side + vz * 0.25;
-      const wl = Math.hypot(wx, wz) || 1;
-      wx /= wl; wz /= wl;
-      this.wind.set(wx, 0, wz);
-      // The same wind in the body's rest model space drives the shader's
-      // sheet dissolve (upwind side first); the CPU keys mirror it so ash
-      // leaves exactly at the front.
-      const sl = Math.hypot(sideX, sideZ) || 1;
-      const bl = Math.hypot(backX, backZ) || 1;
-      const mx = (wx * sideX + wz * sideZ) / sl;
-      const mz = (wx * backX + wz * backZ) / bl;
-      u.uDissolveDir.value.set(mx, 0, mz, 0.85);
-      const smp = getBodySamples();
+      // It goes from the feet up. The shader's cut and the ash that leaves there (keys,
+      // the same sum on the CPU) run together.
+      u.uDissolveDir.value.set(0, 0.36, 0, 0.85);
+      const smp = getBodySamples(this.ch.body);
       for (let i = 0; i < SAMPLE_N; i++) {
-        const px = smp.pos[i * 3], py = smp.pos[i * 3 + 1] - 1, pz = smp.pos[i * 3 + 2];
         const nz = rnd();
-        const dirTerm = Math.min(1, Math.max(0, 0.5 + (px * mx + pz * mz) / 0.7)) * 0.85 + nz * 0.15;
+        const dirTerm = Math.min(1, Math.max(0, 0.5 + ((smp.pos[i * 3 + 1] - 1) * 0.36) / 0.7)) * 0.85 + nz * 0.15;
         this.keys[i] = nz + (dirTerm - nz) * 0.85;
-        void py;
       }
     }
 
@@ -535,6 +538,38 @@ export class GibBurst {
     if (!this.calm && !this.fx) this.showFlash();
     ch.setBurn(0);
     this.update(0);
+  }
+
+  // How a part leaves a body struck at _H by a rail going _A (`p`: where the part is).
+  private tear(i: number, p: THREE.Vector3, mul: number) {
+    const o3 = i * 3;
+    const rx = p.x - _H.x, ry = p.y - _H.y, rz = p.z - _H.z;
+    const along = rx * _A.x + ry * _A.y + rz * _A.z;
+    const ox = rx - _A.x * along, oy = ry - _A.y * along, oz = rz - _A.z * along;
+    const off = Math.hypot(ox, oy, oz);
+    const near = Math.exp(-((off / TEAR.reach) ** 2));
+    const l = Math.max(off, 0.08);
+    const push = (TEAR.along + TEAR.alongNear * near) * (0.75 + rnd() * 0.5);
+    const out = (TEAR.out + TEAR.outNear * near) * (0.6 + rnd() * 0.8);
+    this.vel[o3] = _A.x * push + (ox / l) * out + _v2.x + (rnd() - 0.5) * 1.6;
+    this.vel[o3 + 1] = _A.y * push * 0.6 + (oy / l) * out * 0.7 + (TEAR.up + TEAR.upNear * near) * (0.5 + rnd() * 0.8) + _v2.y;
+    this.vel[o3 + 2] = _A.z * push + (oz / l) * out + _v2.z + (rnd() - 0.5) * 1.6;
+    if (this.head && i === B.head) {
+      this.vel[o3] *= 0.4;
+      this.vel[o3 + 1] = TEAR.headUp;
+      this.vel[o3 + 2] *= 0.4;
+    }
+    for (let k = 0; k < 3; k++) this.vel[o3 + k] *= mul;
+    // It turns over the way it was pushed: about the line across the shot.
+    const ax = _A.z, az = -_A.x, al = Math.hypot(ax, az);
+    if (al > 0.2) {
+      this.spinAxis[o3] = ax / al + (rnd() - 0.5) * 0.9;
+      this.spinAxis[o3 + 1] = (rnd() - 0.5) * 0.9;
+      this.spinAxis[o3 + 2] = az / al + (rnd() - 0.5) * 0.9;
+      const s = Math.hypot(this.spinAxis[o3], this.spinAxis[o3 + 1], this.spinAxis[o3 + 2]) || 1;
+      for (let k = 0; k < 3; k++) this.spinAxis[o3 + k] /= s;
+      this.spinRate[i] = (6 + 16 * near + rnd() * 6) * mul;
+    }
   }
 
   private showFlash() {
@@ -577,11 +612,11 @@ export class GibBurst {
     const t = this.t;
     const mo = this.mo;
     // Held bodies buckle within 80 ms (never a standing, lit "live" player);
-    // pyre and vaporize collapse all the way to a kneel by 0.1 s.
+    // pyre collapses all the way to a kneel by 0.1 s. (Vaporize is black before that.)
     const buckle = Math.min(1, t / 0.08) * 0.75 + 0.25 * smooth(0.08, 0.3, t);
     const drop = smooth(0, 0.1, t);
     if (this.style === 'vaporize') {
-      this.crumple(drop, false, true);
+      this.crumple(drop * 0.35, false, false);
     } else if (t >= mo.hold) {
       if (!this.launched) this.relaunch();
       if (this.style === 'singularity') this.singularity(dt);
@@ -591,6 +626,7 @@ export class GibBurst {
     } else if (this.style === 'overload' || this.style === 'shatter') {
       this.crumple(this.style === 'shatter' ? buckle * 0.4 : buckle, this.style === 'overload' && !this.calm && dt > 0, false);
     }
+    if (this.torn) this.hat.step(dt, t, mo.hold, mo.duration);
     this.look(dt);
     if (this.fx) this.particles(dt);
     if (this.flash && this.flash.parent) {
@@ -610,7 +646,7 @@ export class GibBurst {
   // Rigid chunks: ballistic + drag + tumble + shrink, bouncing on the floor.
   private integrate(dt: number, mo: Motion) {
     const t = this.t;
-    const body = getBodyGeometry();
+    const body = getBodyGeometry(this.ch.body);
     const drag = Math.exp(-mo.drag * dt);
     const floorBounce = this.calm ? 0 : mo.bounce;
     // Fairness: from 0.3 s, anything still above the knee is pulled down
@@ -651,6 +687,8 @@ export class GibBurst {
       else sT = Infinity;
       const u = (t - sT) / mo.shrinkDur;
       let s = this.baseS[i] * (u <= 0 ? 1 : u >= 1 ? 0.0001 : 1 - u * u * (3 - 2 * u));
+      // Far away the parts are larger than they were on the body, as soon as they part.
+      if (this.large > 1) s *= 1 + (this.large - 1) * 0.8 * smooth(mo.hold, mo.hold + 0.07, t);
       // Anything still above the knee at 0.46 s shrinks away at once.
       if (t >= 0.42 && this.landT[i] < 0 && this.pos[o3 + 1] > knee) {
         if (this.killT[i] < 0) this.killT[i] = t;
@@ -691,7 +729,7 @@ export class GibBurst {
     const t = this.t;
     const POP = FINISHER_TIMING.singularityPop;
     if (t < POP) {
-      const body = getBodyGeometry();
+      const body = getBodyGeometry(this.ch.body);
       const u = t / POP;
       const e = Math.pow(u, 1.25);
       const px = this.pullP.x, py = this.pullP.y, pz = this.pullP.z;
@@ -719,7 +757,7 @@ export class GibBurst {
     }
     if (!this.popped) {
       this.popped = true;
-      const body = getBodyGeometry();
+      const body = getBodyGeometry(this.ch.body);
       const sp = this.calm ? 0.55 : 1;
       for (let i = 0; i < BONE_COUNT; i++) {
         if (this.lead[i] !== i || (!body.hasGeo[i] && i !== B.chest)) continue;
@@ -727,7 +765,7 @@ export class GibBurst {
         let dx = this.pos0[o3] - this.pullP.x, dy = this.pos0[o3 + 1] - this.pullP.y, dz = this.pos0[o3 + 2] - this.pullP.z;
         let dl = Math.hypot(dx, dy, dz);
         if (dl < 0.05) { dx = rnd() - 0.5; dy = rnd(); dz = rnd() - 0.5; dl = Math.hypot(dx, dy, dz); }
-        const v = (6 + rnd() * 4) * sp;
+        const v = (6 + rnd() * 4) * sp * this.large;
         this.pos[o3] = this.pullP.x + (dx / dl) * 0.05;
         this.pos[o3 + 1] = this.pullP.y + (dy / dl) * 0.05;
         this.pos[o3 + 2] = this.pullP.z + (dz / dl) * 0.05;
@@ -812,7 +850,7 @@ export class GibBurst {
   private relaunch() {
     this.launched = true;
     const rig = this.ch.rig;
-    const body = getBodyGeometry();
+    const body = getBodyGeometry(this.ch.body);
     for (let i = 0; i < BONE_COUNT; i++) {
       if (this.lead[i] !== i || (!body.hasGeo[i] && i !== B.chest)) continue;
       const bm = rig.bones[i].matrix;
@@ -873,13 +911,6 @@ export class GibBurst {
     // a live player), plates scorch.
     const char0 = Math.min(1, t / 0.05);
     switch (this.style) {
-      case 'gibstorm': {
-        // Hot metal: black-body seams (starting orange, never white).
-        ch.setBurn(char0);
-        heatColor(t + 0.3, _heat);
-        ch.setGlow(gain * 0.45 * Math.exp(-t * 2.5), _heat);
-        break;
-      }
       case 'ember': {
         const hold = this.mo.hold;
         const k = Math.min(1, t / hold);
@@ -900,10 +931,7 @@ export class GibBurst {
           const k = t / POP;
           _c.setRGB(0.55, 0.4, 1.0).multiplyScalar(1 + 0.8 * k);
           ch.setGlow(gain * (0.5 + 0.4 * k), _c);
-        } else {
-          _c.setRGB(1.6, 1.3, 2.4);
-          ch.setGlow(gain * Math.exp(-(t - POP) * 7), _c);
-        }
+        } else ch.setGlow(0);
         break;
       }
       case 'shatter': {
@@ -921,18 +949,17 @@ export class GibBurst {
         ch.setBurn(char0);
         u.uBands.value.set(1.9 / DEREZ_SLABS, smooth(0, calm ? 0.3 : 0.16, t));
         u.uEdgeCol.value.copy(E).lerp(WHITE, 0.2).multiplyScalar(1.15 * (0.6 + 0.4 * gain));
-        ch.setGlow(gain * 0.35 * Math.exp(-t * 10), E);
+        ch.setGlow(0);
         break;
       }
       case 'vaporize': {
-        // A victim-coloured flash-burn → a charcoal statue with cooling
-        // cracks, crumpling → peeled off by the wind as a sheet of ash.
+        // Burnt to charcoal at once, then gone from the feet up.
         ch.setBurn(char0);
         u.uAsh.value = smooth(0.0, 0.06, t);
         const cool = Math.exp(-Math.max(0, t - 0.04) * 7);
         u.uEdgeCol.value.setRGB(1.8 * cool * gain, 0.5 * cool * gain, 0.1 * cool * gain);
         ch.setGlow(gain * 0.5 * Math.max(0, 1 - t / 0.06), E);
-        u.uDissolve.value = t < 0.08 ? 0 : Math.min(1.03, (t - 0.08) / 0.4);
+        u.uDissolve.value = t < 0.05 ? 0 : Math.min(1.03, (t - 0.05) / 0.26);
         u.uDissolveH.value = 0;
         break;
       }
@@ -953,40 +980,41 @@ export class GibBurst {
         } else {
           const k = t - blast;
           u.uArc.value = Math.max(0, 1 - k / 0.15);
-          _c.setRGB(0.5, 0.75, 1.6);
-          ch.setGlow(gain * 0.6 * Math.exp(-k * 8), _c);
+          ch.setBurn(0.3);
+          ch.setGlow(0);
         }
         break;
       }
       case 'prism': {
-        ch.setBurn(char0);
+        ch.setBurn(0.08);
         u.uRainbow.value = 1;
-        ch.setGlow(gain * (0.3 + 0.4 * Math.exp(-t * 3)), E);
+        ch.setGlow(0);
         break;
       }
-      case 'voxel':
-      case 'confetti': {
-        ch.setBurn(char0);
-        ch.setGlow(gain * 0.6, E);
-        break;
-      }
-      default: {
-        // pulse / nova / starburst: plates char at once, seams glow in the
-        // victim's colour (no white-hot mannequin).
-        ch.setBurn(char0);
-        _c.copy(E).multiplyScalar(this.style === 'starburst' ? 2.0 : 1.8);
-        ch.setGlow(gain * 0.6 * Math.exp(-t * 3), _c);
-        break;
-      }
+      default:
+        // Plain pieces of its own color.
+        ch.setBurn(0.08);
+        ch.setGlow(0);
     }
+    if (t < FLARE_UP && !calm) this.flareUp(t);
     void dt;
+  }
+
+  // Struck: whatever comes after, it flares up white-hot and breaks apart glowing. Past
+  // 80 ms nothing of that is left.
+  private flareUp(t: number) {
+    const ch = this.ch;
+    const lit = t < 0.054;
+    ch.setBurn(lit ? 0.7 : 0.35);
+    _c.copy(this.energy).lerp(WHITE, lit ? 0.6 : 0.2);
+    ch.setGlow(lit ? 2.3 : 1.7 * (1 - smooth(0.05, FLARE_UP, t)), _c);
   }
 
   // ── Body-bound particles (shared scene pool) ───────────────────────────────
 
   // World position of surface sample i under the current bone matrices.
   private sampleW(i: number, out: THREE.Vector3): THREE.Vector3 {
-    const s = getBodySamples();
+    const s = getBodySamples(this.ch.body);
     const b = s.bone[i];
     const r = REST_ABS[b];
     out.set(s.pos[i * 3] - r[0], s.pos[i * 3 + 1] - r[1], s.pos[i * 3 + 2] - r[2]);
@@ -1018,93 +1046,21 @@ export class GibBurst {
   private particles(dt: number) {
     const t = this.t;
     const E = this.energy;
-    const smp = getBodySamples();
+    const smp = getBodySamples(this.ch.body);
     const cw = this.centerW;
+    const L = this.large;
     switch (this.style) {
-      case 'pulse': {
-        if (!this.once(1)) break;
-        // Energy skims out along the floor with the chunks.
-        const count = this.n(14);
-        for (let k = 0; k < count; k++) {
-          const p = this.alloc('mote');
-          if (!p) break;
-          const a = (k / count) * TAU + rnd() * 0.3;
-          p.x = cw.x; p.y = this.floorBase() + 0.12; p.z = cw.z;
-          const sp = 3.5 + rnd() * 2;
-          p.vx = Math.cos(a) * sp; p.vz = Math.sin(a) * sp; p.vy = 0;
-          p.drag = 3;
-          p.setScale(0.14);
-          p.life = 0.4;
-          p.fadePow = 1.3;
-          p.setRGB(E.r * 2.2, E.g * 2.2, E.b * 2.2);
-        }
+      case 'pulse':
+        this.trails(dt, 90, 1);
         break;
-      }
-      case 'nova': {
-        if (!this.once(1)) break;
-        // Motes shoot straight up the pillar.
-        const count = this.n(16);
-        for (let k = 0; k < count; k++) {
-          const p = this.alloc('mote');
-          if (!p) break;
-          const a = rnd() * TAU, r = rnd() * 0.22;
-          p.x = cw.x + Math.cos(a) * r; p.y = this.floorBase() + 0.2 + rnd() * 0.8; p.z = cw.z + Math.sin(a) * r;
-          p.vx = 0; p.vz = 0; p.vy = 5 + rnd() * 4;
-          p.drag = 2;
-          p.setScale(0.12);
-          p.life = 0.35;
-          p.fadePow = 1.2;
-          p.setRGB(E.r * 2.2, E.g * 2.2, E.b * 2.2);
-          this.cap(p);
-        }
+      case 'gibstorm':
+        this.trails(dt, 170, 1.6);
         break;
-      }
+      case 'nova':
+        this.trails(dt, 60, 1);
+        break;
       case 'starburst': {
         if (this.once(1)) this.spikes();
-        break;
-      }
-      case 'prism': {
-        if (this.once(1)) this.prismShards();
-        break;
-      }
-      case 'gibstorm': {
-        if (!this.once(1)) break;
-        const n = this.n(24);
-        for (let k = 0; k < n; k++) {
-          const p = this.alloc('box');
-          if (!p) break;
-          p.x = cw.x; p.y = cw.y; p.z = cw.z;
-          const a = rnd() * TAU, uu = rnd() * 1.6 - 0.5, sq = Math.sqrt(Math.max(0, 1 - uu * uu)), sp = 5 + rnd() * 6;
-          p.vx = Math.cos(a) * sq * sp; p.vy = uu * sp + 2; p.vz = Math.sin(a) * sq * sp;
-          p.gravity = 16;
-          p.align = true;
-          p.setScale(0.02, 0.02, 0.2 + rnd() * 0.15);
-          p.life = 0.3 + rnd() * 0.2;
-          p.fadePow = 1.2;
-          p.setRGB(2.6, 1.3, 0.35);
-          this.cap(p);
-        }
-        // Hot debris that bounces and cools on the floor.
-        const d = this.n(14);
-        for (let k = 0; k < d; k++) {
-          const p = this.alloc('cube');
-          if (!p) break;
-          this.sampleW((k * 11) % SAMPLE_N, _w);
-          p.x = _w.x; p.y = _w.y; p.z = _w.z;
-          const a = rnd() * TAU, sp = 2 + rnd() * 3.5;
-          p.vx = Math.cos(a) * sp; p.vy = 1.5 + rnd() * 3; p.vz = Math.sin(a) * sp;
-          p.gravity = 24;
-          p.floor = this.floorBase();
-          p.bounce = 0.35;
-          p.setScale(0.04 + rnd() * 0.04);
-          p.randomOrientation();
-          p.randomSpin(6 + rnd() * 10);
-          p.life = 1.0 + rnd() * 0.3;
-          p.scaleFade = true;
-          p.setRGB(1.8, 0.6, 0.12);
-          p.setRamp(0.05, 0.05, 0.06);
-          p.rampT = 0.45; // cooled by 0.5 s
-        }
         break;
       }
       case 'voxel': {
@@ -1121,24 +1077,23 @@ export class GibBurst {
           let dx = _w.x - cw.x, dz = _w.z - cw.z;
           const dl = Math.hypot(dx, dz) || 1;
           dx /= dl; dz /= dl;
-          const sp = 0.3 + rnd() * 1.4;
-          p.vx = dx * sp + (rnd() - 0.5) * 0.6;
-          p.vy = rnd() * 1.6;
-          p.vz = dz * sp + (rnd() - 0.5) * 0.6;
+          const sp = 0.5 + rnd() * 2.1;
+          p.vx = (dx * sp + (rnd() - 0.5) * 0.9) * L;
+          p.vy = rnd() * 1.6 * L;
+          p.vz = (dz * sp + (rnd() - 0.5) * 0.9) * L;
           p.gravity = 18;
           p.floor = this.floorBase();
           p.bounce = 0.38;
-          p.setScale(0.08 + rnd() * 0.03);
+          p.setScale((0.08 + rnd() * 0.03) * L);
           p.qx = 0; p.qy = 0; p.qz = 0; p.qw = 1;
           p.randomSpin(2 + rnd() * 7);
           p.life = 1.25 + rnd() * 0.3;
           p.scaleFade = true;
           const kind = smp.kind[i];
           const v = 0.8 + rnd() * 0.4;
-          if (kind === SAMPLE_ARMOR) { p.setRGB(E.r * v, E.g * v, E.b * v); p.setRamp(E.r * 0.45, E.g * 0.45, E.b * 0.45); }
-          else if (kind === SAMPLE_GLOW) { p.setRGB(E.r * 1.6, E.g * 1.6, E.b * 1.6); p.setRamp(E.r * 0.45, E.g * 0.45, E.b * 0.45); }
+          if (kind === SAMPLE_ARMOR) p.setRGB(E.r * v * 0.7, E.g * v * 0.7, E.b * v * 0.7);
+          else if (kind === SAMPLE_GLOW) p.setRGB(0.75 * v, 0.75 * v, 0.75 * v);
           else p.setRGB(0.05 * v, 0.055 * v, 0.07 * v);
-          p.rampT = 0.5; // edge glow down below the bloom threshold by 0.5 s
         }
         break;
       }
@@ -1152,115 +1107,50 @@ export class GibBurst {
         let guard = 0;
         while (this.emitAcc >= 1 && guard++ < 12) {
           this.emitAcc -= 1;
-          const p = this.alloc('mote');
+          const p = this.alloc('drop');
           if (!p) break;
           let i = Math.floor(rnd() * SAMPLE_N);
           for (let tries = 0; tries < 6 && Math.abs(smp.pos[i * 3 + 1] - line) > 0.25; tries++) i = Math.floor(rnd() * SAMPLE_N);
           this.sampleW(i, _w);
           p.x = _w.x; p.y = _w.y; p.z = _w.z;
-          p.vx = (rnd() - 0.5) * 0.8; p.vz = (rnd() - 0.5) * 0.8;
-          p.vy = 1.0 + rnd() * 1.6;
-          p.gravity = -1.2;
-          p.drag = 1.2;
-          const big = rnd() < 0.25;
-          p.setScale(big ? 0.13 : 0.05);
-          p.life = big ? 0.25 : 0.3 + rnd() * 0.15;
-          p.fadePow = 1.2;
-          if (big) p.setRGB(1.3, 0.42, 0.06);
-          else p.setRGB(2.6, 1.2, 0.3);
-          p.setRamp(big ? 0.4 : 1.2, big ? 0.06 : 0.25, 0.02);
+          p.vx = (rnd() - 0.5) * 0.6; p.vz = (rnd() - 0.5) * 0.6;
+          p.vy = 1.4 + rnd() * 1.8;
+          p.align = true;
+          const w = (0.05 + rnd() * 0.07) * L;
+          p.setScale(w, w, w * (2.2 + rnd() * 1.6));
+          p.life = 0.16 + rnd() * 0.14;
+          p.scaleFade = true;
+          const f = FLAME[(rnd() * FLAME.length) | 0];
+          p.setRGB(f[0], f[1], f[2]);
           this.cap(p);
-        }
-        break;
-      }
-      case 'singularity': {
-        const POP = FINISHER_TIMING.singularityPop;
-        const pw = this.pullW;
-        if (this.once(1)) {
-          // Infalling motes spiralling into the point.
-          const n = this.n(14);
-          for (let k = 0; k < n; k++) {
-            const p = this.alloc('mote');
-            if (!p) break;
-            const a = (k / n) * TAU;
-            const r = 0.7 + rnd() * 0.4;
-            const y = (rnd() - 0.5) * 1.1;
-            p.x = pw.x + Math.cos(a) * r; p.y = pw.y + y; p.z = pw.z + Math.sin(a) * r;
-            const tt = POP * (0.85 + rnd() * 0.15);
-            p.vx = (pw.x - p.x) / tt - Math.sin(a) * 0.6;
-            p.vy = (pw.y - p.y) / tt;
-            p.vz = (pw.z - p.z) / tt + Math.cos(a) * 0.6;
-            p.setScale(0.11);
-            p.life = tt;
-            p.fadePow = 0.4;
-            p.setRGB(0.7, 0.55, 2.2);
-          }
-        }
-        if (t >= POP && this.once(2)) {
-          // The release: a hard outward spray of violet-white debris.
-          const n = this.n(24);
-          for (let k = 0; k < n; k++) {
-            const p = this.alloc('box');
-            if (!p) break;
-            p.x = pw.x; p.y = pw.y; p.z = pw.z;
-            const uu = rnd() * 1.4 - 0.7, a = rnd() * TAU, sq = Math.sqrt(1 - uu * uu), sp = 7 + rnd() * 6;
-            p.vx = Math.cos(a) * sq * sp; p.vy = uu * sp; p.vz = Math.sin(a) * sq * sp;
-            p.drag = 2.5;
-            p.align = true;
-            p.setScale(0.024, 0.024, 0.34);
-            p.life = 0.26;
-            p.fadePow = 1.3;
-            if (k % 3 === 0) p.setRGB(2.4, 2.3, 2.8);
-            else p.setRGB(1.0, 0.6, 2.4);
-            this.cap(p);
-          }
-          if (!this.calm) this.fx!.lights.pulse(1, pw.x, pw.y, pw.z, 0xb8a0ff, 9, 0.1, 7);
         }
         break;
       }
       case 'shatter': {
         if (t < this.mo.hold || !this.once(1)) break;
-        // Thin glass shards drop straight down, bounce once and lie there.
-        const ice = _c.copy(E).lerp(WHITE, 0.6);
-        const n = this.n(48);
+        // Flat splinters where the body was: they drop, tip over once and lie there.
+        const n = this.n(44);
         for (let k = 0; k < n; k++) {
-          const p = this.alloc('shard');
+          const p = this.alloc('dart');
           if (!p) break;
-          const i = (k * 5) % SAMPLE_N;
-          this.sampleW(i, _w);
+          this.sampleW((k * 5) % SAMPLE_N, _w);
           p.x = _w.x; p.y = _w.y; p.z = _w.z;
           let dx = _w.x - cw.x, dz = _w.z - cw.z;
           const dl = Math.hypot(dx, dz) || 1;
           dx /= dl; dz /= dl;
-          const sp = 0.3 + rnd() * 1.1;
+          const sp = (0.6 + rnd() * 2.0) * L;
           p.vx = dx * sp; p.vy = -0.3 + rnd() * 1.0; p.vz = dz * sp;
           p.gravity = 16;
           p.floor = this.floorBase();
-          p.bounce = 0.25;
-          const sz = 0.07 + rnd() * 0.07;
-          p.setScale(sz, sz * (0.9 + rnd() * 0.6), sz);
+          p.bounce = 0.2;
+          const sz = (0.12 + rnd() * 0.12) * L;
+          p.setScale(sz, sz * 0.12, sz * (1.1 + rnd()));
           p.randomOrientation();
           p.randomSpin(4 + rnd() * 8);
-          // They land by ~0.45 s (below the knee) and lie there glinting.
-          p.life = 0.95;
-          p.fadePow = 1.5;
-          const v = 1.6 + rnd() * 0.6;
-          p.setRGB(ice.r * v, ice.g * v, ice.b * v);
-        }
-        // They break on the floor: glints right at floor level.
-        const g = this.n(10);
-        for (let k = 0; k < g; k++) {
-          const p = this.alloc('glint');
-          if (!p) break;
-          this.sampleW((k * 23 + 3) % SAMPLE_N, _w);
-          const a = rnd() * TAU, r = 0.1 + rnd() * 0.5;
-          p.x = cw.x + Math.cos(a) * r; p.y = this.floorBase() + 0.04; p.z = cw.z + Math.sin(a) * r;
-          p.delay = 0.28 + rnd() * 0.2;
-          p.setScale(0.22 + rnd() * 0.12);
-          p.rot = rnd() * TAU;
-          p.life = 0.12;
-          p.fadePow = 1.5;
-          p.setRGB(2.6, 2.8, 3.0);
+          p.life = 0.8 + rnd() * 0.3;
+          p.scaleFade = true;
+          const w = 0.25 + rnd() * 0.7;
+          p.setRGB(E.r + (0.85 - E.r) * w, E.g + (0.95 - E.g) * w, E.b + (1 - E.b) * w);
         }
         break;
       }
@@ -1268,19 +1158,19 @@ export class GibBurst {
         if (!this.once(1)) break;
         // A party cannon BLAST: paper fired outward hard from the chest,
         // braking on air drag, then fluttering down.
-        const n = this.n(130);
+        const n = this.n(110);
         for (let k = 0; k < n; k++) {
           const p = this.alloc('flake');
           if (!p) break;
           p.x = cw.x + (rnd() - 0.5) * 0.25; p.y = cw.y + (rnd() - 0.3) * 0.3; p.z = cw.z + (rnd() - 0.5) * 0.25;
           // A flat, hard blast (low arc) so the paper is down by ~0.5 s.
           const uu = -0.3 + rnd() * 0.8, a = rnd() * TAU, sq = Math.sqrt(Math.max(0, 1 - uu * uu));
-          const sp = 5 + rnd() * 6;
+          const sp = (5 + rnd() * 6) * L;
           p.vx = Math.cos(a) * sq * sp; p.vy = Math.min(4, uu * sp); p.vz = Math.sin(a) * sq * sp;
           p.drag = 2.4;
           p.gravity = 24;
           p.floor = this.floorBase();
-          p.setScale(0.07 + rnd() * 0.02, 0.045 + rnd() * 0.015, 1);
+          p.setScale((0.08 + rnd() * 0.03) * L, (0.05 + rnd() * 0.02) * L, 1);
           p.randomOrientation();
           p.randomSpin(10 + rnd() * 14);
           p.life = 1.0 + rnd() * 0.35;
@@ -1296,12 +1186,12 @@ export class GibBurst {
           if (!p) break;
           p.x = cw.x; p.y = cw.y + 0.1; p.z = cw.z;
           const a = (k / st) * TAU + rnd() * 0.8;
-          p.vx = Math.cos(a) * 4; p.vz = Math.sin(a) * 4;
+          p.vx = Math.cos(a) * 4 * L; p.vz = Math.sin(a) * 4 * L;
           p.vy = 5 + rnd() * 2;
           p.drag = 2.2;
           p.gravity = 12;
           p.align = true;
-          p.setScale(0.03, 0.006, 0.55);
+          p.setScale(0.05 * L, 0.008, 0.7 * L);
           p.life = 0.8;
           p.scaleFade = true;
           this.cap(p);
@@ -1322,61 +1212,48 @@ export class GibBurst {
           if (rnd() > this.q + 0.15) continue;
           const n = this.calm ? 2 : 7;
           for (let k = 0; k < n; k++) {
-            const p = this.alloc('box');
+            const p = this.alloc('cube');
             if (!p) break;
             const off = bo[b] * prog;
             _w.set(this.flashAt.x + dir.x * off, (b + 0.2 + rnd() * 0.6) * bh, this.flashAt.z + dir.z * off).applyMatrix4(this.parentM);
             p.x = _w.x + (rnd() - 0.5) * 0.4; p.y = _w.y; p.z = _w.z + (rnd() - 0.5) * 0.4;
             p.vx = (rnd() - 0.5) * 0.4; p.vy = -0.2 - rnd() * 0.6; p.vz = (rnd() - 0.5) * 0.4;
             p.drag = 1.5;
-            p.setScale(0.028 + rnd() * 0.02);
-            p.life = 0.16 + rnd() * 0.1;
-            p.fadePow = 1.2;
-            p.setRGB(E.r * 2.4 + 0.3, E.g * 2.4 + 0.3, E.b * 2.4 + 0.3);
+            p.setScale((0.05 + rnd() * 0.04) * L);
+            p.life = 0.2 + rnd() * 0.12;
+            p.scaleFade = true;
+            p.setRGB(E.r * 0.8, E.g * 0.8, E.b * 0.8);
             this.cap(p);
           }
         }
         break;
       }
       case 'vaporize': {
-        // The ash peels off as a sheet exactly where the dissolve front is,
-        // streaming away from the viewer on the wind.
+        // Black paper leaves where it is being cut away, and rises.
         const d = this.ch.uniforms.uDissolve.value;
         if (d <= 0) break;
         const n = Math.min(SAMPLE_N, Math.round(220 * this.q));
-        const w = this.wind;
         for (let i = 0; i < n; i++) {
           if (this.spawned[i] || this.keys[i] >= d) continue;
           this.spawned[i] = 1;
           this.sampleW(i, _w);
-          const ember = i % 6 === 0;
-          const p = this.alloc(ember ? 'mote' : 'flake');
+          const p = this.alloc('flake');
           if (!p) continue;
           p.x = _w.x; p.y = _w.y; p.z = _w.z;
-          const gust = 1.8 + rnd() * 1.6;
-          p.vx = w.x * gust + (rnd() - 0.5) * 0.35;
-          p.vy = 0.1 + rnd() * 0.45;
-          p.vz = w.z * gust + (rnd() - 0.5) * 0.35;
-          p.drag = 1.0;
-          p.gravity = -0.2;
-          if (ember) {
-            p.life = 0.25;
-            p.setScale(0.05);
-            p.fadePow = 1.2;
-            p.setRGB(2.0, 0.6, 0.12);
-            p.setRamp(0.5, 0.06, 0.0);
-            this.cap(p);
-          } else {
-            p.life = 0.8 + rnd() * 0.35;
-            const sz = 0.06 + rnd() * 0.04;
-            p.setScale(sz, sz * (0.6 + rnd() * 0.5), 1);
-            p.randomOrientation();
-            p.randomSpin(3 + rnd() * 7);
-            p.scaleFade = true;
-            // Hot at the edge it peeled from, cooling to pale ash.
-            p.setRGB(0.75, 0.32, 0.1);
-            p.setRamp(0.32, 0.31, 0.3);
-          }
+          p.vx = this.hitBy.dx * 1.5 + (rnd() - 0.5) * 2.6;
+          p.vy = (5 + rnd() * 8) * L;
+          p.vz = this.hitBy.dz * 1.5 + (rnd() - 0.5) * 2.6;
+          p.drag = 3;
+          p.gravity = -2;
+          p.life = 0.45 + rnd() * 0.4;
+          const sz = (0.18 + rnd() * 0.16) * L;
+          p.setScale(sz, sz * (0.6 + rnd() * 0.5), 1);
+          p.randomOrientation();
+          p.randomSpin(3 + rnd() * 7);
+          p.scaleFade = true;
+          // Burnt black, orange where it still glows, a little of it pale.
+          const f = i % 6 === 0 ? FLAME[1] : i % 5 === 0 ? PALE_ASH : BLACK_ASH;
+          p.setRGB(f[0], f[1], f[2]);
         }
         break;
       }
@@ -1399,23 +1276,6 @@ export class GibBurst {
             _v2.add(_w);
             arcs.spawn(_w.x, _w.y, _w.z, _v2.x, _v2.y, _v2.z, 1.9, 2.5, 3.6, 0.028, 0.07, 0.06);
           }
-        } else if (this.once(1)) {
-          const n = this.n(16);
-          for (let k = 0; k < n; k++) {
-            const p = this.alloc('box');
-            if (!p) break;
-            p.x = cw.x + (rnd() - 0.5) * 0.3; p.y = cw.y - 0.2 + (rnd() - 0.5) * 0.3; p.z = cw.z + (rnd() - 0.5) * 0.3;
-            const uu = rnd() * 1.6 - 0.9, a = rnd() * TAU, sq = Math.sqrt(Math.max(0, 1 - uu * uu)), sp = 6 + rnd() * 7;
-            p.vx = Math.cos(a) * sq * sp; p.vy = uu * sp; p.vz = Math.sin(a) * sq * sp;
-            p.gravity = 12;
-            p.align = true;
-            p.setScale(0.02, 0.02, 0.28 + rnd() * 0.2);
-            p.life = 0.25 + rnd() * 0.08;
-            p.fadePow = 1.3;
-            p.setRGB(k % 3 === 0 ? 0.8 : 1.5, k % 3 === 0 ? 1.2 : 1.8, 2.4);
-            this.cap(p);
-          }
-          if (!this.calm) this.fx!.lights.pulse(1, cw.x, cw.y, cw.z, 0x9fd0ff, 9, 0.1, 7);
         }
         break;
       }
@@ -1427,70 +1287,51 @@ export class GibBurst {
     return Number.isFinite(this.floorWorld) ? this.floorWorld : this.feetWorldY;
   }
 
-  // Starburst: a light spike fired along each chunk's flight line.
+  // Starburst: a flat spike fired along each chunk's flight line.
   private spikes() {
-    const body = getBodyGeometry();
+    const body = getBodyGeometry(this.ch.body);
     const E = this.energy;
+    const L = this.large;
     for (let i = 0; i < BONE_COUNT; i++) {
       if (this.lead[i] !== i || (!body.hasGeo[i] && i !== B.chest)) continue;
-      const p = this.alloc('box');
+      const p = this.alloc('dart');
       if (!p) break;
       const o3 = i * 3;
       _w.set(this.pos[o3], this.pos[o3 + 1], this.pos[o3 + 2]).applyMatrix4(this.parentM);
       p.x = _w.x; p.y = _w.y; p.z = _w.z;
       _v.set(this.vel[o3], this.vel[o3 + 1], this.vel[o3 + 2]).normalize();
-      const sp = 11 + rnd() * 4;
+      const sp = (13 + rnd() * 5) * L;
       p.vx = _v.x * sp; p.vy = _v.y * sp; p.vz = _v.z * sp;
-      p.drag = 5;
+      p.drag = 8;
       p.align = true;
-      p.setScale(0.03, 0.03, 0.55);
-      p.life = 0.24;
-      p.fadePow = 1.5;
-      p.setRGB(E.r * 1.8 + 0.8, E.g * 1.8 + 0.8, E.b * 1.8 + 0.8);
+      p.setScale(0.08 * L, 0.08 * L, 0.8 * L);
+      p.life = 0.2;
+      p.scaleFade = true;
+      const w = i % 2 ? 0 : 0.7;
+      p.setRGB(E.r + (1 - E.r) * w, E.g + (1 - E.g) * w, E.b + (1 - E.b) * w);
     }
   }
 
-  // Prism: rainbow glass shards and glints.
-  private prismShards() {
-    const cw = this.centerW;
-    const n = this.n(36);
-    for (let k = 0; k < n; k++) {
-      const p = this.alloc('shard');
-      if (!p) break;
-      this.sampleW((k * 7 + 1) % SAMPLE_N, _w);
+  // The parts drip paint while they fly.
+  private trails(dt: number, rate: number, size: number) {
+    const t = this.t;
+    if (t < this.mo.hold || t > 0.42 || dt <= 0 || fxLevels.kills <= 0) return;
+    this.emitAcc += dt * rate * this.q * fxLevels.kills;
+    const E = this.energy;
+    while (this.emitAcc >= 1) {
+      this.emitAcc -= 1;
+      const p = this.alloc('drop');
+      if (!p) return;
+      this.sampleW((rnd() * SAMPLE_N) | 0, _w);
       p.x = _w.x; p.y = _w.y; p.z = _w.z;
-      let dx = _w.x - cw.x, dy = _w.y - cw.y, dz = _w.z - cw.z;
-      const dl = Math.hypot(dx, dy, dz) || 1;
-      dx /= dl; dy /= dl; dz /= dl;
-      const sp = 3 + rnd() * 4;
-      p.vx = dx * sp; p.vy = dy * sp * 0.5 + 1 + rnd() * 2; p.vz = dz * sp;
-      p.gravity = 16;
-      p.floor = this.floorBase();
-      p.bounce = 0.3;
-      const sz = 0.06 + rnd() * 0.06;
-      p.setScale(sz, sz * 1.3, sz);
-      p.randomOrientation();
-      p.randomSpin(6 + rnd() * 12);
-      p.life = 0.48;
-      p.fadePow = 1.3;
-      _c.setHSL(k / n, 1, 0.55);
-      p.setRGB(_c.r * 2.4, _c.g * 2.4, _c.b * 2.4);
-      this.cap(p);
-    }
-    const g = this.n(8);
-    for (let k = 0; k < g; k++) {
-      const p = this.alloc('glint');
-      if (!p) break;
-      this.sampleW((k * 31 + 9) % SAMPLE_N, _w);
-      p.x = _w.x; p.y = _w.y; p.z = _w.z;
-      p.vx = (rnd() - 0.5) * 3; p.vy = 1 + rnd() * 2; p.vz = (rnd() - 0.5) * 3;
-      p.gravity = 6;
-      p.delay = rnd() * 0.25;
-      p.setScale(0.28);
-      p.rot = rnd() * TAU;
-      p.life = 0.14;
-      _c.setHSL(rnd(), 1, 0.7);
-      p.setRGB(_c.r * 3, _c.g * 3, _c.b * 3);
+      p.vx = (rnd() - 0.5) * 1.6; p.vy = rnd() * 1.2; p.vz = (rnd() - 0.5) * 1.6;
+      p.gravity = 15;
+      p.align = true;
+      const s = (0.03 + rnd() * 0.05) * size * this.large;
+      p.setScale(s, s, s * 1.7);
+      p.scaleFade = true;
+      p.life = 0.3;
+      p.setRGB(E.r * 0.8, E.g * 0.8, E.b * 0.8);
       this.cap(p);
     }
   }
@@ -1505,7 +1346,8 @@ export class GibBurst {
     ch.mesh.frustumCulled = true;
     ch.mesh.castShadow = this.castShadow0;
     ch.sockets.gun.visible = true;
-    ch.sockets.headTop.visible = true;
+    this.hat.stop();
+    ch.showHat(true);
     ch.sockets.face.visible = true;
     ch.sockets.back.visible = true;
     ch.resetDeathLook();

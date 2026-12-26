@@ -1,0 +1,366 @@
+/* The killcam, the final kill, the winner and the play of the game. Sizes are for
+   a 1440x810 window, in --u (kit/tokens.css). Times: game/replay-stage.ts moves the
+   robot and the board on the same ones.
+
+   Layers: canvas 0, .rc-pic 30, canvas with only the robot on it 35, .rc-over 40.
+   .rc-over[data-beat]: enter | hold | clip | leave. [data-calm]: reduced effects. */
+.rc-over,
+.rc-pic {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.rc-over {
+  z-index: 40;
+  --rc-out: cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.hud-killcam .rc-over {
+  z-index: auto;
+}
+
+/* ── The plate and what stands with it ── */
+.rc-foot {
+  position: absolute;
+  left: var(--k-edge);
+  bottom: calc(44 * var(--u));
+}
+.rc-line {
+  display: flex;
+  align-items: end;
+  gap: calc(8 * var(--u));
+}
+.rc-killcam .rc-line {
+  gap: var(--k-gap-s);
+}
+.rc-play .pl,
+.rc-finale .pl {
+  font-size: calc(15 * var(--u));
+}
+.rc-winner .pl {
+  font-size: calc(19 * var(--u));
+}
+.rc-killcam .pl {
+  font-size: calc(16 * var(--u));
+}
+.rc-killcam .rc-foot {
+  bottom: calc(60 * var(--u));
+}
+.rc-killcam .pl-pins {
+  margin-bottom: calc(8 * var(--u));
+  font-size: calc(60 * var(--u));
+}
+.rc-killcam .pl-pins span {
+  animation: rc-stamp 0.26s calc(0.54s + var(--i) * 0.07s) both;
+}
+
+/* It slides in from the left, the name a moment behind it. */
+.rc-foot {
+  --at: 0.42s;
+}
+.rc-finale .rc-foot,
+.rc-play[data-beat='clip'] .rc-foot { /* (after an intro of their own; else it stands there already) */
+  --at: 0.05s;
+}
+.rc-killcam .rc-foot {
+  --at: 0.24s;
+}
+.rc-foot .pl {
+  animation: rc-plate 0.16s var(--rc-out) var(--at) both;
+}
+.rc-foot .pl-n {
+  animation: rc-name 0.16s var(--rc-out) calc(var(--at) + 0.1s) both;
+}
+.rc-over[data-beat='leave']:not(.rc-play) .pl {
+  animation: rc-plate-out 0.14s ease-in both;
+}
+.rc-killcam .pl-nums span {
+  animation: rc-num 0.14s ease-out calc(0.42s + var(--i) * 0.06s) both;
+}
+.rc-killcam[data-beat='leave'] .pl-pins,
+.rc-over[data-beat='leave']:not(.rc-play) :is(.rc-skip, .rc-heads) {
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+
+/* ── Skip, on the same panel, and the time left: a line along a panel's bottom ── */
+.rc-skip {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.6em 0.75em 0.7em;
+  border-radius: calc(5 * var(--u));
+  font-size: max(15px, calc(19 * var(--u)));
+  line-height: 1;
+  animation: rc-fade 0.1s linear 0.42s both;
+}
+.rc-skip .k-cap {
+  min-width: 1.5em;
+  min-height: 1.5em;
+  margin: -0.2em 0;
+  padding: 0 0.5em;
+  font-size: 0.86em;
+}
+.rc-left {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: max(3px, calc(4 * var(--u)));
+  background: var(--mark);
+  transform-origin: 0 50%;
+  animation: rc-drain linear both;
+}
+
+/* ── Heads of the ones about to be hit ── */
+.rc-heads {
+  display: flex;
+  gap: calc(4 * var(--u));
+  margin-bottom: calc(6 * var(--u));
+}
+.rc-heads > span {
+  position: relative;
+  width: calc(76 * var(--u));
+  height: calc(74 * var(--u));
+  overflow: hidden;
+}
+.rc-heads canvas,
+.rc-heads .k-head {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: 50% 100%;
+  animation: rc-up 0.16s var(--rc-out) calc(0.1s + var(--i) * 0.05s) both;
+}
+.rc-heads svg {
+  display: none;
+}
+.rc-heads > span > svg {
+  position: absolute;
+  left: calc(18 * var(--u));
+  top: calc(24 * var(--u));
+  width: calc(40 * var(--u));
+}
+.rc-heads .k-head svg {
+  display: block;
+}
+.rc-heads [data-hit] :is(canvas, .k-head) {
+  filter: brightness(0.8) saturate(0.45);
+  animation: rc-shake 0.24s linear both;
+}
+.rc-heads [data-hit] > svg {
+  display: block;
+  animation: rc-strike 0.18s both;
+}
+
+/* ── The clip ── */
+.rc-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.34), rgba(0, 0, 0, 0) 26%), linear-gradient(180deg, rgba(0, 0, 0, 0.26), rgba(0, 0, 0, 0) 24%);
+}
+.rc-killcam {
+  background: radial-gradient(30% 34% at 0 0, rgba(0, 0, 0, 0.4), rgba(0, 0, 0, 0)), radial-gradient(30% 32% at 100% 0, rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0));
+}
+.rc-over > .crosshair { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.rc-hit {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 46px;
+  height: 46px;
+  margin: -23px;
+  animation: rc-hit 0.42s ease-out both;
+}
+.rc-hit path {
+  fill: none;
+  stroke: var(--k-cream);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+.rc-hit[data-head] path {
+  stroke: var(--k-yellow);
+}
+.rc-badge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(66 * var(--u));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  animation: rc-badge-out 0.16s ease-in 0.9s forwards;
+}
+.rc-badge img {
+  width: calc(148 * var(--u));
+  height: calc(148 * var(--u));
+  animation: rc-stamp 0.3s both;
+}
+.rc-badge[data-small] img {
+  width: calc(92 * var(--u));
+  height: calc(92 * var(--u));
+}
+.rc-badge span {
+  margin-top: calc(-12 * var(--u));
+  font: 400 calc(54 * var(--u)) / 1 var(--k-font-big);
+  text-shadow: 0 0.055em 0 var(--k-ink), 0 0 0.35em rgba(36, 22, 48, 0.6);
+  animation: rc-badge-word 0.1s 0.14s both;
+}
+
+/* ── Full screen: the picture is the screen ── */
+.rc-pic {
+  z-index: 30;
+  color: var(--k-cream);
+  animation: rc-drop 0.2s linear both;
+}
+.rc-pic-in {
+  position: absolute;
+  inset: 0 0 -4%; /* (it bounces) */
+  overflow: hidden;
+  background: var(--k-plum);
+  animation: rc-bounce 0.11s linear 0.2s both;
+}
+.rc-pic .pl-art {
+  --over: calc(100% * 4 / 104); /* the window ends here, .rc-pic-in 4% lower */
+  --x: 55%;
+  --k: 0.55;
+}
+.rc-pic[data-kind='winner'] .pl-art {
+  --x: 90%;
+  --k: 0.9;
+}
+.rc-dark {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(36, 22, 48, 0.52), rgba(36, 22, 48, 0) 62%);
+}
+/* (Inside the border, not over it: 32 of the picture's 1440x810.) */
+.pl-art:has(> .pl-rim) + .rc-dark {
+  inset: 3.8% 0 7.65% 2.222%;
+}
+.rc-side {
+  --plain: #c25245;
+}
+.rc-side[data-side='Blue'] {
+  --plain: #4a78ac;
+}
+.rc-pic[data-state='lift'] {
+  animation: rc-lift 0.2s ease-in both;
+}
+.rc-words {
+  position: absolute;
+  left: var(--k-edge);
+  top: calc(50% - 285 * var(--u));
+}
+.rc-words h2 {
+  margin: 0;
+  font: 400 calc(212 * var(--u)) / 0.953 var(--k-font-big);
+  white-space: nowrap;
+}
+.rc-words h2[data-lines='1'] {
+  margin-top: calc(-10 * var(--u));
+  font-size: calc(250 * var(--u));
+}
+/* (A team's score goes where the badge would, so the words make room.) */
+.rc-words[data-team] h2 {
+  font-size: calc(186 * var(--u));
+}
+.rc-words h2 span {
+  display: block;
+  width: max-content;
+  text-shadow: 0 0.055em 0 var(--k-ink), 0 0 0.35em rgba(36, 22, 48, 0.6);
+  transform-origin: 0 60%;
+  animation: rc-word 0.18s calc(0.2s + var(--i) * 0.08s) both;
+}
+.rc-words .m-place {
+  width: calc(210 * var(--u));
+  height: calc(210 * var(--u));
+  margin-top: calc(42 * var(--u));
+  animation: rc-stamp 0.3s 0.5s both;
+}
+.rc-score {
+  margin-top: calc(26 * var(--u));
+  font: 400 calc(108 * var(--u)) / 1 var(--k-font-big);
+  text-shadow: 0 0.055em 0 var(--k-ink), 0 0 0.35em rgba(36, 22, 48, 0.6);
+  animation: rc-word 0.18s 0.5s both;
+}
+.rc-pic:is([data-state='leave'], [data-state='lift']) .rc-words {
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+/* A window taller than wide: the words get smaller, the plate stays. */
+@media (max-aspect-ratio: 1/1) {
+  .rc-words h2,
+  .rc-words h2[data-lines='1'] {
+    font-size: 21vw;
+  }
+}
+
+@keyframes rc-plate { from { transform: translateX(calc(-100% - 60px)); } }
+@keyframes rc-plate-out { to { transform: translateX(calc(-100% - 60px)); } }
+@keyframes rc-name { from { transform: translateX(-16em); } }
+@keyframes rc-num { from { opacity: 0; transform: translateY(10px); } }
+@keyframes rc-up { from { transform: translateY(110%); } }
+@keyframes rc-shake {
+  0%, 100% { transform: none; }
+  12% { transform: translateX(6px); }
+  34% { transform: translateX(-4px); }
+  56% { transform: translateX(3px); }
+  78% { transform: translateX(-1px); }
+}
+@keyframes rc-strike {
+  0% { opacity: 0; transform: scale(2.2); }
+  28% { opacity: 1; }
+  45% { transform: scale(0.86); }
+  100% { transform: none; }
+}
+@keyframes rc-stamp {
+  0% { opacity: 0; transform: scale(2.1); }
+  20% { opacity: 1; }
+  27% { transform: scale(0.9); }
+  53% { transform: scale(1.08); }
+  100% { transform: none; }
+}
+@keyframes rc-word {
+  0% { opacity: 0; transform: scale(1.5); }
+  55% { opacity: 1; transform: scale(0.96); }
+  100% { transform: none; }
+}
+@keyframes rc-badge-word { from { opacity: 0; transform: scale(1.3); } }
+@keyframes rc-badge-out { to { opacity: 0; transform: scale(0.88); } }
+@keyframes rc-drop { from { transform: translateY(-112%); } }
+@keyframes rc-bounce {
+  0% { transform: none; }
+  45% { transform: translateY(-2.3%); }
+  100% { transform: none; }
+}
+@keyframes rc-lift { to { transform: translateY(-112%); } }
+@keyframes rc-drain { to { transform: scaleX(0); } }
+@keyframes rc-hit {
+  0% { opacity: 0; transform: scale(1.4); }
+  20% { opacity: 1; }
+  100% { opacity: 0; transform: scale(1); }
+}
+@keyframes rc-fade { from { opacity: 0; } }
+
+/* Calm: things appear, nothing drops, swings, slides or shakes. */
+:is(.rc-over, .rc-pic)[data-calm] :is(.pl, .pl-n, .pl-pins span, .pl-nums span, .rc-heads canvas, .rc-heads .k-head, .rc-heads svg, .rc-badge img, .rc-badge span, .rc-hit, h2 span, .m-place, .rc-score),
+.rc-pic[data-calm] {
+  animation-name: rc-fade;
+  animation-duration: 0.1s;
+  animation-timing-function: linear;
+}
+.rc-pic[data-calm] .rc-pic-in,
+.rc-heads [data-hit] .k-head > svg {
+  animation: none;
+}
+.rc-over[data-calm][data-beat='leave']:not(.rc-play) .pl,
+.rc-pic[data-calm][data-state='lift'] {
+  opacity: 0;
+  animation: none;
+  transition: opacity 0.1s;
+}

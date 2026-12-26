@@ -126,7 +126,7 @@ export function PlayerPicker({
           <span className='min-w-0 truncate font-medium'>{value.userName}</span>
           <LevelBadge level={value.level} />
           <PlayerFlags admin={value.admin} verified={value.verified} />
-          <span className='ml-auto shrink-0 text-[12px] text-[var(--adm-ink-3)]'>Change</span>
+          <span className='ml-auto shrink-0 text-[14px] text-[var(--adm-ink-3)]'>Change</span>
         </button>
       </div>
     );
@@ -142,7 +142,7 @@ export function PlayerPicker({
         </svg>
         <input
           ref={input}
-          className='h-full min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-[var(--adm-ink-3)]'
+          className='h-full min-w-0 flex-1 bg-transparent text-[14px] outline-none! placeholder:text-[var(--adm-ink-3)]'
           value={q}
           placeholder={placeholder}
           onChange={(e) => {
@@ -242,11 +242,11 @@ function PlayerRowBody({ p, q }: { p: AdminPlayer; q: string }) {
           </span>
           <PlayerFlags admin={p.admin} verified={p.verified} />
         </span>
-        <span className='truncate text-[11px] text-[var(--adm-ink-3)]'>
+        <span className='truncate text-[14px] text-[var(--adm-ink-3)]'>
           {p.games ? `${fmt(p.games)} games` : 'No games yet'} · seen {ago(p.lastSeen)}
         </span>
       </span>
-      <span className='hidden shrink-0 flex-col items-end gap-0.5 font-mono text-[11px] sm:flex'>
+      <span className='hidden shrink-0 flex-col items-end gap-0.5 font-mono text-[14px] sm:flex'>
         <span className='text-[var(--adm-credit)]'>⛁ {compact(p.credits)}</span>
         <span className='text-[var(--adm-ink-3)]'>{fmt(p.items)} items</span>
       </span>
@@ -261,15 +261,15 @@ function PlayerRowBody({ p, q }: { p: AdminPlayer; q: string }) {
 export function PlayerSummary({ p, actions }: { p: AdminPlayer; actions?: React.ReactNode }) {
   const kd = p.deaths > 0 ? (p.kills / p.deaths).toFixed(2) : p.kills ? `${p.kills}.00` : '—';
   const stats: [string, string, string?][] = [
-    ['Credits', `⛁ ${fmt(p.credits)}`, 'var(--adm-credit)'],
-    ['Free rolls', fmt(p.freeRolls)],
+    ['Coins', `⛁ ${fmt(p.credits)}`, 'var(--adm-credit)'],
+    ['Free cases', fmt(p.freeRolls)],
     ['Items', fmt(p.items)],
-    ['Games', fmt(p.games)],
+    ['Matches', fmt(p.games)],
     ['Wins', fmt(p.wins)],
     ['K/D', kd],
   ];
   return (
-    <div className='flex flex-col gap-3 border border-[var(--adm-line)] bg-[var(--adm-plate)] p-3' data-player-summary={p.userName}>
+    <div className='flex flex-col gap-3 rounded-[5px] bg-[var(--adm-void)] p-4' data-player-summary={p.userName}>
       <div className='flex items-center gap-3'>
         <Avatar name={p.userName} large />
         <div className='min-w-0 flex-1'>
@@ -278,7 +278,7 @@ export function PlayerSummary({ p, actions }: { p: AdminPlayer; actions?: React.
             <LevelBadge level={p.level} />
             <PlayerFlags admin={p.admin} verified={p.verified} />
           </div>
-          <div className='mt-0.5 truncate text-[12px] text-[var(--adm-ink-3)]'>
+          <div className='mt-0.5 truncate text-[14px] text-[var(--adm-ink-3)]'>
             Joined {p.createdAt ? shortDate(p.createdAt) : '—'} · seen {ago(p.lastSeen)} · <span className='font-mono'>{p.id}</span>
           </div>
         </div>
@@ -287,7 +287,7 @@ export function PlayerSummary({ p, actions }: { p: AdminPlayer; actions?: React.
       <dl className='grid grid-cols-3 gap-x-4 gap-y-2 sm:grid-cols-6'>
         {stats.map(([k, v, c]) => (
           <div key={k} className='min-w-0'>
-            <dt className='text-[11px] text-[var(--adm-ink-3)]'>{k}</dt>
+            <dt className='text-[14px] text-[var(--adm-ink-3)]'>{k}</dt>
             <dd className='truncate font-mono text-[14px] tabular-nums' style={{ color: c ?? 'var(--adm-ink)' }}>
               {v}
             </dd>

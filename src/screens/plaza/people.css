@@ -1,0 +1,42 @@
+/* Who is at the Drive-in, where the scores stand in a match. Drawn at 1440x810. */
+.pp { --row: min(58, calc((566 - 5 * var(--n)) / var(--n))); display: flex; flex-direction: column; max-height: calc(738 * var(--u)); }
+.pp > header { flex: none; }
+.m-page:has(> .pp.is-full) .m-keys { display: none; }
+.pp.is-two { --row: min(46, calc((560 - 4 * var(--n)) / var(--n))); }
+.pp ul { margin: 0; padding: 0; list-style: none; }
+.pp > .pp-list { min-height: 0; display: grid; gap: calc(5 * var(--u)); padding: calc(10 * var(--u)) calc(8 * var(--u)) 0; overflow: hidden auto; scrollbar-width: thin; }
+.pp.is-two > .pp-list { grid-template: repeat(var(--n), auto) / 1fr 1fr; grid-auto-flow: column; gap: calc(4 * var(--u)) calc(8 * var(--u)); }
+.pp-one { position: relative; display: flex; align-items: center; gap: calc(10 * var(--u)); min-width: 0; height: calc(var(--row) * var(--u)); padding: 0 calc(10 * var(--u)) 0 calc(76 * var(--u)); border-radius: calc(4 * var(--u)); background: color-mix(in srgb, var(--hud-text) 9%, transparent); }
+.pp-one:is(:hover, :focus-within) { background: color-mix(in srgb, var(--hud-text) 22%, transparent); }
+.pp-one.is-me { box-shadow: inset max(4px, calc(5 * var(--u))) 0 0 var(--hud-mark); }
+.pp-one.is-off > :is(.m-head, .m-name) { opacity: 0.45; }
+/* Their card: a stripe that begins behind the head and goes out toward the name. */
+.pp-card { position: absolute; left: 0; top: 0; width: 46%; height: 100%; border-radius: calc(4 * var(--u)) 0 0 calc(4 * var(--u)); object-fit: cover; mask-image: linear-gradient(90deg, #000 45%, transparent); filter: brightness(0.66); }
+.pp-one > .m-head { position: absolute; left: calc(8 * var(--u)); bottom: 0; width: calc(62 * var(--u)); height: calc((var(--row) + 10) * var(--u)); }
+.pp-one > .m-name { position: relative; flex: 0 1 auto; min-width: 0; font-size: calc(var(--k-player) * var(--fit, 1)); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp.is-two .pp-one { padding-left: calc(62 * var(--u)); }
+.pp.is-two .pp-one > .m-head { left: calc(4 * var(--u)); width: calc(54 * var(--u)); }
+.pp.is-two .m-name { font-size: calc(var(--k-player) * 0.84 * var(--fit, 1)); }
+.pp-friend { position: relative; flex: none; width: 1.05em; height: 1.05em; }
+.pp-now { position: relative; flex: none; display: inline-flex; align-items: center; gap: calc(6 * var(--u)); margin-left: auto; font: var(--k-medium) var(--k-text) / 1 var(--k-font); opacity: 0.85; }
+.pp-now > .k-sym { width: 1.1em; height: 1.1em; }
+.pp-does { position: relative; flex: none; display: flex; gap: calc(6 * var(--u)); margin: calc(-5 * var(--u)) 0 0 auto; }
+.pp-now + .pp-does { margin-left: 0; }
+/* Not there for the eye, but a pad finds them. */
+.pp-one:not(:hover, :focus-within) > .pp-does { position: absolute; right: calc(10 * var(--u)); opacity: 0; }
+.pp-does > .k-slab { min-width: calc(38 * var(--u)); min-height: min(calc(38 * var(--u)), calc((var(--row) - 9) * var(--u))); justify-content: center; padding: 0 calc(11 * var(--u)); font-size: var(--k-control); }
+.pp.is-two .pp-does { gap: calc(4 * var(--u)); }
+.pp.is-two .pp-does > .k-slab { min-width: calc(34 * var(--u)); padding: 0 calc(8 * var(--u)); }
+@media (hover: none) { .pp-one > .pp-does { position: relative !important; opacity: 1 !important; } }
+.pp-asks { flex: none !important; display: grid; justify-items: end; gap: calc(6 * var(--u)); font-size: var(--k-text); }
+.pp-asks > span { display: flex; align-items: center; gap: calc(6 * var(--u)); }
+.pp-asks > span > .k-sym { width: 1.1em; height: 1.1em; }
+.pp-asks .k-slab { min-height: calc(34 * var(--u)); padding: 0 calc(12 * var(--u)); font-size: var(--k-control); }
+.pp-locals { flex: none; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 calc(14 * var(--u)); margin-top: calc(8 * var(--u)) !important; padding: calc(4 * var(--u)) calc(18 * var(--u)) 0 !important; font: var(--k-medium) var(--k-text) / 1 var(--k-font); opacity: 0.8; }
+.pp-locals > li { display: flex; align-items: center; gap: calc(6 * var(--u)); }
+.pp-locals .m-head { width: calc(34 * var(--u)); height: calc(36 * var(--u)); }
+
+/* The way to somebody */
+.pm-way { overflow: visible; }
+.pm-way > .pz-whose { width: calc(34 * var(--u)); height: calc(38 * var(--u)); align-self: flex-end; }
+.pm-way > small { position: absolute; left: 50%; top: calc(100% + 5 * var(--u)); translate: -50% 0; font-size: max(13px, calc(17 * var(--u))); white-space: nowrap; text-shadow: var(--hud-edge); }

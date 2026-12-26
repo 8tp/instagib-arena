@@ -1,0 +1,15 @@
+/* A player's place, head and name, the same in a match and in the menu. */
+.m-place { display: block; flex: none; width: calc(116 * var(--u)); height: calc(116 * var(--u)); overflow: visible; }
+.m-middle { display: none; }
+.is-match .m-middle { display: inline; fill: rgb(var(--hud-rgb)); }
+.is-match .m-middle.is-crown { fill: #ffcb1f; stroke: #c67c00; stroke-width: 5; stroke-linejoin: round; }
+.is-match .m-place text { fill: var(--hud-text); }
+.m-place text { fill: #fbf0dc; font-family: var(--k-font-big); font-weight: var(--k-big-w); text-anchor: middle; }
+.m-head { display: flex; align-items: flex-end; justify-content: center; }
+.m-head > img { width: auto; max-width: none; }
+.m-head > .k-head { width: 74%; height: 74%; }
+/* A name color of the player's own, made for dark. */
+.m-own { color: color-mix(in srgb, var(--own), var(--k-cream) var(--hud-tint, 0%)); }
+.m-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Between killer and victim */
+.x-gun { flex: none; display: block; width: auto; height: max(15px, calc(19 * var(--u))); fill: var(--k-cream); filter: drop-shadow(0 1px 1px rgba(var(--k-ink-rgb), 0.75)); }

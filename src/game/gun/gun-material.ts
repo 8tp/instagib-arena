@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { FinishPattern, RailgunFinish } from '../cosmetics';
-import { BARREL_Y, COIL_COUNT, COIL_R, COIL_Z, CORE_R, CORE_Y, CORE_Z, MUZZLE_Z, NO_AXIS, PART, WINDOW_Z } from './gun-geometry';
+import { BARREL_Y, COIL_COUNT, COIL_R, COIL_Z, CORE_R, CORE_Y, CORE_Z, MOVE, MUZZLE_Z, NO_AXIS, PART, TRAVEL, WINDOW_Z } from './gun-geometry';
+import { SHINE, SHINE_END, SHINE_PARS } from '../shine';
+import { STAIN_WEIGHTS, pickStain } from './stain';
 
 // ─────────────────────────────────────────────────────────────────────────
 // The railgun's surface: ONE MeshStandardMaterial for the whole gun, with the
@@ -24,9 +26,10 @@ import { BARREL_Y, COIL_COUNT, COIL_R, COIL_Z, CORE_R, CORE_Y, CORE_Z, MUZZLE_Z,
 // ─────────────────────────────────────────────────────────────────────────
 
 export const STOCK_FINISH: RailgunFinish = {
-  body: 0x171b22,
-  metal: 0x2c333f,
-  metalLt: 0x515d6e,
+  body: 0x1f252e,
+  metal: 0x48525f,
+  metalLt: 0x98a4b1,
+  paint: 0xd8d3c6,
   accent: 0x37a6ff,
   accentHot: 0x8af2ff,
 };
@@ -51,7 +54,8 @@ const PATTERN_ID: Record<string, number> = {
 const SLOT_ENERGY = 5;
 const SLOT_CORE = 6;
 const SLOT_GLASS = 7;
-const SLOTS = 8;
+const SLOT_PAINT = 8;
+const SLOTS = 9;
 
 export type GunUniforms = {
   uPartCol: { value: THREE.Color[] };
@@ -67,9 +71,16 @@ export type GunUniforms = {
   uWin: { value: THREE.Vector4 }; // rgb radiance, w = charge fill 0…1
   uCore: { value: THREE.Color };
   uFlash: { value: THREE.Color }; // discharge light cast on the gun
+  uHeat: { value: THREE.Color }; // glow of the heat sinks + chamber
+  uMove: { value: THREE.Vector4 }; // 0…1: breech, pump, trigger, fins
+  uProngs: { value: number }; // 0…1
+  uSpin: { value: THREE.Vector4 }; // coil rotor angles (rad), front → back
   uTime: { value: number };
   uPattern: { value: number };
   uCalm: { value: number };
+  uMarks: { value: number }; // Coil Marks: how many coils carry heat stains (gun/coil-marks.ts)
+  uStain: { value: THREE.Color[] }; // their colour against the band, and where the heat ran out
+  uStainKeep: { value: number }; // how much of the metal's brightness they keep
   // Not a shader uniform: how far the CoilDriver whitens the coils' colour
   // (the Ratz hero finish runs white-hot coils).
   coilWhite: { value: number };
@@ -97,9 +108,13 @@ uniform vec3 uCap;
 uniform vec4 uWin;
 uniform vec3 uCore;
 uniform vec3 uFlash;
+uniform vec3 uHeat;
 uniform float uTime;
 uniform float uPattern; // finish pattern id (PATTERN_ID) — a uniform branch, not a define
 uniform float uCalm; // 1 = reduced effects: no glitch flicker
+uniform float uMarks;
+uniform vec3 uStain[2];
+uniform float uStainKeep;
 varying vec3 vGunPos;
 varying vec3 vGunNrm;
 varying vec3 vGun;
@@ -146,12 +161,15 @@ int gunSlot(int part) {
   if (part <= ${PART.CARBON}) return part;
   if (part == ${PART.CORE}) return ${SLOT_CORE};
   if (part == ${PART.WINDOW}) return ${SLOT_GLASS};
+  if (part == ${PART.PAINT}) return ${SLOT_PAINT};
+  if (part == ${PART.VENT}) return ${PART.METAL};
   return ${SLOT_ENERGY};
 }
 
 
 // How strongly the finish pattern covers a part (0 = untouched).
 float gunPatternWeight(int part) {
+  if (part == ${PART.PAINT}) return GUN_PAT == 3 || GUN_PAT == 5 || GUN_PAT == 1 ? 1.0 : 0.0;
   if (GUN_PAT == 1) {
     return part == ${PART.BODY} || part == ${PART.CARBON} ? 1.0 : part == ${PART.METAL} ? 0.7 : 0.0;
   } else if (GUN_PAT == 3) {
@@ -242,7 +260,7 @@ float gunStipple(vec2 uv) {
 // more gently, to the albedo.
 float gunAO(vec3 p, vec3 n, int part) {
   float ao = 0.8 + 0.2 * smoothstep(-0.9, 0.35, n.y); // faces turned down sit in the gun's own shade
-  if (part >= ${PART.GLOW}) return 1.0;
+  if (part >= ${PART.GLOW} && part < ${PART.PAINT}) return 1.0;
   float r = length(p.xy - vec2(0.0, GUN_BARREL_Y));
   if (p.z < -0.24 && p.z > -0.78 && r < 0.058) {
     ${COIL_Z.map((z) => `{ float d = max(abs(p.z - (${z.toFixed(4)})) - 0.025, 0.0) / 0.014; ao *= 1.0 - 0.5 * exp(-d * d); }`).join('\n    ')}
@@ -250,14 +268,12 @@ float gunAO(vec3 p, vec3 n, int part) {
     { float d = max(p.z + 0.766, 0.0) / 0.02; ao *= 1.0 - 0.45 * exp(-d * d); }
   }
   if (part == ${PART.BODY}) {
-    if (abs(n.x) > 0.7) ao *= 1.0 - 0.32 * smoothstep(0.058, 0.079, p.y);
+    if (abs(n.x) > 0.7) ao *= 1.0 - 0.45 * smoothstep(0.05, 0.068, p.y); // under the shoulder plate
     ao *= 1.0 - 0.3 * smoothstep(0.112, 0.14, p.z);
     ao *= 1.0 - 0.35 * smoothstep(-0.212, -0.245, p.z);
   }
-  if (part == ${PART.METAL_LT} && p.y > 0.1 && abs(p.x) < 0.029 && p.z > -0.08 && p.z < 0.1) {
-    ao *= mix(0.45, 1.0, smoothstep(0.1005, 0.113, p.y)); // fin roots
-  }
-  if (part == ${PART.METAL} && p.y > 0.098 && p.y < 0.102 && abs(p.x) < 0.029) ao *= 0.55; // between the fins
+  if (part == ${PART.VENT} && p.y > 0.09) ao *= mix(0.35, 1.0, smoothstep(0.097, 0.111, p.y)); // fin roots, chamber
+  if (part == ${PART.PAINT} && p.z > -0.25 && p.z < 0.14) ao *= mix(0.62, 1.0, smoothstep(0.062, 0.072, p.y)) * (1.0 - 0.3 * smoothstep(0.03, 0.026, abs(p.x)));
   if (part == ${PART.RUBBER} && p.y < -0.03 && p.y > -0.12 && p.z > 0.0 && p.z < 0.2) {
     ao *= mix(0.55, 1.0, smoothstep(-0.04, -0.085, p.y)); // grip root under the receiver
   }
@@ -303,6 +319,7 @@ float gunHeight(vec3 p, vec3 n, vec3 g) {
 
 struct GunSurf {
   vec3 albedo;
+  vec3 lit; // the albedo the coils' light falls on: never the marks
   float rough;
   float metal;
   vec3 emit;
@@ -338,7 +355,13 @@ GunSurf gunSurface(vec3 p, vec3 n, vec3 g, vec3 vn, vec3 vdir) {
   vec2 uv = gunUV(p, n, g.z);
 
   // ── Energy parts ──
-  if (part >= ${PART.COIL0}) {
+  if (part >= ${PART.PAINT}) {
+    if (part == ${PART.VENT}) {
+      // Hot from the inside: brightest between the fins, cooler at the tips.
+      float deep = p.y > 0.09 ? smoothstep(0.114, 0.096, p.y) : 1.0;
+      s.emit = uHeat * mix(0.35, 1.0, deep);
+    }
+  } else if (part >= ${PART.COIL0}) {
     int ci = part - ${PART.COIL0};
     // A wound band under glass: brightest on the crown (dimmer down its
     // chamfers), fine winding lines across it, and a white-hot centre line —
@@ -517,9 +540,20 @@ GunSurf gunSurface(vec3 p, vec3 n, vec3 g, vec3 vn, vec3 vdir) {
     s.albedo *= 1.0 + 0.5 * st;
     s.rough = mix(0.92, 0.62, st);
   }
+  // Paint: satin, dusty in the hollows, rubbed through to metal at the edges
+  // and in a few chips next to them.
+  if (part == ${PART.PAINT}) {
+    s.albedo *= 0.9 + 0.16 * gNoise(p * 19.0 + 5.0);
+    s.rough *= 0.85 + 0.35 * gNoise(p * 31.0);
+    float chips = smoothstep(0.70, 0.76, gNoise(p * 115.0 + 2.1) * (0.8 + 0.35 * gNoise(p * 27.0))) * gunFade(0.006);
+    float worn = max(chips * 0.8, g.y * smoothstep(0.25, 0.6, mix(0.5, gNoise(p * 95.0 + 7.3), gunFade(0.006))));
+    s.albedo = mix(s.albedo, uEdgeCol, 0.85 * worn);
+    s.metal = mix(s.metal, 0.95, worn);
+    s.rough = mix(s.rough, 0.36, worn);
+  }
   // Machined edge highlight on chamfers, worn to bright metal — broken up so
   // the wear gathers on some stretches of an edge and skips others.
-  if (part <= ${PART.CARBON} && part != ${PART.RUBBER}) {
+  if ((part <= ${PART.CARBON} && part != ${PART.RUBBER}) || part == ${PART.VENT}) {
     float e = g.y;
     float chip = mix(0.55, gNoise(p * 260.0 + 7.3), gunFade(0.004));
     e *= 0.78 + 0.22 * chip;
@@ -527,6 +561,22 @@ GunSurf gunSurface(vec3 p, vec3 n, vec3 g, vec3 vn, vec3 vdir) {
     s.metal = mix(s.metal, 1.0, 0.7 * e);
     // (Satin, not mirror: a hot key light on a glossy chamfer would bloom.)
     s.rough = mix(s.rough, 0.34, 0.6 * e);
+  }
+  s.lit = s.albedo;
+  // Coil Marks: heat stains in the housing and claws of the marked coils, one
+  // colour against the band and another where the heat ran out (stain.ts). Only the metal's hue
+  // changes: no emission, and it stays as dark as it was, so an empty coil still
+  // looks empty.
+  if (uMarks > 0.5 && (part == ${PART.METAL} || part == ${PART.METAL_LT}) && length(p.xy - vec2(0.0, GUN_BARREL_Y)) > 0.0515) {
+    float at = (p.z - (${COIL_Z[0].toFixed(4)})) / ${(COIL_Z[1] - COIL_Z[0]).toFixed(4)};
+    float ci = floor(at + 0.5);
+    float dz = abs(at - ci) * ${(COIL_Z[1] - COIL_Z[0]).toFixed(4)};
+    if (ci > ${COIL_COUNT}.0 - 0.5 - uMarks && ci < ${COIL_COUNT}.0 - 0.5 && dz < 0.0285) {
+      float ran = smoothstep(0.012, 0.027, dz + 0.007 * (gNoise(p * 130.0) - 0.5));
+      vec3 stain = mix(uStain[0], uStain[1], ran);
+      const vec3 W = vec3(${STAIN_WEIGHTS.join(', ')});
+      s.albedo = mix(s.albedo, min(stain * uStainKeep * dot(s.albedo, W) / dot(stain, W), vec3(1.0)), 0.85);
+    }
   }
   s.rough = clamp(s.rough, 0.06, 1.0);
   return s;
@@ -567,6 +617,44 @@ vec3 gunPerturb(vec3 surfPos, vec3 surfNorm, vec2 dHdxy, float faceDir) {
 #endif
 `;
 
+// Moving parts (MOVE ids in the `move` attribute; a geometry without it reads 0
+// and stays put). The surface keeps its rest-space position, so paint and wear
+// travel with the part.
+const VERT_PARS = /* glsl */ `
+attribute vec3 gun;
+attribute float move;
+uniform vec4 uMove;
+uniform vec4 uSpin;
+uniform float uProngs;
+varying vec3 vGunPos;
+varying vec3 vGunNrm;
+varying vec3 vGun;
+vec3 gunSpin(vec3 v) {
+  if (move < ${MOVE.COIL0 - 0.5}) return v;
+  float a = uSpin[int(move - ${MOVE.COIL0 - 0.5})];
+  float c = cos(a), s = sin(a);
+  return vec3(c * v.x - s * v.y, s * v.x + c * v.y, v.z);
+}
+`;
+const VERT_MOVE = /* glsl */ `
+vGunPos = position;
+vGunNrm = normal;
+vGun = gun;
+if (move > 0.5) {
+  if (move < ${MOVE.BREECH + 0.5}) transformed.z += uMove.x * ${TRAVEL.breech};
+  else if (move < ${MOVE.PUMP + 0.5}) transformed.z += uMove.y * ${TRAVEL.pump};
+  else if (move < ${MOVE.TRIGGER + 0.5}) transformed.z += uMove.z * ${TRAVEL.trigger};
+  else if (move < ${MOVE.FINS + 0.5}) transformed.y += uMove.w * ${TRAVEL.fins};
+  else if (move < ${MOVE.PRONGS + 0.5}) {
+    vec2 d = transformed.xy - vec2(0.0, ${BARREL_Y.toFixed(4)});
+    transformed.xy += normalize(d + 1e-5) * uProngs * ${TRAVEL.prongs} * smoothstep(-0.79, -0.92, position.z);
+  } else {
+    const vec3 ax = vec3(0.0, ${BARREL_Y.toFixed(4)}, 0.0);
+    transformed = gunSpin(transformed - ax) + ax;
+  }
+}
+`;
+
 const FRAG_SURFACE = /* glsl */ `
   gPx = max(length(fwidth(vGunPos)), 1e-6);
   vec3 gunN = normalize(vGunNrm);
@@ -574,16 +662,20 @@ const FRAG_SURFACE = /* glsl */ `
   vec4 diffuseColor = vec4(gunS.albedo * mix(1.0, gunS.ao, 0.55), opacity);
 `;
 
-// Cavity occlusion on the ambient + IBL (after three's own aoMap chunk).
+// Cavity occlusion on the ambient + IBL, and a soft ceiling on the sun's
+// highlight (after three's own aoMap chunk).
 const FRAG_AO = /* glsl */ `
   reflectedLight.indirectDiffuse *= gunS.ao;
   reflectedLight.indirectSpecular *= gunS.ao;
+  // A hot sun on a bright chamfer stays a highlight: never past the bloom
+  // threshold, so no finish throws glare into the view.
+  reflectedLight.directSpecular /= 1.0 + reflectedLight.directSpecular * 0.9;
 `;
 
 const FRAG_EMISSIVE = /* glsl */ `
   vec3 totalEmissiveRadiance = gunS.emit + emissive * gunS.glow;
   #ifdef GUN_HI
-    if (vGun.x < ${PART.GLOW - 0.5}) totalEmissiveRadiance += gunS.albedo * gunBounce(vGunPos, gunN);
+    if (vGun.x < ${PART.GLOW - 0.5} || vGun.x > ${PART.PAINT - 0.5}) totalEmissiveRadiance += gunS.lit * gunBounce(vGunPos, gunN);
   #endif
 `;
 
@@ -643,13 +735,18 @@ export function applyFinishUniforms(u: GunUniforms, finish: RailgunFinish | unde
   rm[PART.RUBBER].set(0.82, 0.0);
   col[PART.CARBON].copy(lift(body.clone().multiplyScalar(1.3), 0.02));
   rm[PART.CARBON].set(0.3, 0.2);
-  col[SLOT_ENERGY].copy(body).lerp(accent, 0.08);
+  // Unlit coils stay dark whatever the paint, so an empty gun looks empty.
+  const bodyLum = 0.2126 * body.r + 0.7152 * body.g + 0.0722 * body.b;
+  col[SLOT_ENERGY].copy(body).multiplyScalar(Math.min(1, 0.03 / Math.max(bodyLum, 1e-4))).lerp(accent, 0.08);
   rm[SLOT_ENERGY].set(0.4, 0.4);
   col[SLOT_CORE].copy(accent).multiplyScalar(0.25);
   rm[SLOT_CORE].set(0.2, 0.0);
   col[SLOT_GLASS].setRGB(0.01, 0.012, 0.016);
   rm[SLOT_GLASS].set(0.08, 0.0);
   u.uEdgeCol.value.copy(lift(metalLt.clone(), 0.3, 0.7));
+  // The painted plates: the finish's own paint, else its trim colour as paint.
+  col[SLOT_PAINT].copy(f.paint === undefined ? lift(metalLt.clone(), 0.1) : new THREE.Color(f.paint));
+  rm[SLOT_PAINT].set(0.42, 0.05);
   u.uPatA.value.copy(metalLt);
   u.uPatB.value.copy(body);
   u.coilWhite.value = 0;
@@ -707,6 +804,13 @@ export function applyFinishUniforms(u: GunUniforms, finish: RailgunFinish | unde
     default:
       break;
   }
+
+  // Hazard paints its housings, the others leave them in the metal colour.
+  const housing = pattern === 'hazard' ? u.uPatA.value : col[PART.METAL];
+  const stain = pickStain([housing, col[PART.METAL_LT], accent]);
+  u.uStain.value[0].copy(stain.atBand);
+  u.uStain.value[1].copy(stain.ranOut);
+  u.uStainKeep.value = stain.keep;
 }
 
 export class GunMaterial extends THREE.MeshStandardMaterial {
@@ -731,9 +835,16 @@ export class GunMaterial extends THREE.MeshStandardMaterial {
       uWin: { value: new THREE.Vector4(0, 0, 0, 1) },
       uCore: { value: new THREE.Color() },
       uFlash: { value: new THREE.Color() },
+      uHeat: { value: new THREE.Color(0, 0, 0) },
+      uMove: { value: new THREE.Vector4(0, 0, 0, 0) },
+      uProngs: { value: 0 },
+      uSpin: { value: new THREE.Vector4(0, 0, 0, 0) },
       uTime: { value: 0 },
       uPattern: { value: 0 },
       uCalm: { value: 0 },
+      uMarks: { value: 0 },
+      uStain: { value: [new THREE.Color(), new THREE.Color()] },
+      uStainKeep: { value: 1 },
       coilWhite: { value: 0 },
     };
     const hi = (opts.lod ?? 'high') === 'high';
@@ -768,19 +879,21 @@ export class GunMaterial extends THREE.MeshStandardMaterial {
   }
 
   customProgramCacheKey(): string {
-    return `railgun-surface-3|${this.defines?.GUN_HI !== undefined ? 'hi' : 'lo'}`;
+    return `railgun-surface-6|${this.defines?.GUN_HI !== undefined ? 'hi' : 'lo'}`;
   }
 
   onBeforeCompile(shader: THREE.WebGLProgramParametersWithUniforms) {
-    Object.assign(shader.uniforms, this.gun);
+    Object.assign(shader.uniforms, this.gun, { uShine: SHINE });
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute vec3 gun;\nvarying vec3 vGunPos;\nvarying vec3 vGunNrm;\nvarying vec3 vGun;',
+        `#include <common>\n${VERT_PARS}`,
       )
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGunPos = position;\nvGunNrm = normal;\nvGun = gun;');
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = gunSpin(objectNormal);')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERT_MOVE}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${GLSL_COMMON}`)
+      .replace('#include <common>', `#include <common>\n${GLSL_COMMON}\n${SHINE_PARS}`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${SHINE_END}`)
       .replace('vec4 diffuseColor = vec4( diffuse, opacity );', FRAG_SURFACE)
       .replace('vec3 totalEmissiveRadiance = emissive;', FRAG_EMISSIVE)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = gunS.rough;')

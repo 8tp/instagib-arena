@@ -4,6 +4,7 @@ import { RAIL_COOLDOWN } from '../constants';
 import { nowMs } from '../fx/rail-state';
 import { fxFlags } from '../fx/fx-settings';
 import '../gun/custom/load';
+import { SHOT_BUSY, gunBuilt, prepareGun } from '../gun/custom/prepare';
 import { customGun } from '../gun/custom/registry';
 import { makeTicker } from '../gun/custom/ticker';
 import type { CustomGunInstance } from '../gun/custom/types';
@@ -11,11 +12,14 @@ import { SheenOverlay, festiveKit } from '../gun/gun-extras';
 import { BARREL_Y, COIL_COUNT, MUZZLE_Z, PART, railgunGeometrySplit } from '../gun/gun-geometry';
 import { GunMaterial, STOCK_FINISH, gunFx } from '../gun/gun-material';
 import type { Character } from './character';
+import { GUN_SCALE } from './hold';
+import { holdsFractions } from '../fractions';
 
 // Third-person railgun: the low-LOD model (grip/trigger at the origin, barrel
 // down −Z, metres; ~1.36 long — see weapon-model.ts) seated in the combatant's
-// hand.R gun socket. The arm IK (see character-anim.ts) places that hand on
-// the aim line, so the barrel follows the view pitch exactly.
+// hand.R gun socket, the way that hand grips it (hold.ts). The arm IK (see
+// character-anim.ts) places that hand on the aim line, so the barrel follows the
+// view pitch exactly.
 //
 // Cheap by construction — 8+ of these are on screen:
 //   • geometry is built ONCE (gun/gun-geometry.ts) and shared by every gun;
@@ -28,23 +32,6 @@ import type { Character } from './character';
 // Two draws per gun (+ the shell's shadow), plus a tiny claw flare for ~90 ms
 // after each shot.
 
-// World size of the third-person gun (~0.8 m in hand).
-export const GUN_SCALE = 0.6;
-// The model's palm point is ~(0, -0.12, 0.09) in gun space; seat it on the
-// socket (the palm centre), i.e. the gun origin sits up/forward of the palm.
-const GUN_IN_SOCKET = new THREE.Vector3(0, 0.12 * GUN_SCALE, -0.09 * GUN_SCALE);
-
-// Hold geometry in the AIM frame (offsets from the chest bone position; −Z =
-// along the barrel). These are PALM positions: `grip` is the right palm on the
-// pistol grip, `support` the left palm under the foregrip battery. The
-// animator converts them to wrist (IK) targets.
-export const HOLD = {
-  grip: new THREE.Vector3(0.125, 0.07, -0.24),
-  support: new THREE.Vector3(0.118, 0.122, -0.44),
-};
-// Palm offset from the wrist in the hand bone's frame (= the gun socket).
-export const PALM_OFFSET = new THREE.Vector3(0, -0.065, -0.012);
-
 // Energy levels (linear radiance multipliers on the accent colour).
 const IDLE = 1.0; // calm: peak channel ≤ 1 — under the bloom threshold
 const FLASH = 0.6; // a shot lifts everything this much more (coils/core more, below)
@@ -55,12 +42,13 @@ const shellCache = new Map<string, GunMaterial>();
 function finishKey(f: RailgunFinish): string {
   return `${f.body}|${f.metal}|${f.metalLt}|${f.accent}|${f.accentHot}|${f.pattern ?? 'plain'}`;
 }
-function shellMaterial(f: RailgunFinish): GunMaterial {
-  const key = finishKey(f);
+function shellMaterial(f: RailgunFinish, marks: number): GunMaterial {
+  const key = `${finishKey(f)}|${marks}`;
   let m = shellCache.get(key);
   if (!m) {
     m = new GunMaterial(f, { lod: 'low' });
     m.name = `railgun-3p-${f.pattern ?? 'plain'}`;
+    m.gun.uMarks.value = marks;
     shellCache.set(key, m);
   }
   return m;
@@ -184,6 +172,10 @@ export class AttachedRailgun extends THREE.Group {
   // energy meshes; driven by a ticker with charge / firing / streak.
   private custom: CustomGunInstance | null = null;
   private customKey: string | null = null;
+  // The model changed: every gun is held in its own place (Character.hold).
+  onModel: (() => void) | null = null;
+  private wants: string | null = null; // the model it is to have once that is built
+  private wait: ReturnType<typeof setTimeout> | undefined;
   private ticker: THREE.Mesh | null = null;
   private tickMs = 0;
   private streak = 0;
@@ -192,13 +184,16 @@ export class AttachedRailgun extends THREE.Group {
   private sheenId: string | null = null;
   private sheenPro = false;
   private festive: THREE.Mesh | null = null;
+  private finish: RailgunFinish = STOCK_FINISH;
+  private marks = 0;
 
-  constructor(finish?: RailgunFinish) {
+  // `far` is for the players of a match (see gun/custom/types.ts).
+  constructor(finish?: RailgunFinish, private readonly lod: 'low' | 'far' = 'low') {
     super();
     this.name = 'railgun-3p';
     const geo = railgunGeometrySplit('low');
     const f = finish ?? STOCK_FINISH;
-    this.shell = new THREE.Mesh(geo.lit, shellMaterial(f));
+    this.shell = new THREE.Mesh(geo.lit, shellMaterial(f, 0));
     this.shell.name = 'railgun-3p-shell';
     this.shell.castShadow = true;
     // Geometry + material are shared caches: scene teardown must skip them.
@@ -236,20 +231,36 @@ export class AttachedRailgun extends THREE.Group {
     this.claw.onBeforeRender = () => this.drive(nowMs());
     this.add(this.shell, this.energy, this.claw);
     this.setFinish(f);
+    holdsFractions(this, ['fireMs', 'charge', 'chargeMs']);
   }
 
   // Swap the finish: shared shell material + this gun's glow colours. A finish
-  // with a (registered) custom `model` swaps the whole gun for that model.
+  // with a (registered) custom `model` swaps the whole gun for that model; in a
+  // match ('far') it stays the standard gun until the model has been built beside
+  // the game (gun/custom/prepare.ts).
   setFinish(finish?: RailgunFinish) {
     const f = finish ?? STOCK_FINISH;
-    const key = customGun(f.model) ? (f.model ?? null) : null;
+    this.wants = customGun(f.model) ? (f.model ?? null) : null;
+    const ready = this.wants === null || this.lod === 'low' || gunBuilt(this.wants, this.lod);
+    const key = ready ? this.wants : null;
     if (key !== this.customKey) this.applyModel(f, key);
     else this.custom?.setFinish?.(f);
-    this.shell.material = shellMaterial(f);
+    this.finish = f;
+    if (!ready) void prepareGun(this.wants!, this.lod).then(this.arrive, () => undefined);
+    this.shell.material = shellMaterial(f, this.marks);
     this.u.uAccent.value.setHex(f.accent);
     this.u.uHot.value.setHex(f.accentHot);
     if (!this.hasRail) this.u.uRail.value.setHex(f.accentHot);
   }
+
+  // The model is built: put it on, but never in the middle of a shot.
+  private readonly arrive = () => {
+    clearTimeout(this.wait);
+    if (this.wants === this.customKey || !this.wants || !gunBuilt(this.wants, this.lod)) return;
+    const busy = SHOT_BUSY * 1000 - (nowMs() - this.fireMs);
+    if (busy > 0) this.wait = setTimeout(this.arrive, busy);
+    else this.applyModel(this.finish, this.wants);
+  };
 
   // Owner's current killstreak (≥ 5 lights the sheen; also passed to a custom
   // model as CustomGunState.streak).
@@ -271,6 +282,13 @@ export class AttachedRailgun extends THREE.Group {
     }
     this.ensureSheen();
     this.sheen!.set(sheen, this.sheenPro);
+  }
+
+  // Coil Marks (gun/coil-marks.ts): heat stains on 0 … 4 coils. The custom guns'
+  // studs are too small to see from here.
+  setMarks(n: number) {
+    this.marks = n;
+    this.shell.material = shellMaterial(this.finish, n);
   }
 
   // Festive: string lights + a small bow.
@@ -313,13 +331,14 @@ export class AttachedRailgun extends THREE.Group {
       this.ticker = null;
     }
     this.customKey = key;
+    this.onModel?.();
     if (this.sheen) {
       this.sheen.dispose();
       this.sheen = null;
     }
     const build = customGun(key);
     if (key && build) {
-      this.custom = build({ lod: 'low', finish: f });
+      this.custom = build({ lod: this.lod, finish: f });
       this.add(this.custom.group);
       this.custom.muzzle.add(this.claw);
       this.claw.position.set(0, 0, -0.02);
@@ -367,6 +386,11 @@ export class AttachedRailgun extends THREE.Group {
     }
   }
 
+  // How far that shot has the trigger pulled: at once, then it eases back.
+  get trigger(): number {
+    return Math.exp((Math.min(0, this.fireMs - nowMs()) / 1000) * 14);
+  }
+
   // World position of the muzzle (the claw tip) into `out` — where a visible
   // beam / discharge from this gun should start.
   muzzleWorld(out: THREE.Vector3): THREE.Vector3 {
@@ -404,6 +428,8 @@ export class AttachedRailgun extends THREE.Group {
   }
 
   dispose() {
+    this.wants = null;
+    clearTimeout(this.wait);
     this.removeFromParent();
     this.sheen?.dispose();
     this.sheen = null;
@@ -415,11 +441,12 @@ export class AttachedRailgun extends THREE.Group {
   }
 }
 
-export function attachRailgun(ch: Character, finish?: RailgunFinish): AttachedRailgun {
-  const g = new AttachedRailgun(finish);
+export function attachRailgun(ch: Character, finish?: RailgunFinish, lod: 'low' | 'far' = 'low'): AttachedRailgun {
+  const g = new AttachedRailgun(finish, lod);
   g.scale.setScalar(GUN_SCALE);
-  g.position.copy(GUN_IN_SOCKET);
   ch.sockets.gun.add(g);
+  g.onModel = () => ch.holds(g);
+  ch.holds(g);
   return g;
 }
 

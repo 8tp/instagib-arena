@@ -1,0 +1,9 @@
+.k-stage { position: absolute; inset: 0; overflow: hidden; background: #6b4a68; user-select: none; }
+.k-stage > * { position: absolute; inset: 0; width: 100%; height: 100%; }
+.k-stage > picture > img { width: 100%; height: 100%; object-fit: cover; }
+.k-stage > canvas { opacity: 0; transition: opacity 260ms linear; }
+.k-stage > canvas.on { opacity: 1; }
+.k-stage.turns { cursor: grab; touch-action: pan-y; }
+.k-stage.turns:active { cursor: grabbing; }
+/* An intro (IntroFilm.tsx) has the window to itself. */
+.k-stage:has(.k-film.on) { z-index: 65; background: #000; cursor: pointer; }

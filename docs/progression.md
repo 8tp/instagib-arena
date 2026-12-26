@@ -1,7 +1,7 @@
 # Instagib Arena — Progression (2.0)
 
-How XP, levels, credits, the Career Road, the hat case and challenges work, as
-built. **Cosmetic-only — never pay/grind-to-win.** Nothing here touches aim,
+How XP, levels, credits, the Career Road, achievements, player cards and
+challenges work, as built. **Cosmetic-only — never pay/grind-to-win.** Nothing here touches aim,
 movement, hit detection or visibility.
 
 Code map:
@@ -11,6 +11,9 @@ Code map:
 | Curve, per-match XP lines, Career Road, reward contract types | `src/game/progression.ts` (shared client + server) |
 | Cosmetic catalog: sources, prices, rarities, case pool | `src/game/cosmetics.ts` (shared) |
 | Challenge pools, rotation, UTC periods | `src/game/challenges.ts` (shared) |
+| First Steps, the case meter | `src/game/first-steps.ts`, `src/game/case-meter.ts` + the same names in `server/` |
+| Achievements: the list / the counting | `src/game/achievements.ts` / `server/achievements.ts`, `server/deeds.ts`, `server/movement-watch.ts` |
+| Card parts and stats / how a card is drawn | `src/game/card-parts.ts`, `card-stats.ts` / `src/ui/card/`, `src/ui/player-card.*` |
 | Persistence, payouts, case roll, catch-up | `server/db.ts` (`recordMatch`, `getProfile`, `openCase`, …) |
 | Online match recording (authoritative) | `server/instagib-game.ts` (`settleClient` / `settleRoom`) |
 | REST surface | `server/stats.ts` |
@@ -99,8 +102,9 @@ Itemized in display order as `xpLines` (`{ key, label, xp, detail? }`):
 |---|---|---|
 | `base` | 25 | "Match played", always pro rata by time present (full at 3 min), detail `"N% of a full match"` when scaled. |
 | `kills` | 10 × kills | counting frags only (victim isn't you — see §1); detail `"12 × 10"` |
-| `headshots` | 6 × headshots | |
+| `headshots` | 10 × headshots | a hit above 1.40 m (`HEADSHOT_FRAC`, 0.78 of the body) |
 | `streak` | 4 × best streak | |
+| `medals` | see below | online only; detail names the best two, `"Triple Kill · Double Kill × 3"` |
 | `win` | 60 | see "won" below |
 | `accuracy` | round(acc% / 100 × 40) | only with ≥ 20 shots |
 | `offline` | negative | offline: total × 0.3 (floored) |
@@ -111,8 +115,32 @@ Itemized in display order as `xpLines` (`{ key, label, xp, detail? }`):
 **Repeat-victim decay** (FFA/TDM): the first 5 counting frags on the same
 player in a match — keyed on the victim's identity: account, or IP for a
 guest — are full value; after that the kill / headshot / streak XP halves every
-further 5 (the lines' detail gains `· repeat victims ×0.86`). Duels are exempt —
+further 5 (the lines' detail gains `· repeat victims`). Duels are exempt —
 one opponent is the format and a duel is capped at its frag limit.
+
+**Each frag says what it paid.** `KillXp` (`src/game/kill-xp.ts`, one per player
+and match, on the server) works out the XP of a frag when it lands. The `kill`
+message carries it to the player who made it, and only to them:
+`xp: [{ why: 'kill', xp: 10 }, { why: 'headshot', xp: 10 }, { why: 'double-kill', xp: 5 }]`.
+`why` is `kill`, `streak` (a new best, 4) or a medal's id. At the end the match
+pays the sum of those same parts, so the "+25" at the crosshair and the results
+always agree. A frag that does not count (your own second tab) says `xp: []`. In
+the client it is `HudState.killConfirm.xp`; `killXpTotal` and `killXpMedals` read
+it. Offline the client works out the same parts × 0.3, without medals.
+
+**The server's own bots** fill public rooms, so on a quiet day they are the match.
+What a frag on one and a match with nobody else are worth (XP, goals, meter,
+achievements) is one table at the top of `server/bot-worth.ts`: a bot pays 3 XP
+where a player pays 10, goals and the meter move on, and career numbers and
+leaderboards never do.
+
+**Medals** (`MEDAL_XP` in `economy-numbers.ts`): double 5, triple 10, quad 20,
+five to nine 30, first blood 5, streaks of 5 / 10 / 15 / 20 / 30 pay 5 / 10 / 10 /
+15 / 20. A triple pays the double's 5 and then its own 10. They shrink with a
+repeat victim like the frag itself and stop at 100 a match; past that the medal
+still shows and pays 0. A multi-kill is a chain, each frag within 3.5 s of the
+one before (the Play of the Match counts the same way). Jump Shot is not paid:
+the server does not check it.
 
 **Won** (online) — only if at least one **opponent of a different identity**
 (not your account, not your IP) played the match; beating your own tabs never
@@ -139,35 +167,27 @@ exactly level N (move an item by editing its source in `cosmetics.ts`); the
 module throws at load if a level source falls outside 2–100. Around the
 cosmetics:
 
-- **Credits** on every level without a cosmetic: `round10(40 + 3·L)`, doubled on
-  every 5th level (L3 = 50 … L99 = 340).
-- **A free hat-case key** every 10 levels (10 keys by L100).
+- **Things first**: every level from 2 to 36 hands over at least one, and nothing sits above 50.
+- **A free standard case** at level 2, every 3rd level to 50 and every 5th after.
+- **Credits** on every level without a cosmetic: `round10(40 + 3·L)`, doubled on every 5th level.
 - **Milestone bonus** at L25/50/75/100: 500 / 1,000 / 1,500 / 2,000 credits.
 
-Totals: 36 cosmetics, 10 keys, 20,230 credits.
+Totals: 61 cosmetics (cards and their borders, effects, emblems and name fonts included), 35 cases,
+21,760 credits. `CAREER_ROAD` in `progression.ts` is the list; the menu draws it.
 
-| Level | Cosmetic | | Level | Cosmetic |
-|---:|---|---|---:|---|
-| 2 | Ballcap Pro (hat, common) | | 41 | Arctic (gun, rare) |
-| 4 | Salute (emote, common) | | 43 | Gibstorm (finisher, epic) |
-| 5 | Plasma (rail, rare) | | 45 | Void (rail, rare) |
-| 7 | Wave (emote, common) | | 47 | Gilded (card, epic) |
-| 9 | Nova (finisher, rare) | | **50** | **Spectrum (rail, legendary)** + key + 1,000 |
-| 11 | Ember (card, rare) | | 53 | Present Arms (emote, epic) |
-| 13 | Gold (name, rare) | | 56 | Pristine (name, epic) |
-| 15 | Crimson (gun, rare) | | 59 | Derez (finisher, epic) |
-| 17 | Shockwave (spawn, rare) | | 62 | Searing Embers (unusual, legendary) |
-| 19 | Graduate (hat, rare) | | 65 | Nebula (card, epic) |
-| 21 | Starburst (finisher, rare) | | 68 | Glitch (gun, epic) |
-| 23 | Toxic (rail, rare) | | 71 | Ghostfire (unusual, legendary) |
-| 25 | Kuon (announcer, epic) + 500 | | **75** | **Prism (finisher, legendary)** + 1,500 |
-| 27 | Cyber (card, rare) | | 80 | Overclocked (unusual, legendary) + key |
-| 29 | Spin (emote, rare) | | 90 | Spectrum (gun, legendary) + key |
-| 31 | Biohazard (gun, rare) | | **100** | **Radiant Halo (unusual, legendary)** + key + 2,000 |
-| 33 | Crimson (name, rare) | | | |
-| 35 | Propeller Cap (hat, epic) | | | |
-| 37 | Party Foul (finisher, rare) | | | |
-| 39 | Come Get Some (emote, rare) | | | |
+**In minutes.** With people a player earns about 1,940 XP an hour, alone with bots about 370
+(December 2026 audit). Before = the road and First Steps as they were.
+
+| level | XP | with people | before | alone with bots | before |
+|---|---:|---:|---:|---:|---:|
+| 2 (First Steps pay exactly this) | 245 | 6 min, one match | 12 min | 6 min, one match | 40 min |
+| 5 | 1,250 | 26 min | 34 min | 2.7 h | 3.4 h |
+| 10 | 3,825 | 1.7 h | 1.8 h | 9.7 h | 10.3 h |
+| 20 | 12,350 | 5.7 h | 5.9 h | 33 h | 33 h |
+| 50 | 64,925 | 33 h | 33 h | 175 h | 175 h |
+
+The curve itself did not change; First Steps start everyone 245 XP ahead, and what a level gives
+changed: four of levels 2 to 10 used to give only credits, now each gives a thing.
 
 **Payout.** `instagib_stats.road_level` is the highest road level already paid.
 Whenever XP moves (a match, a challenge claim) or on `GET /api/profile`, the
@@ -182,8 +202,25 @@ players a one-time **catch-up** for every level their XP now reaches.
 - **cards, titles and announcer packs are entitlements**, owned live from the
   level / achievements (`entitlementsFor` in `server/economy.ts`), nothing minted;
 - the old case "key" is now a **free roll** (`{ type: 'case', count? }`), and the
-  removed per-slot `unusual.*` road items (L62/71/80/100) pay **2 free rolls**
+  removed per-slot `unusual.*` road items (now L37/41/44/47) pay **2 free rolls**
   (+ filler credits) each so those levels still reward.
+
+**Accounts from before the 50-level road** settle up once, at the first start of
+this version (`settleMovedRoad`, `server/road-move.ts`): items that moved below
+their level are handed over, and the free cases they missed come as **one inbox
+gift** ("7 free cases", never expires). The rule is the same for everyone: the
+start and level cases a new account has had by that level, minus three to start
+with and the level cases this account had since the level it started at (in the
+audit log, `econ.onboard`). Accounts the September reset wiped were given more to
+start with; that made up for lost items and does not count. For an account that
+started at level 1:
+
+| level | 1–2 | 3–5 | 6–8 | 10 | 15 | 20 | 25 | 30 | 40 | 50 | 60 | 80 | 100 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| cases | 0 | 1 | 2 | 2 | 4 | 4 | 6 | 7 | 11 | 19 | 20 | 16 | 16 |
+
+It is one transaction with its own done-mark: a crash gives nothing and the next
+start does it whole.
 
 ## 5. Credits and rarity
 
@@ -201,9 +238,13 @@ Replaced by the case system in docs/economy.md §2 (`POST /api/cases/open`).
 ## 7. Challenges
 
 - Pools in `challenges.ts`: 3 of 5 dailies, 2 of 3 weeklies, picked per player
-  by hashing `(player, period)`. Rewards (v3): dailies 70–110 XP + **40–60
-  credits**, weeklies 320–420 XP + **220–300 credits**.
-- Progress comes **only from online matches** recorded by the game server.
+  by hashing `(player, period)`. Goals sit where about half of the players given
+  one finish it. Dailies pay 70–110 XP + 25–40 ⛁, weeklies 320–420 XP +
+  150–200 ⛁, and the whole set pays a free case (dailies) or two (weeklies),
+  once per period (`instagib_goal_sets`).
+- Progress comes from online matches recorded by the game server, frags on its
+  bots included (six matches a day if nobody else was there). The two easiest
+  dailies also count offline matches.
 - **Auto-payout**: the match that completes a challenge pays it (XP + credits),
   adds a `challenge` XP line and a `challenges` entry to the reply. Any
   completed-but-unpaid row from the **current or previous** daily/weekly period
@@ -302,3 +343,47 @@ resume.
 - `POST /api/challenges/claim { id }` → `{ ok: true, ...reward payload }` or
   `{ ok: false, reason }`.
 - `POST /api/equip`, `POST /api/shop/buy`, `POST /api/shop/open-case` — **410 `{ error: 'moved' }`** (economy v3).
+
+## 11. Achievements
+
+95 in four tiers (metal: bronze, silver, gold, black), 13 of them hidden. The list
+is `src/game/achievements.ts`; the server alone counts and awards.
+
+- **Counting.** `server/deeds.ts` keeps a tally per player and match (long shots,
+  mid-boost frags, streaks, rivals, maps); `recordMatch` folds it into
+  `instagib_ach_stats` in the match's own transaction and writes what was earned to
+  `instagib_achievements`, once each. ⛁, free cases and rewards are paid there too.
+- **In a match** the server says so at once: WS `{ type: 'achievement', ids }`. That is
+  only the news: the row is written when the match is recorded, so a crash in
+  between loses it.
+- **Hidden** ones are never named by the API before they are earned, only counted
+  (`hiddenLeft`), and the editor says "Hidden" for their rewards.
+- **Looks that grow:** Coil Marks (slot `mark`: 10, 100, 500, 2,500 frags) and the
+  Afterburner (slot `trail`: 15, 20, 30 m/s, then 1,000 km). One look each with four
+  ranks (`src/game/earned-looks.ts`), worn like a title. The server puts the best rank
+  reached on the look, `{ d, r }`; `GET /api/inventory` has them all in `ranks`.
+- `GET /api/achievements` → `{ list: [{ id, at?, have, share? }], hiddenLeft, pins }`.
+  `share` is 0..1 of the accounts that have played.
+- Replies to equipping, opening and buying carry `feats: string[]` when one was
+  earned by it; the client says it once through `src/profile/feat-bus.ts`.
+
+## 12. Player cards
+
+The server puts every card together (`server/cards.ts`): look from what is
+equipped, numbers from the account's own tables, badges from what was earned. A
+client only picks which.
+
+- **Parts** are slots like any other: `card` (picture), `cardBorder`, `cardFx`,
+  `emblem`, `title`, `nameFont`, `nameColor`. All but colours are entitlements, live
+  from the level or an achievement, never items.
+- `GET /api/card` → `{ prefs: { stats, pins }, saved, numbers, feats, card }`,
+  `POST /api/card { stats?, pins? }`, `GET /api/players/:name/card`.
+- **Drawing:** `PlayerCard` (`src/ui/player-card.tsx`, one CSS file) in `large`,
+  `normal`, `small`, `row` and `picture`. The art is its own file, fetched with the
+  first card. Reduced effects and the lowest graphics hold every card still
+  (`setCardsStill`), and a card off screen does not move.
+- **Editor:** `src/profile/use-card-editor.ts` is everything but the look;
+  `card-options.ts` lists each part's options with how to get them; `CardEditor.tsx`
+  and `profile.css` draw it. `NameCard` shows a card when the mouse rests on a name.
+- **Name fonts:** `src/ui/name-font.ts`, `PlayerName.tsx`; on the 3D tag
+  `src/game/name-tag.ts`. A font's file loads when someone wears it.

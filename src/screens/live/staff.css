@@ -1,0 +1,8 @@
+/* The staff panel in Settings. */
+.z-staff > div { width: min(calc(720 * var(--u)), calc(100vw - 32px)); }
+.z-find .k-field { padding-right: calc(8 * var(--u)); }
+.z-find .k-slab { min-height: max(28px, calc(34 * var(--u))); margin-top: calc(-5 * var(--u)); }
+.z-found { display: flex; flex-wrap: wrap; align-items: center; gap: var(--k-gap-s) var(--k-gap); }
+.z-found > b { margin-right: auto; font: var(--k-bold) var(--k-mid) / 1.2 var(--k-font); }
+.z-log { max-height: 34vh; margin: 0; padding: calc(12 * var(--u)) calc(16 * var(--u)); overflow: hidden auto; list-style: none; border-radius: var(--k-round); background: rgba(36, 22, 48, 0.6); font: var(--k-medium) var(--k-text) / 1.35 var(--k-font); scrollbar-width: thin; }
+.z-log > li { display: grid; grid-template-columns: 9em 10em 1fr; gap: 0.8em; padding: 0.2em 0; overflow-wrap: anywhere; }

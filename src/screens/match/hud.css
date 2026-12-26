@@ -1,0 +1,114 @@
+/* The HUD, drawn at 1440x810. What a kill sets off is in src/juice/hud/match.css. */
+.o-hud { position: absolute; inset: 0; overflow: hidden; pointer-events: none; user-select: none; contain: strict; }
+
+/* A little shade behind the words in the two corners, never further in. */
+.o-shade { position: absolute; top: 0; width: 34%; height: 36%; }
+.o-shade.is-left { left: 0; background: radial-gradient(farthest-side at 0 0, rgba(var(--on-rgb), 0.5), rgba(var(--on-rgb), 0)); }
+.o-shade.is-right { right: 0; background: radial-gradient(farthest-side at 100% 0, rgba(var(--on-rgb), 0.36), rgba(var(--on-rgb), 0)); }
+
+.o-clock { position: absolute; left: 50%; top: 0; transform: translateX(-50%); display: grid; place-items: center; min-width: calc(132 * var(--u)); height: calc(52 * var(--u)); padding: 0 calc(16 * var(--u)); border-radius: 0 0 calc(6 * var(--u)) calc(6 * var(--u)); background: var(--hud-bg); text-shadow: var(--hud-edge); color: var(--k-cream); font: var(--k-big-w) max(20px, calc(38 * var(--u))) / 1 var(--k-font-big); font-feature-settings: 'tnum'; white-space: nowrap; }
+.o-clock.is-last { color: var(--hud-bad); }
+.o-note { position: absolute; left: 50%; top: calc(62 * var(--u)); transform: translateX(-50%); display: grid; place-items: center; height: calc(32 * var(--u)); min-height: 22px; padding: 0 calc(12 * var(--u)); border-radius: calc(4 * var(--u)); background: var(--hud-bg); text-shadow: var(--hud-edge); color: var(--k-cream); font: var(--k-bold) max(14px, calc(18 * var(--u))) / 1 var(--k-font); white-space: nowrap; }
+
+/* In the match: under the clock one or two strips. */
+.o-root { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 0 0; pointer-events: none; user-select: none; }
+.o-clock:empty { display: none; }
+.o-notes { position: absolute; left: 0; right: 0; top: calc(62 * var(--u)); display: flex; flex-direction: column; align-items: center; gap: calc(6 * var(--u)); }
+.o-notes > .o-note { position: relative; left: 0; top: 0; transform: none; }
+.o-note.is-shield { display: flex; align-items: center; gap: 0.4em; overflow: hidden; }
+.o-note.is-shield > svg { width: 0.72em; height: 0.82em; fill: var(--hud-mark); }
+.o-note.is-shield > i { position: absolute; left: 0; right: 0; bottom: 0; height: max(3px, calc(4 * var(--u))); background: var(--hud-mark); transform-origin: 0 50%; animation: o-run-out var(--ms) linear both; }
+@keyframes o-run-out { to { transform: scaleX(0); } }
+
+/* Watching */
+.o-note.is-watched { display: flex; align-items: center; gap: 0.45em; font-size: max(15px, calc(21 * var(--u))); height: calc(38 * var(--u)); }
+.o-note.is-watched > svg { width: 1.1em; height: 1.1em; }
+.o-watch { position: absolute; left: var(--k-edge); right: var(--k-edge); bottom: calc(26 * var(--u)); display: flex; flex-wrap: wrap; justify-content: center; gap: calc(10 * var(--u)); pointer-events: auto; }
+.o-watch > i { width: calc(24 * var(--u)); }
+
+/* 3, 2, 1, Fight! Below the clock, clear of the crosshair: the last word is still
+   there when the first shots go. */
+.o-count { position: absolute; left: 0; right: 0; top: calc(94 * var(--u)); text-align: center; font-size: calc(158 * var(--u)); line-height: 1; text-shadow: 0 0.045em 0 var(--hud-solid), 0 0 0.3em rgba(var(--hud-rgb), 0.6); animation: o-punch 260ms both; }
+.o-count.is-go { color: var(--hud-gold); font-size: calc(118 * var(--u)); animation: o-go 700ms both; }
+@keyframes o-punch { 0% { transform: scale(1.7); opacity: 0.3; animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6); } 35% { transform: scale(0.93); opacity: 1; animation-timing-function: ease-out; } 65% { transform: scale(1.04); } 100% { transform: none; } }
+@keyframes o-go { 0% { transform: scale(1.7); opacity: 0.3; animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6); } 13% { transform: scale(0.93); opacity: 1; animation-timing-function: ease-out; } 24% { transform: scale(1.04); } 36%, 72% { transform: none; opacity: 1; } 100% { transform: scale(0.94); opacity: 0; } }
+
+.o-hurt { position: absolute; inset: 0; background: radial-gradient(circle at center, transparent 40%, rgba(207, 74, 58, 0.34) 100%); animation: o-gone 500ms linear both; }
+@keyframes o-gone { from { opacity: 1; } to { opacity: 0; } }
+
+/* Bottom left, for those who ask for it. */
+.o-speed { position: absolute; left: calc(36 * var(--u)); bottom: calc(26 * var(--u)); font-size: max(20px, calc(40 * var(--u))); line-height: 1; font-feature-settings: 'tnum'; text-shadow: var(--hud-hard); }
+.o-speed > small { margin-left: 0.35em; font: var(--k-bold) 0.5em / 1 var(--k-font); }
+/* The keys, for somebody new: where the pause menu has them, a little closer together,
+   so they end before the glove. */
+.o-hud > .m-keys { position: absolute; left: calc(36 * var(--u)); gap: calc(17 * var(--u)); text-shadow: 1px 0 var(--hud-solid), -1px 0 var(--hud-solid), 0 1px var(--hud-solid), 0 -1px var(--hud-solid), 0 0 0.4em var(--hud-solid); opacity: 0; transition: opacity 400ms linear; }
+.o-hud > .m-keys[data-on='true'] { opacity: 1; transition: none; }
+.o-hud:has(> .o-speed) > .m-keys { bottom: calc(78 * var(--u)); }
+.o-root[data-calm] .m-keys { transition: none; }
+.o-fps { position: absolute; left: calc(36 * var(--u)); bottom: calc(8 * var(--u)); font: var(--k-bold) max(12px, calc(14 * var(--u))) / 1 var(--k-font); font-feature-settings: 'tnum'; white-space: pre; text-shadow: 0 0 0.25em var(--hud-solid), 0 0 0.25em var(--hud-solid); }
+
+/* Captions: low, clear of the crosshair and of "+10". */
+.o-caption { position: absolute; left: 50%; bottom: calc(128 * var(--u)); transform: translateX(-50%); padding: 0.42em 0.8em; border-radius: calc(4 * var(--u)); background: var(--hud-bg); text-shadow: var(--hud-edge); font: var(--k-bold) max(16px, calc(24 * var(--u))) / 1.1 var(--k-font); white-space: nowrap; }
+
+/* Chat */
+.o-chat { position: absolute; z-index: 30; left: calc(36 * var(--u)); bottom: calc(150 * var(--u)); display: flex; flex-direction: column; align-items: flex-start; gap: calc(5 * var(--u)); width: min(calc(440 * var(--u)), 44vw); pointer-events: none; }
+/* A replay or the killcam has its plate down there. */
+.o-chat:has(~ .rc-over), :has(.hud-killcam:not(.is-under)) ~ .o-chat { bottom: calc(256 * var(--u)); }
+:has(.hud-killcam:not(.is-under) .pl-pins) ~ .o-chat { bottom: calc(326 * var(--u)); }
+/* The pause menu's buttons stand where a longer talk would reach. */
+:has(.m-live[data-paused]) ~ .o-chat > p:nth-last-of-type(n + 3) { display: none; }
+.o-chat > p { max-width: 100%; margin: 0; padding: calc(6 * var(--u)) calc(11 * var(--u)); border-radius: calc(4 * var(--u)); background: var(--hud-bg); text-shadow: var(--hud-edge); font: var(--k-medium) max(14px, calc(18 * var(--u))) / 1.2 var(--k-font); overflow-wrap: anywhere; user-select: text; }
+.o-chat > p > b { display: inline-flex; align-items: center; gap: 0.25em; margin-right: 0.55em; font-weight: 800; color: var(--hud-dim); }
+.o-chat > p.is-going { animation: o-gone 1200ms linear var(--left) both; }
+.o-chat > .k-field { width: 100%; margin-top: calc(4 * var(--u)); pointer-events: auto; }
+
+/* The gun, while you look at it. */
+.o-gun { position: absolute; right: calc(36 * var(--u)); top: 26%; display: grid; gap: calc(4 * var(--u)); width: calc(320 * var(--u)); padding: calc(14 * var(--u)) calc(16 * var(--u)); border-radius: var(--k-round); background: var(--hud-bg); text-shadow: var(--hud-edge); pointer-events: none; animation: mj-soft 160ms ease-out both; }
+.o-gun > b { color: color-mix(in srgb, color-mix(in srgb, var(--tier) 72%, #fff), var(--hud-text) var(--hud-tint)); font: 800 var(--k-mid) / 1.1 var(--k-font); }
+.o-gun > small { font: var(--k-medium) var(--k-cell-s) / 1.2 var(--k-font); }
+.o-gun > p { display: flex; justify-content: space-between; gap: 1em; margin: calc(8 * var(--u)) 0 calc(2 * var(--u)); font: var(--k-bold) var(--k-label) / 1.2 var(--k-font); font-feature-settings: 'tnum'; }
+.o-gun > .k-bar { width: 100%; }
+
+/* An achievement: left edge, under the score. It stays 4.2 s (profile/FeatToasts). */
+.o-feat { position: absolute; left: calc(36 * var(--u)); top: 26%; display: flex; align-items: center; gap: calc(14 * var(--u)); max-width: calc(340 * var(--u)); padding: calc(10 * var(--u)) calc(18 * var(--u)) calc(10 * var(--u)) calc(12 * var(--u)); border-radius: var(--k-round); background: var(--hud-bg); text-shadow: var(--hud-edge); pointer-events: none; animation: mj-soft 160ms ease-out both, o-gone 300ms linear 3900ms forwards; }
+.o-feat > .medal { flex: none; width: max(40px, calc(52 * var(--u))); }
+.o-feat > b { font: 800 var(--k-mid) / 1.1 var(--k-font); }
+.o-feat small { display: block; margin-top: 0.2em; font: var(--k-medium) var(--k-cell-s) / 1.2 var(--k-font); }
+
+.o-root[data-calm] .o-count { animation: mj-soft 100ms linear both; }
+.o-root[data-calm] .o-count.is-go { animation: o-gone 250ms linear 550ms both; }
+@media (prefers-reduced-motion: reduce) {
+  .o-count { animation: mj-soft 100ms linear both; }
+  .o-count.is-go { animation: o-gone 250ms linear 550ms both; }
+}
+
+/* The crosshair keeps the pixels the player chose. What lies around it grows with
+   the window, and steps back for a large crosshair. Its colors are fixed: no
+   theme reaches in here. */
+.o-aim { --r: max(23px, calc(23 * var(--u)), calc(var(--reach) + 7px)); position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.o-aim > * { position: absolute; }
+.o-aim > .crosshair { transform: translate(-50%, -50%); }
+
+.o-ring { left: calc(-1 * var(--r) - 2.5px); top: calc(-1 * var(--r) - 2.5px); width: calc(2 * var(--r) + 5px); height: calc(2 * var(--r) + 5px); border-radius: 50%; box-shadow: inset 0 0 0 5px rgba(12, 12, 14, 0.5); opacity: 0; will-change: opacity; }
+.o-ring > i { position: absolute; top: 0; bottom: 0; width: 50%; overflow: hidden; }
+.o-ring > i:first-child { right: 0; }
+.o-ring > i:last-child { left: 0; }
+.o-ring > i > i { position: absolute; top: 1px; width: calc(2 * var(--r) + 3px); height: calc(2 * var(--r) + 3px); border-radius: 50%; border: 3px solid; border-color: #f5f1e8 #f5f1e8 transparent transparent; will-change: transform; }
+.o-ring > i:first-child > i { right: 1px; transform: rotate(-135deg); }
+.o-ring > i:last-child > i { left: 1px; transform: rotate(45deg); }
+
+.o-dash { left: -14px; top: calc(var(--r) + 7px); width: 28px; height: 6px; background: rgba(12, 12, 14, 0.55); opacity: 0; will-change: opacity; }
+.o-dash > i { position: absolute; left: 1px; right: 1px; top: 1.5px; height: 3px; background: #f5f1e8; transform-origin: 0 50%; will-change: transform; }
+
+.o-boost { left: calc(-1.52 * var(--r) - 5px); width: calc(3.04 * var(--r) + 10px); height: calc(0.76 * var(--r) + 2.5px); top: calc(-0.38 * var(--r) - 1.25px); fill: none; opacity: 0; transition: opacity 90ms linear; will-change: opacity; }
+.o-boost.is-on { opacity: 1; }
+.o-boost path:first-child { stroke: rgba(12, 12, 14, 0.55); stroke-width: 7.5; }
+.o-boost path:last-child { stroke: #f5f1e8; stroke-width: 4; }
+
+.o-hit { left: calc(-1.74 * var(--r)); top: calc(-1.74 * var(--r)); width: calc(3.48 * var(--r)); height: calc(3.48 * var(--r)); fill: none; opacity: 0; will-change: transform, opacity; }
+
+/* A phone held upright: nobody plays like this, but nothing lies on top of anything. */
+@media (max-width: 700px) and (orientation: portrait) {
+  .o-clock { left: auto; right: calc(26 * var(--u)); min-width: 78px; transform: none; }
+  .o-hud .mj-lines { display: none; }
+}

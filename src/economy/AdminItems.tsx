@@ -1,9 +1,7 @@
 // Admin → Items: pick a player, then browse their inventory (filter, item
-// history, revoke). Granting currency and minting items lives on the Grant tab
+// history, revoke). Granting currency and minting items lives under Coins and items
 // (AdminGrant.tsx). Session-only routes (docs/economy.md §7).
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import '../locker/locker.css';
-import './economy.css';
 import { TIERS, TIER_META, type ItemInstanceWire, type Tier } from '../game/items/types';
 import { TierDot } from '../admin/ItemPicker';
 import { PlayerPicker, PlayerSummary } from '../admin/PlayerPicker';
@@ -68,7 +66,7 @@ export function AdminItemsTab({ initialPlayer, onGrant }: { initialPlayer?: stri
     <div className='flex flex-col gap-5'>
       <Plate
         title='Player'
-        sub='Pick a player to browse and moderate their inventory.'
+        sub='What they have, where it came from, and taking it away.'
         right={
           <button type='button' className='adm-btn sm' onClick={() => onGrant(player?.id)} data-action='open-grant'>
             {player ? `Grant to ${player.userName}` : 'Grant items'}
@@ -80,7 +78,7 @@ export function AdminItemsTab({ initialPlayer, onGrant }: { initialPlayer?: stri
           {player ? (
             <PlayerSummary p={player} />
           ) : (
-            <p className='text-[13px] text-[var(--adm-ink-3)]'>Pick a player to see their inventory. Currency and item grants are on the Grant tab.</p>
+            <p className='text-[14px] text-[var(--adm-ink-3)]'>Pick a player to see what they own.</p>
           )}
           <Banner msg={msg} onClose={() => setMsg(null)} />
         </div>
@@ -176,7 +174,7 @@ function Inventory({
           <Loading />
         </div>
       ) : items.length === 0 ? (
-        <Empty title={inv.items.length ? 'Nothing matches.' : 'No items.'}>{inv.items.length ? 'Clear the search or tier filter.' : 'Mint them something from the Grant tab.'}</Empty>
+        <Empty title={inv.items.length ? 'Nothing matches.' : 'No items.'}>{inv.items.length ? 'Clear the search or tier filter.' : 'Give them something under Coins and items.'}</Empty>
       ) : (
         <div className='adm-scroll max-h-[560px]'>
           <table className='adm-table'>
@@ -217,7 +215,7 @@ function Inventory({
                     {it.origin} <span className='text-[var(--adm-ink-3)]'>· {ago(it.createdAt)}</span>
                   </td>
                   <td>
-                    <span className='font-mono text-[11px] text-[var(--adm-ink-3)]'>{it.uid}</span>
+                    <span className='font-mono text-[14px] text-[var(--adm-ink-3)]'>{it.uid}</span>
                   </td>
                   <td className='text-right'>
                     {revoking === it.uid ? (
@@ -266,9 +264,9 @@ function HistoryDialog({ hist, onClose }: { hist: ItemHistoryResp; onClose: () =
           <InstTile inst={hist.item} size={64} fluid={false} label={false} />
           <div className='min-w-0 flex-1'>
             <h3 className='text-[17px] font-semibold' style={{ color: TIER_COLOR[instTier(hist.item)].text }}>
-              {instFullName(hist.item)} <span className='font-mono text-[12px] text-[var(--adm-ink-3)]'>#{hist.item.mint}</span>
+              {instFullName(hist.item)} <span className='font-mono text-[14px] text-[var(--adm-ink-3)]'>#{hist.item.mint}</span>
             </h3>
-            <div className='mt-1 flex flex-wrap items-center gap-2 text-[12px] text-[var(--adm-ink-2)]'>
+            <div className='mt-1 flex flex-wrap items-center gap-2 text-[14px] text-[var(--adm-ink-2)]'>
               <span className='font-mono'>{hist.item.uid}</span>
               <CopyButton text={hist.item.uid} />
               <span>· owner {hist.owner || '—'} · {hist.item.state}</span>
@@ -280,17 +278,17 @@ function HistoryDialog({ hist, onClose }: { hist: ItemHistoryResp; onClose: () =
         </div>
         <ol className='relative flex flex-col gap-0 border-l border-[var(--adm-line-2)] pl-4'>
           {hist.events.map((e) => (
-            <li key={e.id} className='relative py-2 text-[13px]'>
+            <li key={e.id} className='relative py-2 text-[14px]'>
               <span className='absolute -left-[21px] top-3 h-2 w-2 bg-[var(--adm-rail)]' aria-hidden />
               <div className='flex flex-wrap items-baseline gap-x-3'>
-                <b className='font-mono text-[12px] uppercase text-[var(--adm-rail)]'>{e.kind}</b>
+                <b className='font-mono text-[14px] text-[var(--adm-rail)]'>{e.kind}</b>
                 <span className='text-[var(--adm-ink)]'>
                   {e.from ? `${e.from} → ` : ''}
                   {e.to || ''}
                 </span>
-                <span className='ml-auto text-[12px] text-[var(--adm-ink-3)]'>{new Date(e.ts).toLocaleString()}</span>
+                <span className='ml-auto text-[14px] text-[var(--adm-ink-3)]'>{new Date(e.ts).toLocaleString()}</span>
               </div>
-              {e.meta != null && typeof e.meta === 'object' && Object.keys(e.meta as object).length > 0 && <div className='mt-0.5 break-all font-mono text-[11px] text-[var(--adm-ink-3)]'>{JSON.stringify(e.meta)}</div>}
+              {e.meta != null && typeof e.meta === 'object' && Object.keys(e.meta as object).length > 0 && <div className='mt-0.5 break-all font-mono text-[14px] text-[var(--adm-ink-3)]'>{JSON.stringify(e.meta)}</div>}
             </li>
           ))}
           {hist.events.length === 0 && <li className='py-2 text-[var(--adm-ink-3)]'>No events recorded.</li>}

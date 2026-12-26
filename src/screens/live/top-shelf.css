@@ -1,0 +1,17 @@
+/* The Top Shelf (Market). Guns lie across two places: they are what one comes for. */
+.ts-shelf { grid-auto-flow: dense; }
+.ts-ware.is-long { grid-column: span 2; }
+/* What is free has a row to itself: the rest then fills its rows of four. */
+.ts-ware.is-gift { grid-column: 1 / -1; text-align: center; }
+.ts-ware.is-gift :is(.l-line, .l-note, .ts-far) { justify-content: center; }
+.ts-ware .l-item { --art: calc(112 * var(--u)); height: calc(238 * var(--u)); }
+.ts-ware.is-long .l-item { --art: calc(142 * var(--u)); height: calc(268 * var(--u)); }
+.ts-ware.is-long .l-art > img { width: auto !important; height: calc(150 * var(--u)) !important; max-width: 100%; }
+/* Not earned yet: a darker plate. The thing itself is never dimmed. */
+.ts-ware.is-far .l-item:not(.is-open) > .l-slab.k-plum { --b: color-mix(in srgb, var(--k-plum), #170d20 42%); --l: color-mix(in srgb, var(--k-plum-lip), #0d0713 42%); }
+.ts-want { display: grid; gap: calc(7 * var(--u)); margin-top: calc(6 * var(--u)); font: var(--k-medium) var(--k-text) / 1.1 var(--k-font); }
+.ts-want > .k-bar { width: 100%; height: max(5px, calc(7 * var(--u))); }
+.ts-far { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: calc(6 * var(--u)) calc(8 * var(--u)); padding-bottom: calc(3 * var(--u)); font-weight: var(--k-bold); white-space: nowrap; }
+.ts-own { justify-content: space-between; }
+.ts-new { margin-left: auto; padding: calc(3 * var(--u)) calc(7 * var(--u)); border-radius: 3px; background: var(--k-yellow); color: var(--k-ink); font: var(--k-bold) var(--k-text) / 1 var(--k-font); }
+@media (max-width: 700px) and (orientation: portrait) { .ts-ware .l-item { height: auto; min-height: calc(238 * var(--u)); } }

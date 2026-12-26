@@ -1,5 +1,5 @@
-// Look for the 'nuketown' arena: a cul-de-sac at golden hour. Mown lawns and
-// warm asphalt, painted clapboard (mint west house, butter-yellow east house),
+// Look for Cul-de-sac (id 'nuketown') at golden hour. Mown lawns and warm
+// asphalt, painted clapboard (brick-red west house, slate-blue east house),
 // white board fences, glossy vehicles, a pale water tower against a peach sky.
 import { band4, dashes, downLight, mast, mastLamp, norm, prop, wallLamp, type Face, type Inlay, type LightDef, type SkyProp, type WorldTheme } from '../theme-kit';
 import type { MapBox } from '../../maps/kit';
@@ -89,11 +89,11 @@ const SLOT: Record<string, SurfaceKind> = {
 function tint(b: MapBox): number | null {
   const w = west(b);
   switch (b.tag) {
-    case 'house': return w ? 0x9fd6b6 : 0xf5d98e; // mint / butter yellow
-    case 'garage': return w ? 0xbfe3cc : 0xf8e4b0;
+    case 'house': return w ? 0xd98a70 : 0x8fb2cf; // brick red / slate blue
+    case 'garage': return w ? 0xf0d9c8 : 0xdbe4ea;
     case 'partition': return 0xf4ecdc;
     case 'shed': return 0xc0584a; // barn red
-    case 'hut': return 0x8fc0d8; // sky-blue clubhouse
+    case 'hut': return 0xf0c25a; // yellow clubhouse
     case 'fence': return null;
     case 'perimeter': return 0xe2dccf;
     case 'floor2': return 0xe8c8a0;
@@ -110,12 +110,12 @@ function tint(b: MapBox): number | null {
     case 'tank': return 0xdfe8ea;
     case 'post': return 0x6e6a66;
     case 'sign': return 0xf2ead8;
-    case 'bus': return 0xf2aa00; // school-bus yellow
-    case 'wheel': return 0x2a2a2e; // school-bus yellow
-    case 'truck': return 0xf2f0ea;
-    case 'truckcab': return 0x2f5ea0;
+    case 'bus': return 0x2f8f86; // a sea-green town bus
+    case 'wheel': return 0x2a2a2e;
+    case 'truck': return 0xe8c56a; // straw box, dark cab
+    case 'truckcab': return 0x4a4650;
     case 'carB': return 0xb83228; // red sedan
-    case 'carT': return 0x2a8a88; // teal sedan
+    case 'carT': return 0xe6e2d8; // cream sedan
     case 'carR': return w ? 0x4a68b0 : 0xd06a20;
     case 'boat': return 0xf0f0ec;
     case 'rv': return 0xece2cc;
@@ -259,6 +259,9 @@ function paint(): Inlay[] {
     out.push(iz(-37.5, -33, 1, 6.5, CONCRETE)); // back patio
     out.push(iz(-32.6, -17.4, -11.6, 9.6, 0x9c7654)); // house floorboards (flat)
     out.push(iz(-30.6, -19, -20.6, -12, 0x8f8a82)); // garage slab
+    // both lips of the speed gap: billboard catwalk → lookout
+    out.push({ min: [X(-9, -8.55)[0], 6, 29.5], max: [X(-9, -8.55)[1], 6, 32], color: 0xc9a227, hazard: true });
+    out.push({ min: [X(-18.45, -18)[0], 6, 28.5], max: [X(-18.45, -18)[1], 6, 33], color: 0xc9a227, hazard: true });
     // kerb line
     out.push({ ...iz(-10.15, -10, -21, 35, 0xe6e0d4), min: [X(-10.15, -10)[0], 0.006, -21] });
   }

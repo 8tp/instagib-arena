@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import type { AABB } from '../types';
+import type { LightmapAtlas } from './lightmap-file';
 
 // ─────────────────────────────────────────────────────────────────────────
-// Baked lightmaps for the box-built arenas — computed at load, no assets.
+// Baked lightmaps for the box-built arenas — computed by the production build
+// (scripts/baked-maps.ts), or at load when there is no file for the map.
 //
 // Every visible surface is an axis-aligned box face, so each face gets its own
 // rectangle of texels in one atlas and every texel is lit analytically:
@@ -48,6 +50,10 @@ export type LmSettings = {
   sunIgnore: (boxIndex: number) => boolean; // boxes that don't block the sun
   lights: LmLight[];
   coarse: (boxIndex: number, axis: number, sign: number) => number; // texel multiplier per face
+  clip?: boolean; // cut every covered part out of a face, not only whole faces
+  ambientOf?: (f: LmFace) => [up: V3, down: V3] | null; // a face with another ambient
+  prebaked?: LightmapAtlas; // this map's finished atlas: skips the ray casting
+  faces?: LmFace[]; // from faceWork, if it was done in pieces
 };
 
 export type LmFace = {
@@ -95,12 +101,43 @@ function hi(b: AABB, a: number): number {
   return a === 0 ? b.max.x : a === 1 ? b.max.y : b.max.z;
 }
 
+type Rect4 = [u0: number, u1: number, v0: number, v1: number];
+function cutOut(rects: Rect4[], cu0: number, cu1: number, cv0: number, cv1: number): Rect4[] {
+  const out: Rect4[] = [];
+  for (const r of rects) {
+    const [u0, u1, v0, v1] = r;
+    if (cu0 >= u1 - EPS || cu1 <= u0 + EPS || cv0 >= v1 - EPS || cv1 <= v0 + EPS) {
+      out.push(r);
+      continue;
+    }
+    const b = Math.max(v0, cv0);
+    const t = Math.min(v1, cv1);
+    if (b > v0 + EPS) out.push([u0, u1, v0, b]);
+    if (t < v1 - EPS) out.push([u0, u1, t, v1]);
+    if (cu0 > u0 + EPS) out.push([u0, cu0, b, t]);
+    if (cu1 < u1 - EPS) out.push([cu1, u1, b, t]);
+  }
+  return out.filter((r) => r[1] - r[0] > 0.01 && r[3] - r[2] > 0.01);
+}
+
 // Faces that can ever be seen: skips faces on the arena's outer shell facing
 // out and faces fully capped by a neighbouring (drawn) box, and cuts
 // coplanar overlaps so no two faces share the same pixels.
-export function extractFaces(boxes: AABB[], bounds: AABB, drawn: boolean[]): LmFace[] {
+// `clip`: also cut out every part another box stands flush against.
+export function extractFaces(boxes: AABB[], bounds: AABB, drawn: boolean[], clip = false): LmFace[] {
+  const work = faceWork(boxes, bounds, drawn, clip);
+  for (;;) {
+    const step = work.next();
+    if (step.done) return step.value;
+  }
+}
+
+// The same in pieces of a few milliseconds.
+const BOXES = 24;
+export function* faceWork(boxes: AABB[], bounds: AABB, drawn: boolean[], clip = false): Generator<void, LmFace[]> {
   const faces: LmFace[] = [];
   for (let i = 0; i < boxes.length; i++) {
+    if (i && i % BOXES === 0) yield;
     if (!drawn[i]) continue;
     const b = boxes[i];
     for (let axis = 0 as 0 | 1 | 2; axis < 3; axis = (axis + 1) as 0 | 1 | 2) {
@@ -159,6 +196,12 @@ export function extractFaces(boxes: AABB[], bounds: AABB, drawn: boolean[]): LmF
             if (iu1 < ru1 - EPS) next.push([iu1, ru1, iv0, iv1]);
           }
           rects = next.filter((r) => r[1] - r[0] > 0.01 && r[3] - r[2] > 0.01);
+        }
+        for (let j = 0; clip && j < boxes.length && rects.length; j++) {
+          if (j === i || !drawn[j]) continue;
+          const c = boxes[j];
+          const against = sign > 0 ? lo(c, axis) <= plane + EPS && hi(c, axis) > plane + 1e-3 : hi(c, axis) >= plane - EPS && lo(c, axis) < plane - 1e-3;
+          if (against) rects = cutOut(rects, lo(c, ua), hi(c, ua), lo(c, va), hi(c, va));
         }
         for (const [ru0, ru1, rv0, rv1] of rects) {
           faces.push({ box: i, axis, sign, plane, ua, va, u0: ru0, u1: ru1, v0: rv0, v1: rv1, ax: 0, ay: 0, nu: 0, nv: 0 });
@@ -329,7 +372,7 @@ export function bakeLightmap(boxes: AABB[], bounds: AABB, drawn: boolean[], cfg:
   const slotOf = new Map(index.map((box, slot) => [box, slot]));
   const ignoreSun = (slot: number) => cfg.sunIgnore(index[slot]);
 
-  const faces = extractFaces(boxes, bounds, drawn);
+  const faces = cfg.faces ?? extractFaces(boxes, bounds, drawn, cfg.clip);
 
   // Texel size: grow until the budget fits.
   let texel = cfg.texel;
@@ -352,6 +395,8 @@ export function bakeLightmap(boxes: AABB[], bounds: AABB, drawn: boolean[], cfg:
 
   const W = width;
   const H = height;
+  const pre = cfg.prebaked;
+  if (pre && pre.width === W && pre.height === H) return finish(pre.data, W, H, faces, pre.scale, texel, texels, t0);
   const R = new Float32Array(W * H);
   const G = new Float32Array(W * H);
   const Bl = new Float32Array(W * H);
@@ -409,9 +454,10 @@ export function bakeLightmap(boxes: AABB[], bounds: AABB, drawn: boolean[], cfg:
     const eu = Math.min(0.02, (f.u1 - f.u0) * 0.25);
     const ev = Math.min(0.02, (f.v1 - f.v0) * 0.25);
     const up = a === 1 ? (s > 0 ? 1 : 0) : 0.5;
-    const ambR = cfg.ambientDown[0] + (cfg.ambientUp[0] - cfg.ambientDown[0]) * up;
-    const ambG = cfg.ambientDown[1] + (cfg.ambientUp[1] - cfg.ambientDown[1]) * up;
-    const ambB = cfg.ambientDown[2] + (cfg.ambientUp[2] - cfg.ambientDown[2]) * up;
+    const [ambUp, ambDown] = cfg.ambientOf?.(f) ?? [cfg.ambientUp, cfg.ambientDown];
+    const ambR = ambDown[0] + (ambUp[0] - ambDown[0]) * up;
+    const ambG = ambDown[1] + (ambUp[1] - ambDown[1]) * up;
+    const ambB = ambDown[2] + (ambUp[2] - ambDown[2]) * up;
     const ua = f.ua;
     const va = f.va;
     const uAt = (i: number) => Math.min(f.u1 - eu, Math.max(f.u0 + eu, f.u0 + (i / (f.nu - 1)) * (f.u1 - f.u0)));
@@ -648,6 +694,12 @@ export function bakeLightmap(boxes: AABB[], bounds: AABB, drawn: boolean[], cfg:
     }
   }
 
+  return finish(data, W, H, faces, scale, texel, texels, t0);
+}
+
+function finish(
+  data: Uint8Array<ArrayBuffer>, W: number, H: number, faces: LmFace[], scale: number, texel: number, texels: number, t0: number,
+): Lightmap {
   const texture = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.UnsignedByteType);
   texture.colorSpace = THREE.NoColorSpace;
   texture.magFilter = THREE.LinearFilter;

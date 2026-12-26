@@ -1,0 +1,29 @@
+/* King of the Hill. Beside the clock, hung from the top edge like it, so the
+   kill badge under the clock stays free. */
+.o-hill { --ac: var(--hud-gold); position: absolute; top: 0; display: flex; align-items: center; gap: 0.34em; height: calc(42 * var(--u)); min-height: 26px; padding: 0 calc(14 * var(--u)); border-radius: 0 0 calc(6 * var(--u)) calc(6 * var(--u)); background: var(--hud-bg); text-shadow: var(--hud-edge); color: var(--hud-text); white-space: nowrap; font: 800 max(15px, calc(22 * var(--u))) / 1 var(--k-font); }
+.o-hill.is-who { right: calc(50% + 72 * var(--u)); max-width: calc(232 * var(--u)); overflow: hidden; }
+.o-hill.is-who > span { overflow: hidden; text-overflow: ellipsis; }
+.o-hill.is-who > i { position: absolute; left: 0; right: 0; bottom: 0; height: max(4px, calc(6 * var(--u))); background: linear-gradient(90deg, var(--a) 50%, var(--b) 50%); box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.45); }
+.o-hill.is-time { left: calc(50% + 72 * var(--u)); font: var(--k-big-w) max(17px, calc(27 * var(--u))) / 1 var(--k-font-big); font-feature-settings: 'tnum'; }
+.o-hill.is-time > svg { width: 0.95em; height: 0.95em; filter: var(--hud-edge-pic); }
+.o-hill.is-time.is-last { color: var(--hud-gold); }
+
+/* Which way, and how far. The same panel and the same line as beside the clock. */
+.o-way { --ac: var(--hud-gold); position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: calc(7 * var(--u)); height: calc(40 * var(--u)); min-height: 28px; padding: 0 calc(11 * var(--u)) max(4px, calc(5 * var(--u))) calc(9 * var(--u)); border-radius: calc(5 * var(--u)); background: var(--hud-bg); color: var(--hud-text); overflow: hidden; font: var(--k-big-w) max(17px, calc(25 * var(--u))) / 1 var(--k-font-big); font-feature-settings: 'tnum'; text-shadow: var(--hud-edge); will-change: transform; }
+.o-way[data-on='0'] { visibility: hidden; }
+.o-way > .k-sym { width: 1em; height: 1em; filter: var(--hud-edge-pic); }
+.o-way > svg:not(.k-sym) { width: 0.86em; height: 0.86em; fill: currentColor; filter: var(--hud-edge-pic); will-change: transform; }
+.o-way > b { min-width: 1.1em; font-weight: inherit; }
+.o-way > i { position: absolute; left: 0; right: 0; bottom: 0; height: max(4px, calc(5 * var(--u))); background: linear-gradient(90deg, var(--a) 50%, var(--b) 50%); box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.45); }
+/* The one that comes. */
+.o-way[data-next='1'] { color: var(--hud-gold); }
+.o-way[data-next='1'] > i { background: currentColor; }
+
+/* On the game itself, between the kill badge and the crosshair: once in a player's life. */
+.o-hint { position: absolute; left: 0; right: 0; top: calc(262 * var(--u)); display: flex; align-items: center; justify-content: center; gap: 0.32em; color: var(--on-text); font: var(--k-big-w) max(22px, calc(38 * var(--u))) / 1 var(--k-font-big); text-shadow: 0 0.055em 0 rgb(var(--on-rgb)), 0 0 0.35em rgba(var(--on-rgb), 0.7); white-space: nowrap; }
+.o-hint > .k-sym { width: 0.92em; height: 0.92em; filter: drop-shadow(0 0.055em 0 rgb(var(--on-rgb))); }
+
+@media (max-width: 700px) and (orientation: portrait) {
+  .o-hill.is-who { right: calc(26 * var(--u) + 170px); }
+  .o-hill.is-time { left: auto; right: calc(26 * var(--u) + 86px); }
+}

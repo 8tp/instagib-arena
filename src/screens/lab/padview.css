@@ -1,0 +1,32 @@
+.pv .k-top h1 { font-size: calc(44 * var(--u)); }
+.pv-do { display: flex; gap: var(--k-gap-s); margin-left: auto; }
+.pv-body { display: flex; flex-direction: column; gap: calc(14 * var(--u)); overflow: auto; font-size: max(14px, calc(18 * var(--u))); }
+.pv-line { opacity: 0.85; }
+.pv-line b { color: var(--k-yellow); }
+.pv-none { font-size: calc(30 * var(--u)); max-width: 40ch; line-height: 1.2; }
+.pv-pad { display: grid; gap: calc(10 * var(--u)); padding: calc(16 * var(--u)); border-radius: var(--k-round); background: var(--k-slot); }
+.pv-pad h2 { font-size: calc(26 * var(--u)); }
+.pv-two { display: grid; grid-template-columns: 3fr 2fr; gap: calc(26 * var(--u)); }
+.pv i { font-style: normal; opacity: 0.6; min-width: 1.5em; text-align: right; }
+.pv-buttons { display: grid; grid-template-columns: repeat(4, 1fr); gap: calc(4 * var(--u)); align-content: start; margin: 0; padding: 0; list-style: none; }
+.pv-buttons li { display: flex; align-items: center; gap: 0.5em; min-width: 0; min-height: 2.1em; padding: 0 0.5em 0 0.2em; border-radius: 4px; background: rgba(36, 22, 48, 0.5); white-space: nowrap; }
+.pv-buttons li[data-seen] { background: var(--k-plum); }
+.pv-buttons li[data-on] { background: var(--k-yellow); color: var(--k-ink); }
+.pv-buttons li > b { min-width: 2em; }
+.pv-buttons li > span { overflow: hidden; text-overflow: ellipsis; }
+.pv-axes { display: grid; gap: calc(5 * var(--u)); margin: 0; padding: 0; list-style: none; }
+.pv-axes li { display: grid; grid-template-columns: 1.5em 1fr 3.5em 6.5em; gap: 0.6em; align-items: center; }
+.pv-axes small { opacity: 0.7; font-size: 0.9em; }
+.pv-track { position: relative; height: 0.9em; border-radius: 3px; background: rgba(36, 22, 48, 0.6); }
+.pv-track u { position: absolute; inset: 0.25em auto; background: var(--k-plum-hi); }
+.pv-track em { position: absolute; top: 0; bottom: 0; width: 4px; margin-left: -2px; background: var(--k-yellow); }
+.pv-sticks { display: flex; gap: calc(16 * var(--u)); align-items: center; margin-top: calc(12 * var(--u)); }
+.pv-sticks svg { width: calc(120 * var(--u)); flex: none; }
+.pv-sticks circle { fill: rgba(36, 22, 48, 0.6); }
+.pv-sticks path { stroke: var(--k-plum-hi); stroke-width: 0.02; }
+.pv-sticks .is-dot { fill: var(--k-yellow); }
+.pv-bytes { display: flex; flex-wrap: wrap; gap: 0.1em 0.45em; font-variant-numeric: tabular-nums; }
+.pv-bytes b { width: 100%; }
+.pv-bytes i { min-width: 0; opacity: 0.75; }
+.pv-bytes i[data-on] { color: var(--k-yellow); opacity: 1; }
+.pv-log { margin: 0; font: 13px / 1.35 ui-monospace, monospace; opacity: 0.8; }

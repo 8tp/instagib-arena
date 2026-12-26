@@ -1,0 +1,213 @@
+/* The Locker, drawn at 1440x810. The things and the tabs hang from the right
+   edge, the robot stands at the left. */
+.l-page { pointer-events: none; }
+.l-page :is(button, a, .l-list) { pointer-events: auto; }
+.l-page::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(270deg, rgba(var(--k-shade), 0.42), rgba(var(--k-shade), 0.2) 62%, rgba(var(--k-shade), 0) 76%);
+}
+.l-page { --l-right: var(--k-edge); --l-wide: calc(772 * var(--u)); isolation: isolate; }
+.l-doors { position: absolute; left: calc(100% - var(--l-right) - var(--l-wide)); top: calc(32 * var(--u)); display: flex; gap: var(--k-gap-s); }
+.l-spares { margin-left: auto; min-height: calc(40 * var(--u)); }
+.l-spares .k-name { display: flex; align-items: center; gap: 0.55em; }
+.l-corner { margin-left: auto; }
+:is(.l-spares, .l-corner) + .l-coins { margin-left: 0; }
+.l-ask h2 { font-size: var(--k-loud); }
+.l-ask p { display: flex; flex-wrap: wrap; gap: calc(8 * var(--u)) calc(26 * var(--u)); margin: 0; font: var(--k-bold) var(--k-label) / 1.2 var(--k-font); }
+.l-ask p > span { padding-bottom: calc(5 * var(--u)); border-bottom: calc(5 * var(--u)) solid var(--lip); }
+.l-coins { margin-left: auto; font: var(--k-bold) var(--k-mid) / 1 var(--k-font); }
+
+/* Your robot, and your name over it */
+.l-you-side { position: absolute; left: var(--k-edge); top: 0; width: calc(406 * var(--u)); height: calc(740 * var(--u)); }
+.l-stand { position: absolute; left: 50%; bottom: calc(22 * var(--u)); width: 1px; height: 1px; }
+.l-tag { position: absolute; left: 50%; top: calc(158 * var(--u)); translate: -50% 0; height: calc(50 * var(--u)); padding: 0 calc(13 * var(--u)) 0 calc(16 * var(--u)); }
+.l-tag > .k-name { display: flex; align-items: center; gap: calc(16 * var(--u)); font-size: var(--k-label-l); }
+.l-tag .k-sym { width: calc(20 * var(--u)); height: calc(20 * var(--u)); }
+
+/* Tabs in four groups */
+.l-tabs { position: absolute; left: calc(100% - var(--l-right) - var(--l-wide) - 162 * var(--u)); top: calc(112 * var(--u)); }
+.l-tabs .k-slab { width: calc(138 * var(--u)); min-height: 0; height: calc(40 * var(--u)); padding: 0 calc(11 * var(--u)); }
+.l-tabs .k-slab.has-gap { margin-top: calc(13 * var(--u)); }
+/* Room for 14 of them, and the window's edge stays free. (Not on phones.) */
+@media (min-width: 701px) and (min-height: 481px) {
+  .l-tabs .k-tabs { gap: calc(9 * var(--u)); } /* (5 of it is the slab's lip) */
+  .l-tabs .k-slab { height: calc(37 * var(--u)); }
+  .l-tabs .k-slab.has-gap { margin-top: calc(6 * var(--u)); }
+}
+
+/* The things */
+.l-list {
+  position: absolute;
+  right: calc(var(--l-right) - 24 * var(--u));
+  top: calc(100 * var(--u));
+  bottom: 0;
+  width: calc(var(--l-wide) + 40 * var(--u));
+  padding: calc(12 * var(--u)) calc(8 * var(--u)) calc(40 * var(--u)) calc(16 * var(--u));
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+.l-list::-webkit-scrollbar { width: calc(8 * var(--u)); }
+.l-list::-webkit-scrollbar-track { margin: calc(12 * var(--u)) 0 calc(64 * var(--u)); border-radius: 4px; background: var(--k-slot); }
+.l-list::-webkit-scrollbar-thumb { border-radius: 4px; background: var(--k-cream); }
+@supports not selector(::-webkit-scrollbar) { .l-list { scrollbar-width: thin; scrollbar-color: var(--k-cream) var(--k-slot); } }
+
+.l-shelf { display: grid; grid-template-columns: repeat(auto-fill, calc(184 * var(--u))); column-gap: calc(11.9 * var(--u)); width: calc(var(--l-wide) + 1px); }
+.l-shelf + .l-shelf { margin-top: calc(18 * var(--u)); }
+.l-shelf.is-paint { grid-template-columns: repeat(auto-fill, calc(119 * var(--u))); column-gap: calc(11.5 * var(--u)); margin-top: calc(16 * var(--u)); }
+
+.l-shelf.is-dot { grid-template-columns: repeat(10, 1fr); column-gap: calc(12 * var(--u)); }
+.l-shelf.is-dot .l-dot { min-height: max(32px, calc(42 * var(--u))); padding: 0; justify-content: center; color: var(--k-ink); --ac: currentColor; }
+.l-shelf.is-tall + .l-shelf.is-dot { margin-top: calc(-12 * var(--u)); }
+.l-shelf.is-dot + .l-shelf { margin-top: calc(30 * var(--u)); }
+
+.l-item { --art: calc(100 * var(--u)); position: relative; height: calc(214 * var(--u)); }
+.l-item.is-tall { --art: calc(218 * var(--u)); height: calc(342 * var(--u)); }
+.l-item.is-bust { --art: calc(84 * var(--u)); height: calc(156 * var(--u)); }
+.l-item.is-sheet { --art: calc(88 * var(--u)); height: calc(172 * var(--u)); }
+/* Room for the second line of how to earn it. */
+.l-item.is-bust:has(.l-how) { height: calc(174 * var(--u)); }
+.l-item.is-sheet:has(.l-how) { height: calc(190 * var(--u)); }
+.l-item.is-flat { --art: 0px; height: calc(104 * var(--u)); }
+.l-item.is-paint { --art: 0px; height: calc(78 * var(--u)); }
+.l-item.is-open { z-index: 2; scroll-margin-bottom: calc(40 * var(--u)); }
+
+.l-art { position: absolute; left: 0; right: 0; top: 0; height: var(--art); display: flex; align-items: flex-end; justify-content: center; pointer-events: none; transform-origin: 50% 100%; transition: transform 160ms cubic-bezier(0.3, 1.5, 0.5, 1); }
+.l-art > img { display: block; object-fit: contain; object-position: 50% 100%; }
+.l-art > img.is-film { border-radius: var(--k-round); object-fit: cover; }
+.l-art > img.is-own { max-width: 92%; height: calc(100% - 4 * var(--u)); }
+.is-tall .l-art > img.is-own { height: calc(205 * var(--u)); }
+.l-art > .k-sym { width: calc(52 * var(--u)); height: calc(52 * var(--u)); margin-bottom: calc(14 * var(--u)); opacity: 0.35; }
+.l-item:has(.l-hit:active) .l-art { transform: scale(1.06, 0.88); transition-duration: 80ms; }
+.l-slab {
+  --lip: max(4px, calc(6 * var(--u)));
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--art);
+  display: flex;
+  flex-direction: column;
+  min-height: calc(44 * var(--u));
+  padding: calc(12 * var(--u)) calc(12 * var(--u)) calc(9 * var(--u));
+  border-radius: var(--k-round);
+  background: var(--b);
+  color: var(--c);
+  box-shadow: 0 var(--lip) 0 var(--l), 0 calc(10 * var(--u)) calc(18 * var(--u)) rgba(30, 14, 42, 0.3);
+  transition: transform 120ms ease-out, box-shadow 120ms ease-out, background-color 90ms linear;
+}
+.is-bust > .l-slab { min-height: calc(40 * var(--u)); padding-top: calc(10 * var(--u)); }
+.is-flat > .l-slab { min-height: calc(80 * var(--u)); }
+.is-paint > .l-slab { min-height: calc(64 * var(--u)); padding-left: calc(10 * var(--u)); padding-right: calc(8 * var(--u)); }
+.l-hit { position: absolute; inset: calc(-1 * var(--art)) 0 calc(-1 * var(--lip)); padding: 0; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+@media (hover: hover) { .l-slab:has(.l-hit:hover) { background: var(--h); } }
+.l-slab:has(.l-hit:active) { transform: translateY(var(--lip)); box-shadow: 0 0 0 var(--l), 0 calc(4 * var(--u)) calc(10 * var(--u)) rgba(30, 14, 42, 0.3); transition-duration: 80ms; }
+.k .l-hit:focus-visible { outline: none; }
+.l-slab:has(.l-hit:focus-visible) { outline: max(3px, calc(4 * var(--u))) solid var(--k-cream); outline-offset: max(3px, calc(5 * var(--u))); z-index: 2; }
+/* Not yours yet: a darker plate. The thing itself is never dimmed. */
+.l-item.is-locked:not(.is-open) > .l-slab.k-plum { --b: color-mix(in srgb, var(--k-plum), #170d20 42%); --l: color-mix(in srgb, var(--k-plum-lip), #0d0713 42%); }
+/* Just put on: your color comes in from the left. */
+.is-fresh > .l-slab.k-you { background: linear-gradient(90deg, var(--b) 50%, var(--k-plum) 50%) 0 0 / 200% 100%; animation: l-on 160ms ease-out both; }
+@keyframes l-on { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+.l-line { display: flex; align-items: center; justify-content: space-between; gap: calc(6 * var(--u)); min-height: 1em; }
+.l-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--k-bold) var(--k-label) / 1.2 var(--k-font); margin: -0.1em 0; }
+.is-open .l-name { overflow: visible; white-space: normal; }
+.l-line > .k-sym { width: calc(18 * var(--u)); height: calc(18 * var(--u)); }
+.l-new { color: var(--k-yellow); font: var(--k-medium) var(--k-text) / 1 var(--k-font); }
+.l-note { display: flex; align-items: center; gap: calc(6 * var(--u)); min-height: calc(17 * var(--u)); margin-top: calc(5 * var(--u)); font: var(--k-medium) var(--k-text) / 1 var(--k-font); }
+.l-note > .k-sym { width: calc(15 * var(--u)); height: calc(15 * var(--u)); color: var(--ac); --ac: currentColor; }
+.l-item:not(.is-paint) > .l-slab.k-plum .l-note > .k-sym { color: var(--k-yellow); --ac: var(--k-yellow); }
+.l-price > .k-sym { margin-left: auto; }
+.l-copies { margin-left: auto; font: var(--k-medium) var(--k-text) / 1 var(--k-font); opacity: 0.85; }
+/* What else a spare is good for: small, under the one main thing to do. */
+.l-small { display: flex; gap: calc(6 * var(--u)); margin: calc(9 * var(--u)) calc(-2 * var(--u)) calc(4 * var(--u)); }
+.l-small .k-slab.k-reset { min-height: max(28px, calc(32 * var(--u))); padding: 0 calc(8 * var(--u)); }
+.l-small .k-slab.k-reset > .k-sym { width: 1.05em; height: 1.05em; }
+.l-small .l-coin-in .k-name { display: flex; align-items: center; gap: 0.6em; }
+.l-small .l-coin-in { flex: 1; padding: 0 calc(4 * var(--u)); }
+.l-small .l-coin-in.is-sure { --b: var(--k-red); --c: var(--k-cream); --l: var(--k-red-lip); --h: var(--k-red-hi); flex: 1 0 auto; padding: 0 calc(8 * var(--u)); }
+.l-small:has(.is-sure) .k-slab:not(.is-sure) { display: none; }
+.l-how { line-height: 1.15; }
+.l-item:not(.is-flat, .is-paint, .is-open) .l-how { justify-content: space-between; flex-direction: row-reverse; }
+/* How to earn something takes two lines when it needs them. */
+.l-item:not(.is-open) .l-how > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.l-slab > .k-slab { min-height: 0; height: calc(38 * var(--u)); margin: calc(10 * var(--u)) calc(-2 * var(--u)) calc(3 * var(--u)); width: auto; align-self: stretch; }
+.l-slab > .k-slab .k-name { display: flex; align-items: center; gap: 0.45em; }
+.l-slab .k-coins img { filter: none; }
+/* A price fits its tile, five digits too. The narrow ones only have the price. */
+.l-slab > .k-slab:has(.k-coins) { container-type: inline-size; padding: 0 calc(6 * var(--u)); }
+.l-slab > .k-slab > .k-name:has(.k-coins) { font-size: min(1em, 14cqw); }
+.is-paint > .l-slab > .k-slab > .k-name:has(.k-coins) { font-size: min(1em, 20cqw); }
+.is-paint .l-buy { display: none; }
+
+/* Words on a slab: names in each font */
+.is-flat .l-name { font-size: calc(27 * var(--u)); line-height: 1.15; }
+.is-flat .l-line { min-height: calc(32 * var(--u)); }
+.is-flat .l-line > .k-sym { position: absolute; right: calc(12 * var(--u)); bottom: calc(12 * var(--u)); }
+.is-flat .l-slab > .k-slab { height: calc(34 * var(--u)); margin-top: calc(3 * var(--u)); }
+.is-flat:not(.is-open) > .l-slab .l-how { align-items: flex-start; line-height: 1.1; }
+.l-list:not(.is-name) .is-flat .l-name { font-size: var(--k-label); }
+.is-paint .l-line > .k-sym { position: absolute; right: calc(10 * var(--u)); bottom: calc(10 * var(--u)); }
+.is-paint .l-slab.k-paper { background: var(--b); }
+.is-paint .l-price > .k-sym { display: none; }
+
+/* One that grows: name, its ranks, how to get the next, on one row. */
+.l-shelf.is-wide { grid-template-columns: 1fr; }
+.l-shelf.is-wide + .l-shelf { margin-top: calc(10 * var(--u)); }
+.l-item.is-wide { --art: 0px; height: calc(80 * var(--u)); }
+.is-wide > .l-slab { min-height: calc(58 * var(--u)); flex-direction: row; align-items: center; gap: calc(22 * var(--u)); padding: 0 calc(12 * var(--u)); }
+/* As high as the slab and out of it: the gun goes on past the edge. */
+.l-marks { align-self: stretch; flex: none; width: calc(168 * var(--u)); margin: 0 0 0 calc(-12 * var(--u)); border-radius: var(--k-round) 0 0 var(--k-round); overflow: hidden; }
+.l-marks > img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 50%; }
+.is-wide .l-line { min-width: calc(172 * var(--u)); }
+.is-wide .l-note { margin: 0; }
+.is-wide > .l-slab > .k-slab { width: calc(160 * var(--u)); margin: calc(-3 * var(--u)) 0 0 auto; align-self: center; }
+.is-wide:not(.is-open) .l-how { margin-left: auto; }
+.l-ranks { display: flex; align-items: center; gap: calc(5 * var(--u)); font: var(--k-medium) var(--k-text) / 1 var(--k-font); white-space: nowrap; }
+.l-ranks > i { width: calc(18 * var(--u)); height: calc(18 * var(--u)); border-radius: 3px; background: color-mix(in srgb, currentColor 20%, transparent); }
+.l-ranks > i.on { background: var(--rank); box-shadow: inset 0 calc(-3 * var(--u)) 0 rgba(36, 22, 48, 0.28); }
+.l-ranks > span { margin-left: calc(6 * var(--u)); }
+
+/* Your name in a match */
+.l-match { position: relative; width: var(--l-wide); height: calc(212 * var(--u)); margin-top: calc(20 * var(--u)); border-radius: var(--k-round); overflow: hidden; }
+.l-street { position: absolute; left: -6%; top: -46%; width: 112%; max-width: none; height: auto; }
+.l-you { position: absolute; left: 50%; top: calc(56 * var(--u)); width: calc(168 * var(--u)); height: auto; translate: -56% 0; }
+.l-over { position: absolute; left: 51%; top: calc(18 * var(--u)); translate: -50% 0; font: var(--k-bold) var(--k-label) / 1.2 var(--k-font); }
+.l-kill { position: absolute; right: calc(18 * var(--u)); top: calc(18 * var(--u)); display: flex; align-items: center; gap: calc(12 * var(--u)); font: var(--k-bold) var(--k-label) / 1.2 var(--k-font); }
+
+/* Your card, and which part of it */
+.l-card { display: flex; align-items: flex-start; gap: calc(24 * var(--u)); width: var(--l-wide); min-height: calc(150 * var(--u)); margin-bottom: calc(26 * var(--u)); }
+.l-card > :first-child { flex: none; }
+.l-card > .pcard { font-size: calc(10 * var(--u)); }
+.is-sheet .l-art > .pcard { font-size: calc(5.4 * var(--u)); }
+.is-sheet .l-art > :is(.cglyph, .medal) { width: calc(66 * var(--u)); height: calc(66 * var(--u)); margin-bottom: calc(10 * var(--u)); color: var(--k-cream); }
+
+/* A phone held upright: robot on top, tabs you push sideways, two across. */
+@media (max-width: 700px) and (orientation: portrait) {
+  .l-page { --l-wide: calc(100vw - 32px); }
+  .l-page .k-top { flex-wrap: wrap; gap: 14px; }
+  .l-page .k-top > h1 { display: none; }
+  .l-doors { position: static; order: 3; }
+  .l-you-side { top: 118px; left: 0; right: 0; width: auto; height: 26vh; }
+  .l-stand { left: 60%; bottom: 4px; height: 21vh; }
+  .l-tag { left: 16px; top: 12px; translate: none; height: 42px; }
+  .l-tabs { left: 0; right: 0; top: calc(130px + 26vh); overflow: auto hidden; padding: 4px 16px 16px; scrollbar-width: none; pointer-events: auto; }
+  .l-tabs .k-tabs { flex-direction: row; width: max-content; }
+  .l-tabs .k-slab, .l-tabs .k-slab.has-gap { width: auto; height: 38px; margin: 0; }
+  .l-list { left: 0; right: 0; top: calc(186px + 26vh); width: auto; padding: 12px 16px 40px; }
+  .l-shelf { grid-template-columns: 1fr 1fr; }
+  .l-shelf.is-paint { grid-template-columns: 1fr 1fr 1fr; }
+  .l-shelf.is-dot { grid-template-columns: repeat(5, 1fr); row-gap: 14px; }
+  .l-card { flex-wrap: wrap; }
+  .l-item.is-wide { height: auto; padding-bottom: 20px; }
+  .is-wide > .l-slab { position: relative; top: 0; flex-wrap: wrap; gap: 10px 14px; padding: 10px 12px; }
+  .is-wide > .l-slab > .k-slab { width: 100%; margin: 0; }
+  .is-wide .l-marks { width: calc(100% + 24px); height: 64px; margin: -10px -12px 0; border-radius: var(--k-round) var(--k-round) 0 0; }
+  .is-wide .l-line { min-width: 0; margin-right: auto; }
+  .l-match { display: none; }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .l-tag { top: auto; bottom: 12px; }
+}

@@ -1,540 +1,470 @@
+// The training range as the game sees it: runs the session (free practice or a
+// drill), draws its robots and signs, keeps the bests and feeds the screen.
+// Loaded only when somebody opens the range.
+
 import * as THREE from 'three';
-import { playUi } from '../audio';
-import { EYE_HEIGHT } from '../constants';
+import { BOT_HEIGHT, DEFAULT_KEYBINDS, HIT_HEIGHT, HIT_RADIUS, TICK_HZ } from '../constants';
+import { floorBelow } from '../character/gibs';
+import type { Character } from '../character/character';
 import type { KillEffectStyle } from '../cosmetics';
+import { fxFlags } from '../fx/fx-settings';
 import type { ArenaMap } from '../map';
-import type { AABB, TrainingChallengeHud, TrainingHud, TrainingPopHud, TrainingResultHud, Vec3 } from '../types';
+import type { Player } from '../player';
+import type { InputState, Vec3 } from '../types';
 import type { RailTarget } from '../weapon';
-import { TrainingBests, type GhostRecord, type RunRecord } from './best';
-import { GateFrames, Ghost } from './course-fx';
-import type { ChallengeId, TrainingLayout } from './layout';
-import { Label, PadSign, type SignText } from './signs';
-import { StraferSquad } from './strafers';
-import { TargetField } from './targets';
+import { FASTER, better, load, save, type Store } from './bests';
+import { Bodies } from './bodies';
+import { CourseMarks } from './course-marks';
+import { DRILLS, type DrillId } from './drills';
+import { FirstMinute } from './first';
+import { FirstMarks, type Keys } from './first-marks';
+import type { TrainingHud, TrainingResult, WeeklyLine, WeeklyNews, WeeklyNext } from './hud';
+import { COURSE, FIRST, HUB, RANGE } from './layout';
+import { LIMITS, medalFor } from './medals';
+import type { Me } from './robots';
+import { newSeed } from './seed';
+import { keepFlicks, sensitivityTip } from './sens';
+import { DUEL_LEVELS, HEAD_FROM, Session, type Actor, type Free, type FreeMoves } from './session';
+import { Signs, type SignId } from './signs';
+import type { Aim } from './shots';
+import { rail, Tape } from './tape';
+import { MEDALS, medalOf, type Weekly } from './weekly';
 
-// ─────────────────────────────────────────────────────────────────────────
-// The training range: free practice plus four challenges you start by
-// standing on a pad in the hub (Titanfall 2 Gauntlet / Valorant range /
-// Quake defrag inspired):
-//   Flick     40 s, pop-up targets across the gallery, fast 0.3 s rail
-//   Strafers  45 s, player models strafing + hopping along lanes, real cooldown
-//   Course    time trial through the checkpoint gates, race your ghost
-//   Gauntlet  the course with targets along it, +2 s per target left up
-// Free practice (no challenge): static targets on the gallery anchors and
-// no rail cooldown, so flicks can be drilled back to back.
-// Everything is local: bests + ghosts live in localStorage (best.ts); nothing
-// is reported to the server.
-// ─────────────────────────────────────────────────────────────────────────
-
-type Def = { name: string; kind: 'aim' | 'race'; duration: number; accent: string; rules: string };
-
-export const CHALLENGES: Record<ChallengeId, Def> = {
-  flick: { name: 'Flick', kind: 'aim', duration: 40, accent: '#ffb347', rules: '40 s · pop-up targets · fast rail' },
-  strafers: { name: 'Strafers', kind: 'aim', duration: 45, accent: '#ff6fe0', rules: '45 s · strafing players · real rail' },
-  course: { name: 'Course', kind: 'race', duration: 240, accent: '#5cf2ff', rules: 'Time trial · race your best ghost' },
-  gauntlet: { name: 'Gauntlet', kind: 'race', duration: 240, accent: '#43f0a8', rules: 'Course + targets · +2 s per target left' },
+// What the range needs from the game.
+export type TrainingHost = {
+  scene: THREE.Scene;
+  map: ArenaMap;
+  teleport(pos: Vec3, yaw: number | null): void; // null: keep the view
+  reload(): void; // the gun is ready
+  beam(from: THREE.Vector3, to: Vec3): void; // a robot's shot, seen and heard
+  hurt(dead: boolean): void; // … and it was you
+  steps(id: string, pos: Vec3, plants: number): void;
+  arrive(pos: Vec3): void; // a robot shows up in the open
+  cue(name: 'pick' | 'go' | 'gate' | 'done' | 'best'): void;
+  floors: readonly { min: { x: number; z: number }; max: { x: number; y: number; z: number } }[];
+};
+// What it can ask of the page around the game.
+export type TrainingWishes = {
+  first: boolean; // they are new: begin with the first minute
+  keys(): Keys; // for the boards of the first minute
+  play(): void; // straight into a match
+  sensitivity(): number;
+  setSensitivity(value: number): void;
+  weekly: WeeklyHost | null; // this week's challenge instead of the hub
+};
+// Every try is on tape; the server plays it again (weekly-run.ts sends it).
+export type WeeklyHost = {
+  readonly is: Weekly; // what a try that starts now is at
+  started(): void;
+  begun(on: Weekly, again: () => void): void; // a second into a try. `again`: it can't count, start over
+  ended(on: Weekly, tape: Uint8Array, run: Session): void;
+  readonly news: WeeklyNews | null; // of the last try
+  readonly board: readonly WeeklyLine[];
+  best(on: Weekly): number | null;
+  next(on: Weekly, score: number): WeeklyNext | null;
+  enter(): void; // what the news offers: reload, sign up
 };
 
-const COUNTDOWN = 3;
-const PAD_HOLD = 0.45; // seconds standing on a pad before it starts
-const FLICK_UP = 2; // targets up at once in Flick
-const FLICK_LIFE = 2.4;
-// Flick drills the flick, not the wait: a 0.3 s rail (the real one is 1.2 s).
-const FLICK_COOLDOWN = 0.3;
-const STRAFERS_UP = 3;
-const STRAFER_RESPAWN = 0.35;
-const GAUNTLET_PENALTY = 2;
-const GHOST_STEP = 0.05;
-const RESULT_SECONDS = 9;
-const NOTICE_SECONDS = 3.5;
-const POP_SECONDS = 1.3; // the .hud-xp popup animation length
-
-export type TrainingPlayer = { pos: Vec3; onGround: boolean };
-export type TrainingTeleport = { pos: Vec3; yaw: number };
-
-type Run = {
-  id: ChallengeId;
-  phase: 'countdown' | 'running';
-  countdown: number;
-  t: number;
-  hits: number;
-  shots: number;
-  landed: number;
-  gate: number;
-  splits: number[];
-  ghost: number[];
-  ghostAcc: number;
-  strafeQueue: number[]; // pending strafer respawns (seconds left)
-  lastFlick: THREE.Vector3 | null;
-  streak: number; // kills in a row without a miss (or a timed-out flick)
-  bestStreak: number;
-  missed: number; // flick targets that timed out
-  reactSum: number; // flick: summed seconds from pop-up to kill
-  reactN: number;
-};
-
-const inBox = (p: Vec3, b: AABB, pad = 0) =>
-  p.x >= b.min.x - pad && p.x <= b.max.x + pad && p.z >= b.min.z - pad && p.z <= b.max.z + pad && p.y >= b.min.y - pad && p.y <= b.max.y + pad;
+const MOVES: readonly FreeMoves[] = ['strafe', 'air', 'mix', 'still'];
+const COUNTS = [0, 1, 2, 3, 5, 8];
+const EARSHOT = 16; // m; on the low tier the steps of robots further off, a whisper by then, are left out
+const PAUSE = 2000; // ms; a try with a longer break in it can't count
+const DAWDLE = 60 * TICK_HZ; // … nor one that stood at the course's start this long
+const HOLD_FIRE = 0.6; // s after the end in which a click does nothing
 
 export class TrainingRange {
-  private readonly field: TargetField;
-  private readonly strafers: StraferSquad;
-  private readonly bests = new TrainingBests();
-  private readonly signs = new Map<ChallengeId, PadSign>();
-  private readonly labels: Label[] = [];
-  private readonly gates: GateFrames;
-  private readonly ghost: Ghost;
-  private run: Run | null = null;
-  private lastId: ChallengeId | null = null;
-  private padId: ChallengeId | null = null;
-  private padHold = 0;
-  private padLatch = true; // you spawn next to the pads: no start until you step onto one
-  private result: TrainingResultHud | null = null;
-  private resultAge = 0;
-  private resultKey = 0;
-  private notice: string | null = null;
-  private noticeAge = 0;
-  private free = { shots: 0, hits: 0, destroyed: 0, streak: 0, bestStreak: 0, elapsed: 0 };
-  private shotLanded = false; // the current shot has hit at least one target
-  private shotKills = 0; // targets the current shot has killed
-  private shotCount = 0; // bumps per landed shot (the popup's key)
-  private pop: TrainingPopHud | null = null;
-  private popAge = 0;
-  private freeTargetsUp = false;
+  readonly bodies: Bodies;
+  wishes: TrainingWishes | null = null;
+  private readonly store: Store = load();
+  private readonly signs: Signs;
+  private readonly marks: CourseMarks;
+  private run: Session;
+  private free: Free = { robots: 3, moves: 'strafe', shoot: false, fast: false };
+  private result: TrainingResult | null = null;
+  private results = 0;
+  private listOpen = false;
+  private listAt: number | null = null; // with a pad: the line it is on
+  private first: { run: FirstMinute; marks: FirstMarks } | null = null;
+  private since = 0; // s since the drill ended
+  private weekly: Weekly | null = null; // the run is a try at it
+  private tape: Tape | null = null; // … still going
+  private best: number | null = null; // … your best this week, before it
+  private you: Player | null = null;
+  private lastTick = 0; // ms
+  private lastX = HUB.pos.x;
+  private readonly muzzle = new THREE.Vector3();
+  private readonly ear = new THREE.Vector3();
+  private readonly steps: TrainingHost['steps'] = (id, pos, plants) => {
+    if (!fxFlags.low || this.ear.distanceToSquared(pos as THREE.Vector3) < EARSHOT * EARSHOT) this.host.steps(id, pos, plants);
+  };
+  // A drill on a fixed seed, for pictures and checks.
+  seed: number | null = null;
 
-  constructor(
-    private scene: THREE.Scene,
-    _map: ArenaMap,
-    private layout: TrainingLayout,
-  ) {
-    this.field = new TargetField(scene);
-    this.strafers = new StraferSquad(scene);
-    this.gates = new GateFrames(scene, layout.course.gates);
-    this.ghost = new Ghost(scene);
-    for (const id of Object.keys(CHALLENGES) as ChallengeId[]) {
-      const pad = layout.pads[id];
-      this.signs.set(id, new PadSign(scene, { x: pad.center.x, y: pad.center.y + 2.7, z: pad.center.z }, this.signText(id)));
-    }
-    for (const m of layout.gallery.markers) {
-      // Low over the floor bar: below every target, so it never sits in a sightline.
-      this.labels.push(new Label(scene, { x: m.at.x, y: m.at.y + 0.32, z: m.at.z }, `${m.metres} m`, '#ffd08a', 1.1));
-    }
-    this.showFreeTargets(true);
+  constructor(private readonly host: TrainingHost) {
+    this.bodies = new Bodies(host.scene);
+    this.signs = new Signs(host.scene, this.free);
+    this.marks = new CourseMarks(host.scene);
+    this.run = new Session('free', newSeed(), 1, this.free);
+    host.teleport(HUB.pos, HUB.yaw);
   }
 
-  // ── signs ───────────────────────────────────────────────────────────────
-  private signText(id: ChallengeId): SignText {
-    const def = CHALLENGES[id];
-    const best = this.bests.best(id);
-    let foot: string;
-    if (def.kind === 'race') {
-      const par = `par ${this.layout.course.par} s`;
-      foot = best ? `Best ${best.score.toFixed(2)} s · ${par}` : `No time yet · ${par}`;
-    } else {
-      const landed = best ? Math.min(best.hits, best.landed ?? best.hits) : 0;
-      foot = best ? `Best ${best.score} hits · ${best.shots ? Math.round((landed / best.shots) * 100) : 0}%` : 'No score yet';
-    }
-    return { title: def.name, sub: def.rules, foot, accent: def.accent };
+  private get drill(): DrillId | null {
+    return this.run.id === 'free' ? null : this.run.id;
   }
 
-  // ── free practice ───────────────────────────────────────────────────────
-  private showFreeTargets(on: boolean) {
-    if (on === this.freeTargetsUp) return;
-    this.freeTargetsUp = on;
-    if (!on) {
-      this.field.clear(['static']);
-      return;
-    }
-    // Every other anchor, so near and far, low and high all stay covered.
-    this.layout.gallery.anchors.forEach((a, i) => {
-      if (i % 2 === 0) this.field.spawnStatic(a);
-    });
-  }
-
-  // ── challenge lifecycle ─────────────────────────────────────────────────
-  private start(id: ChallengeId): TrainingTeleport {
-    this.clearRun();
-    const def = CHALLENGES[id];
-    this.run = {
-      id, phase: 'countdown', countdown: COUNTDOWN, t: 0, hits: 0, shots: 0, landed: 0, gate: 0,
-      splits: [], ghost: [], ghostAcc: 0, strafeQueue: [], lastFlick: null,
-      streak: 0, bestStreak: 0, missed: 0, reactSum: 0, reactN: 0,
-    };
-    this.lastId = id;
-    this.padLatch = true;
+  // ── starting and stopping ─────────────────────────────────────────────────
+  start(id: DrillId, stay = false, weekly: Weekly | null = null) {
+    this.endFirst();
+    this.listOpen = false;
     this.result = null;
-    this.notice = null;
-    this.pop = null;
-    this.showFreeTargets(false);
-    if (id === 'strafers') this.strafers.prewarm(); // build the bodies during the 3-2-1, not at GO
-    playUi('countdownTick', COUNTDOWN + 1);
-    if (def.kind === 'race') {
-      this.gates.progress(0);
-      if (id === 'gauntlet') for (const t of this.layout.course.targets) this.field.spawnGauntlet(t);
-      const g = this.bests.ghost(id);
-      this.ghost.play(g);
-      this.ghost.at(0, this.layout.course.start);
-      return { pos: { ...this.layout.course.start }, yaw: this.layout.course.startYaw };
-    }
-    return { pos: { ...this.layout.gallery.start }, yaw: this.layout.gallery.startYaw };
+    this.bodies.clear();
+    this.run = weekly ? new Session(id, weekly.seed, weekly.level, undefined, weekly.rule) : new Session(id, this.seed ?? newSeed(), this.store.level);
+    this.weekly = weekly;
+    this.tape = weekly && new Tape(this.run);
+    this.lastTick = 0;
+    this.signs.show(false);
+    this.marks.start(id === 'course' ? this.store.ghost : null);
+    this.host.reload();
+    const m = this.run.mark();
+    if (!stay) this.host.teleport(m.pos, m.yaw);
   }
 
-  private clearRun() {
-    this.field.clear(['flick', 'gauntlet']);
-    this.strafers.clear();
-    this.gates.setAll('idle');
-    this.ghost.stop();
-    this.run = null;
+  startWeekly() {
+    const w = this.wishes?.weekly?.is;
+    if (!w) return;
+    this.start(w.drill, false, w);
+    this.best = this.wishes!.weekly!.best(w);
+    this.wishes!.weekly!.started();
   }
 
-  private cancel(reason: string) {
-    this.clearRun();
-    this.say(reason);
-    this.showFreeTargets(true);
+  // Back to free practice, where you stand or in the hub.
+  stop(toHub = false) {
+    this.endFirst();
+    this.listOpen = false;
+    this.result = null;
+    this.bodies.clear();
+    this.run = new Session('free', newSeed(), 1, this.free);
+    this.weekly = this.tape = null;
+    this.signs.show(true);
+    this.marks.stop();
+    if (toHub) this.host.teleport(HUB.pos, HUB.yaw);
   }
 
-  private say(text: string) {
-    this.notice = text;
-    this.noticeAge = 0;
+  // The first minute, for somebody who has never played.
+  begin() {
+    this.stop();
+    this.signs.show(false);
+    this.first = { run: new FirstMinute(), marks: new FirstMarks(this.host.scene) };
+    this.host.teleport(FIRST.start.pos, FIRST.start.yaw);
+  }
+  private endFirst() {
+    if (!this.first) return;
+    this.first.marks.dispose();
+    this.first = null;
+    this.store.first = true;
+    save(this.store);
+  }
+  private play() {
+    this.endFirst();
+    this.wishes?.play();
   }
 
-  private finish() {
-    const r = this.run;
-    if (!r) return;
-    const def = CHALLENGES[r.id];
-    const left = r.id === 'gauntlet' ? this.field.count('gauntlet') : 0;
-    const penalty = left * GAUNTLET_PENALTY;
-    const score = def.kind === 'race' ? Math.round((r.t + penalty) * 100) / 100 : r.hits;
-    const record: RunRecord = { score, hits: r.hits, shots: r.shots, landed: r.landed, penalty, at: Date.now() };
-    const ghost: GhostRecord | undefined =
-      def.kind === 'race' ? { step: GHOST_STEP, xyz: r.ghost, splits: r.splits } : undefined;
-    const prev = this.bests.best(r.id);
-    const newBest = this.bests.submit(r.id, record, ghost);
-    this.result = {
-      key: ++this.resultKey,
-      id: r.id,
-      name: def.name,
-      kind: def.kind,
-      score,
-      hits: r.hits,
-      shots: r.shots,
-      landed: r.landed,
-      penalty,
-      avgMs: r.id === 'flick' && r.reactN ? Math.round((r.reactSum / r.reactN) * 1000) : null,
-      missed: r.id === 'flick' ? r.missed : null,
-      bestStreak: r.bestStreak,
-      best: prev ? prev.score : null,
-      newBest,
-    };
-    this.resultAge = 0;
-    playUi('stamp', 1);
-    if (newBest) playUi('unlock', 3);
-    this.signs.get(r.id)?.set(this.signText(r.id));
-    this.clearRun();
-    this.showFreeTargets(true);
+  // The restart key: the drill again; in free practice, back to the hub.
+  restart() {
+    if (this.first) this.begin();
+    else if (this.weekly) this.startWeekly();
+    else if (this.drill) this.start(this.drill);
+    else this.stop(true);
   }
 
-  // Start a challenge directly (QA / dev tools; players use the pads).
-  begin(id: ChallengeId): TrainingTeleport {
-    return this.start(id);
+  toggleList() {
+    this.listOpen = !this.listOpen;
+    this.listAt = null;
+    this.host.cue('pick');
   }
 
-  // R: restart the running challenge, retry the one whose result is still on
-  // screen, otherwise back to the hub.
-  restart(): TrainingTeleport {
-    const id = this.run?.id ?? (this.result ? this.lastId : null);
-    if (id) return this.start(id);
-    return { pos: { ...this.layout.hub.spawn }, yaw: this.layout.hub.yaw };
+  // Digits choose from the open list, Enter takes what a result offers.
+  key(code: string) {
+    const n = /^(?:Digit|Numpad)(\d)$/.exec(code)?.[1];
+    if (this.listOpen && n !== undefined && !this.weekly) {
+      this.host.cue('pick');
+      if (n === '0') this.stop(true);
+      else this.start(DRILLS[Number(n) - 1]);
+    } else if (code !== 'Enter' && code !== 'NumpadEnter') return;
+    else if (this.weekly) this.wishes?.weekly?.enter();
+    else if (this.first || this.result) this.take();
   }
 
-  // ── per tick ────────────────────────────────────────────────────────────
-  // Returns a teleport when a challenge starts from a pad.
-  update(dt: number, player: TrainingPlayer): TrainingTeleport | null {
-    const expired = this.field.update(dt);
-    this.strafers.update(dt, { x: player.pos.x, y: player.pos.y + EYE_HEIGHT, z: player.pos.z });
-    if (this.pop) {
-      this.popAge += dt;
-      if (this.popAge > POP_SECONDS) this.pop = null;
-    }
-    if (this.result) {
-      this.resultAge += dt;
-      if (this.resultAge > RESULT_SECONDS) this.result = null;
-    }
-    if (this.notice) {
-      this.noticeAge += dt;
-      if (this.noticeAge > NOTICE_SECONDS) this.notice = null;
-    }
-    const r = this.run;
-    if (!r) {
-      this.free.elapsed += dt;
-      return this.padCheck(dt, player);
-    }
-    const def = CHALLENGES[r.id];
-    if (r.phase === 'countdown') {
-      const before = Math.ceil(r.countdown);
-      r.countdown -= dt;
-      const after = Math.ceil(r.countdown);
-      if (after !== before && after > 0) playUi('countdownTick', after + 1);
-      if (r.countdown <= 0) {
-        r.phase = 'running';
-        playUi('countdownTick', 1);
+  // A pad has no digits: up, down and take, and one button for what Enter does.
+  get choosing(): boolean {
+    return this.listOpen && !this.weekly;
+  }
+  get offers(): boolean {
+    return !!this.first || (this.weekly ? !!this.wishes?.weekly?.news : this.result?.drill === 'warmup' || (this.result?.tip ?? null) !== null);
+  }
+  step(by: -1 | 0 | 1) {
+    if (by === 0) return this.key(`Digit${(this.listAt ?? 0) + 1}`);
+    this.listAt = ((this.listAt ?? 0) + by + DRILLS.length) % DRILLS.length;
+    this.host.cue('pick');
+  }
+
+  take() {
+    if (this.first) return this.play();
+    const r = this.result;
+    const w = this.wishes;
+    if (!r || !w) return;
+    if (r.drill === 'warmup') this.play();
+    else if (r.tip !== null) {
+      const s = this.store;
+      if (r.tried && s.undo !== null) {
+        w.setSensitivity(s.undo);
+        s.undo = null;
+      } else {
+        s.undo = w.sensitivity();
+        w.setSensitivity(Math.round(s.undo * (1 + r.tip) * 100) / 100);
       }
-      return null;
-    }
-    r.t += dt;
-    if (expired && r.id === 'flick') {
-      // A target that timed out is a miss: it breaks the streak.
-      r.missed += expired;
-      r.streak = 0;
-    }
-    if (def.kind === 'aim') {
-      const fl = this.layout.gallery.firingLine;
-      const onLine =
-        player.pos.x >= fl.min.x - 1 && player.pos.x <= fl.max.x + 1 &&
-        player.pos.z >= fl.min.z - 1 && player.pos.z <= fl.max.z + 1 &&
-        player.pos.y >= fl.min.y - 1.5 && player.pos.y <= fl.max.y + 3;
-      if (!onLine) {
-        this.cancel('Left the firing line — challenge cancelled');
-        return null;
-      }
-      if (r.id === 'flick') this.tickFlick(r);
-      else this.tickStrafers(r, dt);
-      if (r.t >= def.duration) this.finish();
-      return null;
-    }
-    // Race: ghost sample + gates.
-    r.ghostAcc += dt;
-    while (r.ghostAcc >= GHOST_STEP) {
-      r.ghostAcc -= GHOST_STEP;
-      r.ghost.push(Math.round(player.pos.x * 100) / 100, Math.round(player.pos.y * 100) / 100, Math.round(player.pos.z * 100) / 100);
-    }
-    this.ghost.at(r.t, player.pos);
-    const gates = this.layout.course.gates;
-    const g = gates[r.gate];
-    if (g && inBox(player.pos, g, 0.15)) {
-      r.splits.push(r.t);
-      r.gate += 1;
-      if (r.gate >= gates.length) {
-        this.finish();
-        return null;
-      }
-      playUi('xpTick', r.gate);
-      this.gates.progress(r.gate);
-    }
-    if (r.t >= def.duration) this.cancel('Out of time — run cancelled');
-    return null;
-  }
-
-  private padCheck(dt: number, player: TrainingPlayer): TrainingTeleport | null {
-    let on: ChallengeId | null = null;
-    for (const id of Object.keys(CHALLENGES) as ChallengeId[]) {
-      const pad = this.layout.pads[id];
-      const hx = pad.size[0] / 2;
-      const hz = pad.size[1] / 2;
-      if (
-        Math.abs(player.pos.x - pad.center.x) <= hx && Math.abs(player.pos.z - pad.center.z) <= hz &&
-        Math.abs(player.pos.y - pad.center.y) < 0.6 && player.onGround
-      ) {
-        on = id;
-        break;
-      }
-    }
-    if (!on) {
-      this.padLatch = false;
-      this.padId = null;
-      this.padHold = 0;
-      return null;
-    }
-    if (this.padLatch) return null;
-    if (on !== this.padId) {
-      this.padId = on;
-      this.padHold = 0;
-    }
-    this.padHold += dt;
-    return this.padHold >= PAD_HOLD ? this.start(on) : null;
-  }
-
-  private tickFlick(r: Run) {
-    const anchors = this.layout.gallery.anchors;
-    let guard = 0;
-    while (this.field.count('flick') < FLICK_UP && guard++ < 12) {
-      const busy = this.field.occupied('flick');
-      const a = anchors[Math.floor(Math.random() * anchors.length)];
-      const p = new THREE.Vector3(a.x, a.y, a.z);
-      if (busy.some((b) => b.distanceTo(p) < 3)) continue;
-      // Make the next one a real flick away from the last spot.
-      if (r.lastFlick && r.lastFlick.distanceTo(p) < 7 && guard < 10) continue;
-      r.lastFlick = p;
-      this.field.spawnFlick(a, FLICK_LIFE);
+      this.result = { ...r, tried: !r.tried };
+      s.flicks = [];
+      save(s);
+      this.host.cue('pick');
     }
   }
 
-  private tickStrafers(r: Run, dt: number) {
-    const lanes = this.layout.gallery.strafeLanes;
-    r.strafeQueue = r.strafeQueue.map((s) => s - dt).filter((s) => s > 0);
-    let need = Math.min(STRAFERS_UP, lanes.length) - this.strafers.count() - r.strafeQueue.length;
-    while (need-- > 0) {
-      // A lane nobody is on; a respawn prefers a different lane.
-      const busy = new Set(this.strafers.tags());
-      const free = lanes.map((_, i) => i).filter((i) => !busy.has(String(i)));
-      const pool = free.length ? free : lanes.map((_, i) => i);
-      const i = pool[Math.floor(Math.random() * pool.length)];
-      const ln = lanes[i];
-      // Faster on the far lanes, so the angular speed stays comparable.
-      const dist = Math.hypot((ln.a.x + ln.b.x) / 2 - this.layout.gallery.start.x, (ln.a.z + ln.b.z) / 2 - this.layout.gallery.start.z);
-      if (!this.strafers.spawn(ln.a, ln.b, 5.5 + Math.min(4, dist / 12), String(i))) break; // every body busy: next tick
+  // ── every tick ────────────────────────────────────────────────────────────
+  get frozen() {
+    return this.run.frozen;
+  }
+  canFire() {
+    return this.run.phase === 'done' ? this.since > HOLD_FIRE : this.run.canFire;
+  }
+  freeFire() {
+    return this.drill === null && this.free.fast;
+  }
+
+  // Before your own step of the tick, with what your hands do in it.
+  hands(input: InputState, you: Player) {
+    this.you = you;
+    if (!this.tape) return;
+    const now = performance.now();
+    if ((this.lastTick && now - this.lastTick > PAUSE) || (this.run.phase === 'ready' && this.tape.ticks > DAWDLE)) this.startWeekly();
+    this.lastTick = now;
+    this.tape.hands(input, you);
+    if (this.tape.ticks === TICK_HZ) {
+      const run = this.run;
+      this.wishes?.weekly?.begun(this.weekly!, () => this.run === run && this.startWeekly());
     }
   }
 
-  // ── firing ──────────────────────────────────────────────────────────────
-  // No shooting during the 3-2-1.
-  canFire(): boolean {
-    return !this.run || this.run.phase === 'running';
+  update(dt: number, me: Me) {
+    this.ear.set(me.pos.x, me.pos.y, me.pos.z);
+    if (this.first) return this.stepFirst(this.first, dt, me);
+    // Under the course's gate and over the line: the clock runs, wherever you came from.
+    const line = COURSE.line;
+    if (!this.drill && me.pos.y > line.min.y - 0.2 && me.pos.z > line.min.z && me.pos.z < line.max.z && this.lastX >= line.max.x && me.pos.x < line.max.x && me.pos.x > line.min.x - 1) this.start('course', true);
+    this.lastX = me.pos.x;
+
+    this.run.step(dt, me);
+    if (this.run.phase === 'done') this.since += dt;
+    for (const e of this.run.events.splice(0)) {
+      if (e.kind === 'fire') {
+        const at = this.bodies.muzzle(e.id, this.muzzle) ?? this.muzzle.set(e.from.x, e.from.y, e.from.z);
+        this.host.beam(at, e.to);
+        if (e.hit) this.host.hurt(this.run.isDown);
+      } else if (e.kind === 'back') {
+        this.host.teleport(e.pos, e.yaw);
+        this.tape?.moved();
+        if (this.run.now() === 'duel') this.host.reload();
+      } else if (e.kind === 'spawn') {
+        const a = this.run.actors().find((x) => x.id === e.id);
+        if (a && (this.drill === null || ['strafe', 'air', 'heads', 'roam'].includes(this.run.now()))) this.host.arrive(a.pos);
+      } else if (e.kind === 'go') this.host.cue('go');
+      else if (e.kind === 'gate') this.host.cue('gate');
+      else if (e.kind === 'done') this.finish();
+    }
+    this.bodies.sync(dt, this.run.actors(), this.steps);
+    if (this.run.id === 'course') this.marks.update(dt, this.run.gate, this.run.phase === 'live' ? this.run.t : 0, me.pos);
   }
 
-  // Free practice drops the rail cooldown; challenges use the real one.
-  freeFire(): boolean {
-    return !this.run;
+  private stepFirst({ run, marks }: NonNullable<typeof this.first>, dt: number, me: Me) {
+    run.update(dt, me);
+    this.bodies.sync(dt, this.actors(), this.steps);
+    marks.update(dt, run, this.wishes?.keys() ?? DEFAULT_KEYBINDS);
+    for (const e of run.events.splice(0)) {
+      if (e.kind === 'back') this.host.teleport(e.pos, null);
+      else if (e.kind === 'left') this.stop();
+      else if (e.step === 'go') this.host.cue('best');
+      else this.host.cue(e.step === 'shoot' ? 'pick' : 'gate');
+    }
   }
 
-  // The rail cooldown for the next shot: Flick runs a fast rail, everything
-  // else the real one (null).
-  shotCooldown(): number | null {
-    return this.run?.id === 'flick' ? FLICK_COOLDOWN : null;
+  // A best is kept of it: every drill, and the weekly challenge.
+  get counts(): boolean {
+    return this.drill !== null;
+  }
+  // Who is there: of the first minute, or of the run.
+  actors(): Actor[] {
+    return this.first ? this.first.run.robots.map((r) => ({ id: r.id, name: r.name, pos: r.pos, yaw: r.yaw, pitch: r.pitch, headsOnly: false, ready: true })) : this.run.actors();
   }
 
   targets(): RailTarget[] {
-    return [...this.field.railTargets(), ...this.strafers.railTargets()];
-  }
-
-  registerShot() {
-    this.shotLanded = false;
-    this.shotKills = 0;
-    if (this.run) this.run.shots += 1;
-    else this.free.shots += 1;
-  }
-
-  registerMiss() {
-    if (this.run) this.run.streak = 0;
-    else this.free.streak = 0;
-  }
-
-  // A rail kill. Returns where the kill effect goes, and whether it counts as
-  // a headshot (only the strafers' player-shaped bodies have a head).
-  onHit(id: string, headshot: boolean, style?: KillEffectStyle): { pos: THREE.Vector3; headshot: boolean } | null {
-    let pos: THREE.Vector3 | null;
-    let age: number | null = null;
-    let strafer = false;
-    if (this.strafers.owns(id)) {
-      pos = this.strafers.hit(id, style);
-      strafer = true;
-    } else {
-      const hit = this.field.hit(id);
-      pos = hit ? hit.pos : null;
-      if (hit?.kind === 'flick') age = hit.age;
+    const out: RailTarget[] = [];
+    for (const a of this.actors()) {
+      if (!a.ready || this.run.phase === 'done') continue;
+      const p = a.pos;
+      out.push({
+        kind: 'target', id: a.id, name: a.name,
+        bounds: { min: { x: p.x - HIT_RADIUS, y: p.y, z: p.z - HIT_RADIUS }, max: { x: p.x + HIT_RADIUS, y: p.y + HIT_HEIGHT, z: p.z + HIT_RADIUS } },
+        headshotY: p.y + HEAD_FROM, centerY: p.y + BOT_HEIGHT * 0.5,
+      });
     }
-    if (!pos) return null;
-    headshot = strafer && headshot;
-    const r = this.run;
-    const first = !this.shotLanded; // accuracy counts shots, not targets
-    this.shotLanded = true;
-    this.shotKills += 1;
-    if (first) this.shotCount += 1;
-    let streak: number;
-    if (r) {
-      r.hits += 1;
-      if (first) r.landed += 1;
-      if (strafer) r.strafeQueue.push(STRAFER_RESPAWN);
-      if (age !== null) {
-        r.reactSum += age;
-        r.reactN += 1;
-      }
-      r.streak += 1;
-      if (r.streak > r.bestStreak) r.bestStreak = r.streak;
-      streak = r.streak;
-    } else {
-      if (first) this.free.hits += 1;
-      this.free.destroyed += 1;
-      this.free.streak += 1;
-      if (this.free.streak > this.free.bestStreak) this.free.bestStreak = this.free.streak;
-      streak = this.free.streak;
-    }
-    // One popup per shot: a rail through two reads "+2".
-    this.pop = {
-      key: this.shotCount,
-      label: this.shotKills > 1 ? `+${this.shotKills}` : headshot ? 'HEADSHOT' : '+1',
-      ms: age !== null ? Math.round(age * 1000) : null,
-      streak,
-      headshot: headshot || (this.pop?.key === this.shotCount && this.pop.headshot),
-    };
-    this.popAge = 0;
-    return { pos, headshot };
+    if (this.first) {
+      const go = this.first.marks.box;
+      if (go) out.push({ kind: 'target', id: 'sign:play', name: '', bounds: go, headshotY: Infinity, centerY: 0 });
+    } else if (!this.drill) for (const s of this.signs.targets()) out.push({ kind: 'target', id: `sign:${s.id}`, name: '', bounds: s.box, headshotY: Infinity, centerY: 0 });
+    return out;
   }
 
-  // ── HUD ─────────────────────────────────────────────────────────────────
-  hud(): TrainingHud {
+  // You shot: from `feet`, along `aim`, through `hits` (nearest first), as far as `end`.
+  shot(feet: Vec3, aim: Aim, hits: readonly { id: string; head: boolean }[], end: Vec3, style?: KillEffectStyle): { pos: THREE.Vector3; head: boolean }[] {
+    if (this.run.phase === 'done') {
+      if (!this.weekly) this.stop();
+      return [];
+    }
+    if (this.first) return this.shotFirst(hits, style);
+    const sign = hits[0]?.id.startsWith('sign:') ? (hits[0].id.slice(5) as SignId) : null;
+    if (sign) {
+      this.pick(sign);
+      return [];
+    }
+    if (this.tape && this.you) {
+      ({ feet, aim } = this.tape.shot(this.you.pos, feet, aim));
+      ({ hits, end } = rail(this.run, feet, aim));
+    }
+    const at = new Map(this.run.actors().map((a) => [a.id, { ...a.pos }]));
+    const out: { pos: THREE.Vector3; head: boolean }[] = [];
+    for (const h of this.run.shoot(feet, aim, hits, end)) {
+      const p = at.get(h.id)!;
+      const pos = this.bodies.kill(h.id, style, floorBelow(this.host.floors, p.x, p.y, p.z));
+      if (pos) out.push({ pos, head: h.head });
+    }
+    return out;
+  }
+
+  private shotFirst(hits: readonly { id: string; head: boolean }[], style?: KillEffectStyle) {
+    const first = this.first!.run;
+    if (hits.some((h) => h.id === 'sign:play')) this.play();
+    return hits.flatMap((h) => {
+      const p = first.robots.find((r) => r.id === h.id)?.pos;
+      if (!p || !first.hit(h.id)) return [];
+      const pos = this.bodies.kill(h.id, style, floorBelow(this.host.floors, p.x, p.y, p.z));
+      return pos ? [{ pos, head: h.head }] : [];
+    });
+  }
+
+  private pick(id: SignId) {
+    this.host.cue('pick');
     const f = this.free;
-    return {
-      shots: f.shots,
-      hits: f.hits,
-      destroyed: f.destroyed,
-      streak: f.streak,
-      bestStreak: f.bestStreak,
-      accuracy: f.shots > 0 ? f.hits / f.shots : 0,
-      elapsed: f.elapsed,
-      challenge: this.challengeHud(),
-      result: this.result,
-      notice: this.notice,
-      pop: this.pop,
-    };
+    if (id === 'robots') this.setFree({ robots: COUNTS[(COUNTS.indexOf(f.robots) + 1) % COUNTS.length] });
+    else if (id === 'moves') this.setFree({ moves: MOVES[(MOVES.indexOf(f.moves) + 1) % MOVES.length] });
+    else if (id === 'shoot') this.setFree({ shoot: !f.shoot });
+    else if (id === 'gun') this.setFree({ fast: !f.fast });
+    else if (id === 'range') this.host.teleport(RANGE.mark.pos, RANGE.mark.yaw);
+    else this.start(id);
   }
 
-  private challengeHud(): TrainingChallengeHud | null {
-    const r = this.run;
-    if (!r) return null;
-    const def = CHALLENGES[r.id];
-    const best = this.bests.best(r.id);
-    const time = def.kind === 'aim' ? Math.max(0, def.duration - r.t) : r.t;
-    let split: number | null = null;
-    if (def.kind === 'race' && r.splits.length) {
-      const g = this.bests.ghost(r.id);
-      const ref = g?.splits[r.splits.length - 1];
-      if (ref !== undefined) split = Math.round((r.splits[r.splits.length - 1] - ref) * 100) / 100;
+  setFree(change: Partial<Free>) {
+    const moves = change.moves !== undefined && change.moves !== this.free.moves;
+    this.free = { ...this.free, ...change };
+    this.signs.controls(this.free);
+    if (this.drill) return;
+    if (moves) this.stop();
+    else this.run.free = this.free;
+  }
+
+  // ── the end of a drill ────────────────────────────────────────────────────
+  private finish() {
+    const s = this.run;
+    const id = s.id as DrillId;
+    const st = this.store;
+    const weekly = this.weekly; // always the same robots: no match for your best at the drill
+    const old = weekly ? undefined : st.best[id];
+    this.since = 0;
+    this.best ??= (weekly && this.wishes?.weekly?.best(weekly)) ?? null; // it may have come late
+    if (this.tape && weekly) this.wishes?.weekly?.ended(weekly, this.tape.end(), s);
+    this.tape = null;
+    const level = id === 'duel' && !weekly ? st.level : null;
+    const won = id === 'duel' && s.duel[0] > s.duel[1];
+    if (id === 'duel' && !weekly) {
+      if (won) st.top = Math.max(st.top, st.level);
+      st.level = Math.max(1, Math.min(DUEL_LEVELS, st.level + (won ? 1 : -1)));
     }
+    const score = id === 'course' ? s.t : id === 'duel' && !weekly ? (won ? level! : 0) : s.score;
+    const run = { score, perHit: s.perHit, at: Date.now() };
+    const isBest = weekly ? this.wishes?.weekly?.news?.is === 'saving' : (id !== 'duel' || won) && score > 0 && better(id, run, old);
+    const part = (list: readonly number[]) => COURSE.gates.flatMap((g, i) => (COURSE.gates[i + 1]?.part === g.part || list[i] === undefined ? [] : [list[i]]));
+    const [now, then] = [part(s.splits), part(st.ghost?.splits ?? [])];
+    const parts = [...new Set(COURSE.gates.map((g) => g.part))];
+    if (isBest && !weekly) {
+      st.best[id] = run;
+      if (id === 'course') st.ghost = s.ghost();
+    }
+    // Sensitivity: flicks count as long as it was not changed in between.
+    let tip: number | null = null;
+    if (s.flicks.length && this.wishes && !weekly) {
+      const sens = this.wishes.sensitivity();
+      if (st.sens !== sens) {
+        st.flicks = [];
+        st.undo = null;
+      }
+      st.sens = sens;
+      st.flicks = keepFlicks(st.flicks, s.flicks);
+      if (id !== 'warmup') tip = sensitivityTip(st.flicks);
+    }
+    save(st);
+    this.result = {
+      key: ++this.results, drill: id,
+      score: id === 'duel' ? s.duel[0] : score, against: s.duel[1], level, next: level === null ? null : st.level,
+      shots: s.shots, landed: s.landed, lost: s.lost, falls: s.falls, perHit: s.perHit, marks: s.marks,
+      splits: id === 'course' ? parts.map((p, i) => ({ part: p, time: now[i] - (now[i - 1] ?? 0), best: then[i] === undefined ? null : then[i] - (then[i - 1] ?? 0) })) : [],
+      medal: weekly ? medalOf(weekly.id, score) : medalFor(id, score), limits: weekly ? MEDALS[weekly.id] : LIMITS[id],
+      best: weekly ? this.best : old?.score ?? null, isBest, tip, tried: false,
+    };
+    this.host.cue(isBest ? 'best' : 'done');
+  }
+
+  hud(): TrainingHud {
+    const s = this.run;
+    const id = this.drill;
+    const st = this.store;
+    const ghost = st.ghost?.splits[s.gate - 1];
+    const w = this.weekly;
+    const host = this.wishes?.weekly;
     return {
-      id: r.id,
-      name: def.name,
-      kind: def.kind,
-      phase: r.phase,
-      countdown: Math.max(0, Math.ceil(r.countdown)),
-      time: Math.floor(time * 10) / 10,
-      hits: r.hits,
-      shots: r.shots,
-      landed: r.landed,
-      gate: r.gate,
-      gates: this.layout.course.gates.length,
-      split,
-      targetsLeft: r.id === 'gauntlet' ? this.field.count('gauntlet') : null,
-      missed: r.id === 'flick' ? r.missed : null,
-      streak: r.streak,
-      best: best ? best.score : null,
+      weekly: w && host ? { id: w.id, lives: s.lives, best: this.best, next: s.phase === 'done' ? null : host.next(w, w.id === 'course' ? s.t : s.score), news: host.news, board: host.board } : null,
+      drill: id, phase: s.phase,
+      left: s.length ? Math.max(0, s.length - Math.max(0, s.t)) : null,
+      time: id === 'course' ? s.t : null,
+      score: id === 'duel' ? s.duel[0] : s.score,
+      against: id === 'duel' ? s.duel[1] : null,
+      level: st.level,
+      best: id ? st.best[id]?.score ?? null : null,
+      split: id === 'course' && s.gate > 0 && ghost !== undefined ? s.splits[s.gate - 1] - ghost : null,
+      miss: s.lastMiss, down: s.isDown,
+      result: this.result, list: this.listOpen, at: this.listAt,
+      bests: Object.fromEntries(DRILLS.flatMap((d) => (st.best[d] ? [[d, { score: st.best[d]!.score, medal: medalFor(d, st.best[d]!.score) }]] : []))),
+      free: this.free, first: this.first?.run.step ?? null,
     };
   }
 
-  // True while the 3-2-1 holds the player on the start mark.
-  get frozen(): boolean {
-    return this.run?.phase === 'countdown';
+  outlined(each: (body: Character, show: boolean) => void) {
+    this.bodies.outlined(each);
   }
 
-  dispose(scene: THREE.Scene) {
-    this.clearRun();
-    this.field.dispose();
-    this.strafers.dispose();
-    this.gates.dispose();
-    this.ghost.dispose();
-    for (const s of this.signs.values()) s.dispose(scene);
-    for (const l of this.labels) l.dispose(scene);
-    this.signs.clear();
-    this.labels.length = 0;
+  dispose() {
+    this.bodies.dispose();
+    this.signs.dispose();
+    this.marks.dispose();
+    this.first?.marks.dispose();
   }
 }
+export { FASTER };

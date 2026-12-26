@@ -12,7 +12,10 @@ import type { AABB, Vec3 } from '../types';
 
 // A collision box with an optional tag the map's look can key materials,
 // tints and lights off (instead of fragile box indices).
-export type MapBox = AABB & { tag?: string };
+export type MapBox = AABB & {
+  tag?: string;
+  carry?: Readonly<{ x: number; z: number }>; // its top moves that way, m/s (carry.ts). Only on the Plaza
+};
 
 // Box from two corners (any order).
 export function B(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, tag?: string): MapBox {
@@ -33,6 +36,15 @@ export function C(x: number, z: number, w: number, d: number, y0: number, y1: nu
 export function slab(x0: number, z0: number, x1: number, z1: number, top: number, tag?: string, thick = 0.5): MapBox {
   return B(x0, top - thick, z0, x1, top, z1, tag);
 }
+
+// Only collides. What is seen there is drawn by somebody else (hub/scenery.ts).
+export const HIDDEN = 'hidden';
+// Baked like any other box, but its picture is another shape (hub/shapes.ts) that takes its light from it.
+export const SHAPED = 'shape';
+export const isShaped = (b: MapBox): boolean => b.tag?.startsWith(`${SHAPED}.`) ?? false;
+
+// A floor that carries whoever stands on it (carry.ts).
+export const carries = (b: MapBox, x: number, z: number): MapBox => ({ ...b, carry: { x, z } });
 
 export const retag = (b: MapBox, tag: string | undefined): MapBox => ({ min: { ...b.min }, max: { ...b.max }, ...(tag ? { tag } : {}) });
 
@@ -98,7 +110,8 @@ export function shell(halfX: number, halfZ: number, height: number, wall = 1): {
 }
 
 // ── climbing ────────────────────────────────────────────────────────────────
-// The player has no step-up: every rise is a jump. A single jump clears
+// The player walks onto ledges up to 0.5 m (move-tuning.ts, stepUp); every
+// higher rise is a jump. A single jump clears
 // ~1.6 m, a double jump ~3.2 m, a boost (right mouse at a surface ≤ 4 m away)
 // ~8 m. `steps` builds a jump-staircase of solid blocks rising from `fromY`
 // to `toY` along `dir`, each riser ≤ `maxRise` (default 1.2 m — an easy hop).

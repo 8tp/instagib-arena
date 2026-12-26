@@ -91,7 +91,8 @@ function keepVote(prev: MapVoteState | null, next: MapVoteState | null): MapVote
     prev.durationMs !== next.durationMs ||
     prev.myVote !== next.myVote ||
     prev.options.length !== next.options.length ||
-    !shallowEqual(prev.counts, next.counts)
+    !shallowEqual(prev.counts, next.counts) ||
+    !shallowEqual(prev.by ?? {}, next.by ?? {})
   ) {
     return next;
   }
@@ -123,6 +124,10 @@ function keepSpectator(prev: SpectatorHud | null, next: SpectatorHud | null): Sp
   return prev;
 }
 
+function keepHub(prev: HudState['hub'], next: HudState['hub']): HudState['hub'] {
+  return prev && next && prev.third === next.third && prev.trading === next.trading && prev.spot === next.spot && prev.seat?.n === next.seat?.n && prev.before?.n === next.before?.n && shallowEqual(prev.facing ?? {}, next.facing ?? {}) ? prev : next;
+}
+
 function derive(prev: HudSnapshot, next: HudState): HudSnapshot {
   const p = prev.raw;
   return {
@@ -139,12 +144,14 @@ function derive(prev: HudSnapshot, next: HudState): HudSnapshot {
     scores: keepScores(prev.scores, next.scores),
     teamScores: keepTuple(prev.teamScores, next.teamScores),
     matchOver: keepShallow(prev.matchOver, next.matchOver),
+    hill: keepShallow(prev.hill, next.hill),
     vote: keepVote(prev.vote, next.vote),
     pom: keepShallow(prev.pom, next.pom),
     training: keepShallow(prev.training, next.training),
     netDebug: keepShallow(prev.netDebug, next.netDebug),
     chat: keepChat(prev.chat, next.chat),
     spectator: keepSpectator(prev.spectator, next.spectator),
+    hub: keepHub(prev.hub, next.hub),
     railFireId: prev.railFireId + (next.railCooldown > p.railCooldown + EPS ? 1 : 0),
     dashId: prev.dashId + (next.dashCooldown > p.dashCooldown + EPS ? 1 : 0),
     damageId: prev.damageId + (next.damageFlash > p.damageFlash + EPS ? 1 : 0),
@@ -363,10 +370,5 @@ export function hudTiming(remaining: number, total: number, leadMs = 0): CSSProp
     '--hud-age': `${age}ms`,
     '--hud-out-delay': `${outDelay}ms`,
   } as CSSProperties;
-}
-
-// Typed helper for ad-hoc custom properties in a React style prop.
-export function cssVars(vars: Record<`--${string}`, string | number>): CSSProperties {
-  return vars as CSSProperties;
 }
 

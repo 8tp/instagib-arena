@@ -1,0 +1,47 @@
+/* Create match, on the frame of side.css */
+.p-create .p-main { --ring: max(12px, calc(14 * var(--u))); gap: calc(26 * var(--u)); padding: 0 var(--ring) calc(40 * var(--u)); margin: 0 calc(-1 * var(--ring)); overflow: hidden auto; scrollbar-width: none; }
+.p-create .p-main > * { flex: none; }
+.p-create .p-main > .k-pick { padding-top: calc(8 * var(--u)); }
+.c-maps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(20 * var(--u)) calc(14 * var(--u)); }
+.k-slab.c-map { height: calc(138 * var(--u)); padding: calc(8 * var(--u)) calc(8 * var(--u)) 0; }
+.c-map > .k-name { display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; }
+.c-map :is(img, i) { flex: none; display: grid; place-items: center; width: 100%; height: calc(88 * var(--u)); object-fit: cover; background: #2c1a3a; color: var(--k-cream); --ac: var(--k-yellow); }
+.c-map i .k-sym, .c-any .k-sym { width: calc(42 * var(--u)); height: calc(42 * var(--u)); }
+.c-map .k-name > span { flex: 1; display: flex; align-items: center; padding: 0 calc(4 * var(--u)); font-size: var(--k-control); }
+.p-go .c-any { position: absolute; left: calc(12 * var(--u)); top: calc(92 * var(--u)); width: calc(100% - 24 * var(--u)); height: calc(114 * var(--u)); display: grid; place-items: center; background: rgba(36, 22, 48, 0.85); color: var(--k-cream); --ac: var(--k-yellow); }
+.c-rows { display: grid; grid-template-columns: 1fr 1fr; column-gap: calc(56 * var(--u)); align-items: center; }
+.c-rows .k-pick { flex-wrap: nowrap; }
+.c-rows .k-slab { text-shadow: none; }
+
+/* Open matches */
+.c-open { display: grid; gap: calc(8 * var(--u)); margin: 0; padding: calc(8 * var(--u)) 0; list-style: none; }
+.c-open > li { display: flex; align-items: center; gap: calc(22 * var(--u)); height: max(58px, calc(76 * var(--u))); padding-right: calc(14 * var(--u)); border-radius: calc(4 * var(--u)); overflow: hidden; background: rgba(36, 22, 48, 0.6); font: var(--k-bold) var(--k-label) / 1 var(--k-font); font-feature-settings: 'tnum'; white-space: nowrap; }
+.c-open > li > :is(img, i) { flex: none; width: calc(136 * var(--u)); height: 100%; object-fit: cover; background: var(--k-plum); }
+.c-what { flex: 1; min-width: 0; display: grid; gap: calc(7 * var(--u)); }
+.c-what > b { font-size: var(--k-mid); overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+.c-what > span, .c-eye { display: flex; align-items: center; gap: 0.4em; font: var(--k-medium) var(--k-text) / 1 var(--k-font); }
+.c-what .k-sym, .c-eye .k-sym { width: 1.15em; height: 1.15em; }
+.c-open .k-slab { margin-top: calc(-5 * var(--u)); }
+.c-open .k-slab + .k-slab { margin-left: calc(-10 * var(--u)); min-width: calc(76 * var(--u)); }
+
+.c-link { padding-right: calc(8 * var(--u)); min-height: calc(62 * var(--u)); }
+.k-slab.c-play { min-width: calc(190 * var(--u)); min-height: calc(62 * var(--u)); font-size: var(--k-label-l); }
+.c-link .k-slab { margin-top: calc(-5 * var(--u)); min-height: calc(40 * var(--u)); }
+
+@media (max-width: 700px) and (orientation: portrait) {
+  .p-page.p-create > .p-go.has-map { order: 9; height: 84px; }
+  .p-create .p-go > .k-name > :is(img, .c-any) { left: auto; right: 10px; top: 10px; width: 110px; height: 64px; }
+  .p-create .p-go .p-word { top: 20px; }
+  .p-create .p-go .p-foot { display: none; }
+  .p-page.p-create > .p-main { margin: 18px 0 0; padding: 0; gap: 20px; overflow: visible; }
+  .c-maps { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 10px; }
+  .k-slab.c-map { height: 96px; padding: 5px 5px 0; }
+  .c-map :is(img, i) { height: 58px; }
+  .c-map .k-name > span { font-size: 13px; white-space: nowrap; }
+  .c-rows { grid-template-columns: 1fr; }
+  .c-open > li { gap: 8px; padding-right: 8px; }
+  .c-what > b { font-size: 15px; }
+  .c-open > li > :is(img, i) { width: 64px; }
+  .c-open .k-slab { min-height: 34px; padding: 0 10px; }
+  .c-open .k-slab + .k-slab { margin-left: 0; min-width: 52px; }
+}

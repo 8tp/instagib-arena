@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CharacterAnimator } from './character-anim';
-import { DYE_TIME } from './character/body';
+import { DYE_TIME, prepareBody } from './character/body';
 import { Character } from './character/character';
+import { BODY_IDS, type BodyId } from './character/robots/registry';
 import { attachRailgun, disposeRailgun } from './character/gun';
+import { wearCloseHands } from './character/close-hands';
 import { EffectsManager } from './effects';
 import { emoteClip } from './emotes';
 import { dyeById } from './dyes';
@@ -12,8 +14,10 @@ import { WornHat } from './hats';
 import { HAS_GEAR, WornGearCtor, wearLook, type GearSlot } from '../economy/gear';
 import { legacyUnusualFor } from '../economy/display';
 import { parseLookKey } from '../economy/look';
+import { introStill } from './intros/still';
 import { itemDef, type ItemDef } from './items/catalog';
 import type { Look } from './items/types';
+import { compiled } from './warm';
 import { buildRailgun } from './weapon-model';
 import {
   cosmeticById,
@@ -57,7 +61,7 @@ import {
 
 const SIZE = 256;
 const IDLE_RELEASE_MS = 30_000;
-const STORE_PREFIX = 'ig-thumb:v16:';
+const STORE_PREFIX = 'ig-thumb:v19:';
 // A neutral armour so every thumbnail reads on all four rarity backgrounds.
 const THUMB_SKIN = '#c3ccda';
 // Hats sit on a mid-slate helmet: white caps read lighter, black hats darker.
@@ -101,7 +105,9 @@ function targetOf(key: string): Target {
   return { id: look.d, look, entry: cosmeticById(look.d), def: itemDef(look.d) };
 }
 const WEARABLE = new Set(['hat', 'face', 'back']);
+const isRobot = (id: string): id is BodyId => BODY_IDS.includes(id as BodyId);
 function renderableTarget(t: Target): boolean {
+  if (isRobot(t.id)) return true;
   if (t.def && WEARABLE.has(t.def.slot) && !t.def.default && HAS_GEAR) return true;
   if (t.def?.slot === 'dye') return !!dyeById(t.id);
   return renderable(t.entry);
@@ -130,6 +136,8 @@ function renderable(c: CatalogEntry | undefined): boolean {
 
 // Synchronous cache peek (null until getThumbnail has resolved once).
 export function peekThumbnail(id: string): string | null {
+  const still = introStill(id);
+  if (still) return still;
   const hit = cache.get(id);
   if (hit !== undefined) return hit;
   const stored = storeGet(id);
@@ -143,6 +151,8 @@ export function peekThumbnail(id: string): string | null {
 // Rendered thumbnail for a cosmetic id, or null when it has no 3D subject (or
 // rendering failed / WebGL is unavailable).
 export function getThumbnail(id: string): Promise<string | null> {
+  const still = introStill(id); // (made already)
+  if (still) return Promise.resolve(still);
   const hit = cache.get(id);
   if (hit !== undefined) return Promise.resolve(hit);
   const stored = storeGet(id);
@@ -512,6 +522,12 @@ function silhouette(ch: Character): () => void {
   };
 }
 
+// A whole figure is large enough for hands with fingers.
+async function closeUp(c: { ch: Character; anim: CharacterAnimator }) {
+  await wearCloseHands(c.ch);
+  c.anim.updateStatic(0);
+}
+
 function disposeCombatant(c: { ch: Character; anim: CharacterAnimator }) {
   c.anim.dispose();
   c.ch.dispose();
@@ -585,7 +601,7 @@ async function buildGearSubject(slot: GearSlot, look: Look, mode: Mode): Promise
   if (!WornGearCtor) return null;
   const turn = slot === 'back' ? Math.PI - 0.55 : slot === 'face' ? -0.28 : -0.42;
   const c = combatant(turn, 'idle', 0.6, HAT_SKIN);
-  const gear = new WornGearCtor(c.ch);
+  const gear = new WornGearCtor(c.ch, { close: true });
   wearLook(gear, slot, look);
   // Cloth / plumes / unusual particles settle for a second before the shot.
   for (let i = 0; i < 60; i++) gear.update(1 / 60);
@@ -618,11 +634,12 @@ async function buildGearSubject(slot: GearSlot, look: Look, mode: Mode): Promise
 // A combatant wearing a dye: full body, 3/4, idle. Animated dyes run off the
 // shared wall clock (DYE_TIME); a turntable pins it per frame instead, so the
 // strip plays the pattern at the speed it runs in-game.
-function buildDyeSubject(id: string, mode: Mode): Subject | null {
+async function buildDyeSubject(id: string, mode: Mode): Promise<Subject | null> {
   const dye = dyeById(id);
   if (!dye) return null;
   const c = combatant(-0.5, 'idle', 0.6, THUMB_SKIN);
   c.ch.wearDye(dye, THUMB_SKIN);
+  await closeUp(c);
   let pinned: number | null = null;
   const mesh = c.ch.mesh;
   const before = mesh.onBeforeRender;
@@ -648,8 +665,25 @@ function buildDyeSubject(id: string, mode: Mode): Subject | null {
   };
 }
 
+// A robot: the whole figure, the same pose and framing for each.
+async function buildRobotSubject(id: BodyId): Promise<Subject> {
+  if (!(await prepareBody(id))) throw new ThumbFailure(`robot did not load: ${id}`);
+  const c = combatant(-0.5, 'idle', 0.6, THUMB_SKIN);
+  void c.ch.setBody(id);
+  await closeUp(c);
+  return {
+    root: c.holder,
+    target: new THREE.Vector3(0, 0.93, 0),
+    dist: 4.25,
+    elev: 0.1,
+    turn: {},
+    dispose: () => disposeCombatant(c),
+  };
+}
+
 async function buildSubject(s: Studio, t: Target, mode: Mode = 'thumb'): Promise<Subject | null> {
   const { look } = t;
+  if (isRobot(t.id)) return buildRobotSubject(t.id);
   if (t.def && WEARABLE.has(t.def.slot) && !t.def.default && HAS_GEAR) return buildGearSubject(t.def.slot as GearSlot, look, mode);
   if (t.def?.slot === 'dye') return buildDyeSubject(t.id, mode);
   const entry = t.entry!;
@@ -853,6 +887,7 @@ async function buildSubject(s: Studio, t: Target, mode: Mode = 'thumb'): Promise
     }
     case 'spawnEffect': {
       const c = combatant(0.2);
+      await closeUp(c);
       const style = spawnEffectById(entry.id).style;
       if (mode === 'turn') {
         // Materialise on a loop (as the live preview's spawn view): the burst
@@ -900,7 +935,8 @@ async function buildSubject(s: Studio, t: Target, mode: Mode = 'thumb'): Promise
     case 'emote': {
       const kind = emoteById(entry.id).kind;
       const c = combatant(0.28, kind, (EMOTE_FRAME[kind] ?? 0.4) * emoteClip(kind).duration);
-      const gun = kind === 'flourish' ? attachRailgun(c.ch) : null;
+      const gun = emoteClip(kind).gun ? attachRailgun(c.ch) : null;
+      await closeUp(c);
       const dur = emoteClip(kind).duration;
       return {
         root: c.holder,
@@ -1071,7 +1107,7 @@ async function renderThumb(id: string): Promise<string | null> {
     // Compile off the main thread where the browser allows it, then render in
     // idle time (one thumbnail per idle slice).
     try {
-      await s.renderer.compileAsync(s.scene, cam);
+      await compiled(s.renderer, s.scene, cam);
     } catch {
       /* compile inline on render */
     }
@@ -1127,7 +1163,7 @@ async function renderTurntable(key: string): Promise<Turntable | null> {
     subj.root.updateMatrixWorld(true);
     subj.settle?.();
     try {
-      await s.renderer.compileAsync(s.scene, cam);
+      await compiled(s.renderer, s.scene, cam);
     } catch {
       /* compile inline on render */
     }

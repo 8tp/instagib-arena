@@ -95,7 +95,7 @@ export const PARENT: readonly number[] = [
 
 // Absolute rest positions (model space, metres). 1.8 m athlete: hip 0.915,
 // shoulder 1.415, eye ≈ 1.64, helmet crown 1.80. Headshots count above
-// 0.72·1.8 = 1.296 m, so the whole head + helmet sits in that band.
+// 0.78·1.8 = 1.404 m (HEADSHOT_FRAC): the head and helmet, not the shoulders.
 const SHOULDER_X = 0.235;
 const HIP_X = 0.1;
 export const REST_ABS: readonly (readonly [number, number, number])[] = [

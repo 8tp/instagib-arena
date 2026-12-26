@@ -4,8 +4,12 @@ import { spawnRailImpact } from './effects';
 import { getFxContext, peekFxContext } from './fx-pool';
 import { liveViewmodelMuzzle, localRail } from './fx/rail-state';
 import type { RailBeamMode } from './fx/rail-beam';
+import { noteShot } from './fx/fx-settings';
+import { railCrumbs } from './fx/shot-fx';
+import { surfaceAt, type Surface } from './fx/surfaces';
 import { mapVisualTop, rayAabb, rayAabbNormal, type ArenaMap } from './map';
 import type { AABB, Vec3 } from './types';
+import { holdsFractions } from './fractions';
 
 // Rail trails are pooled per scene (fx/rail-beam.ts, owned by the scene's
 // FxContext): a white-hot core ribbon + glow sleeve and a spiral of motes that
@@ -92,7 +96,11 @@ export class Railgun {
   private beamHelix = RAIL_HELIX_COLOR;
   private beamMode: RailBeamMode | undefined;
 
-  // `mode` = the rail colour's beam treatment ('spectrum' cycles the hue).
+  constructor() {
+    holdsFractions(this, ['cooldown']);
+  }
+
+  // `mode` = how the rail is cut (fx/rail-looks.ts).
   setBeamColors(core: number, helix: number, mode?: RailBeamMode) {
     this.beamCore = core;
     this.beamHelix = helix;
@@ -202,6 +210,7 @@ export class Railgun {
       drawnWall ? drawnFaceBox(surface, wallIdx, boxes[wallIdx]) : undefined,
       true,
       this.beamMode,
+      drawnWall ? surfaceAt(surface, wallIdx, tmpNormal) : undefined,
     );
 
     return { hits, end };
@@ -213,7 +222,7 @@ export class Railgun {
   // colors when fire() passes them.
   // `surface` (the arena) is an optional hint: with it, a beam that ends on a
   // drawn map face also plays the rail impact (sparks + flash + scorch) there.
-  // `mode` = the shooter's rail-colour treatment ('spectrum').
+  // `mode` = how the shooter's rail is cut.
   spawnBeam(
     origin: THREE.Vector3,
     end: THREE.Vector3,
@@ -225,7 +234,7 @@ export class Railgun {
   ) {
     const face = surface ? resolveImpactFace(origin, end, surface) : -1;
     const box = surface && face >= 0 ? drawnFaceBox(surface, face, surface.boxes[face]) : undefined;
-    this.spawnBeamAt(origin, end, scene, core, helix, box ? tmpNormal : null, null, box, false, mode);
+    this.spawnBeamAt(origin, end, scene, core, helix, box ? tmpNormal : null, null, box, false, mode, box ? surfaceAt(surface, face, tmpNormal) : undefined);
   }
 
   private spawnBeamAt(
@@ -239,11 +248,14 @@ export class Railgun {
     faceBox: AABB | undefined,
     own: boolean,
     mode?: RailBeamMode,
+    made?: Surface,
   ) {
-    getFxContext(scene).beams.spawn(origin, end, core, helix, own, { mode, impact: !!impactNormal });
+    noteShot(origin, end);
+    getFxContext(scene).beams.spawn(origin, end, core, helix, own, { mode });
+    railCrumbs(getFxContext(scene), origin, end, core, helix, own, mode);
     if (impactNormal) {
       const d = dir ?? tmpDir.subVectors(end, origin).normalize();
-      spawnRailImpact(scene, end, impactNormal, d, core, helix, faceBox);
+      spawnRailImpact(scene, end, impactNormal, d, core, helix, faceBox, made, own);
     }
   }
 

@@ -3,7 +3,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { KILL_EFFECTS, type KillEffectStyle } from '../cosmetics';
+import { KILL_EFFECTS, railColorById, type KillEffectStyle, type SpawnEffectStyle } from '../cosmetics';
 import { UNUSUAL_EFFECTS } from '../items/types';
 import { UnusualEffect, unusualKindForEffect } from './unusuals';
 import { TauntAura } from './taunt-aura';
@@ -13,7 +13,8 @@ import { BLOOM_TUNING, createRenderer, createScene, getArenaLighting } from '../
 import { CharacterAnimator } from '../character-anim';
 import { Character, SKIN_PALETTE } from '../character/character';
 import { setCharacterFxQuality } from '../character/gibs';
-import { EffectsManager, prewarmFx } from '../effects';
+import { EffectsManager } from '../effects';
+import { getFxContext } from '../fx-pool';
 import { WornHat } from '../hats';
 
 // ── FX lab (dev only) ────────────────────────────────────────────────────────
@@ -172,7 +173,6 @@ export class FxLab {
     else this.buildUnusuals();
     this.resize();
     // Smoke-test the shader prewarm the game calls at match load.
-    if (this.tiles[0]) void prewarmFx(this.renderer, this.scene, this.tiles[0].cam);
     const t = params.get('t');
     if (t !== null && this.mode === 'finishers') this.freeze(Number(t));
     (window as unknown as { __fxlab?: FxLab }).__fxlab = this;
@@ -236,10 +236,17 @@ export class FxLab {
 
   private kill(a: Actor) {
     const at = new THREE.Vector3(a.slot.position.x, 0.9, a.slot.position.z);
+    // &spawn=parcel : what a robot arrives with, in place of how one goes.
+    const spawn = this.params.get('spawn');
+    if (spawn) return this.effects.spawnInBurst(this.scene, at.setY(0), spawn as SpawnEffectStyle);
     const tint = a.ch.getColor(new THREE.Color());
-    if (this.reduced) this.effects.spawnHitFlash(this.scene, at, this.hs ? 0xffd27a : 0x9be8ff);
-    else this.effects.spawnKillBurst(this.scene, at, this.hs, a.style, tint);
+    this.effects.spawnKillBurst(this.scene, at, this.hs, a.style, tint);
     a.anim.die({ y: 0 }, a.style);
+    // &rail=rail.tape,rail.stitch : the beam that did it, one for each tile.
+    const rails = this.params.get('rail')?.split(',');
+    if (!rails) return;
+    const rail = railColorById(rails[this.actors.indexOf(a) % rails.length]);
+    getFxContext(this.scene).beams.spawn(at.clone().add(new THREE.Vector3(-5, 0.35, 2.6)), at.clone().add(new THREE.Vector3(7, -0.4, -3.4)), rail.data.core, rail.data.helix, false, { mode: rail.mode });
   }
 
   // Freeze the finisher sheet at `t` seconds after death (deterministic

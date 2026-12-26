@@ -148,8 +148,9 @@ always available.
   **captions** + a screen-reader `aria-live` region, bright-enemy colourblind
   aid, UI scale, remappable keys, FOV/sensitivity — done. Still open: full
   colourblind-safe palettes.
-- **Mobile/touch:** currently desktop-only (pointer lock). Decide whether touch
-  is in scope before investing in a touch control scheme.
+- **Touch controls:** there are none. With a controller it plays on a tablet or
+  phone (`src/pad/touch.ts`). Decide whether touch is in scope before investing
+  in a control scheme.
 
 ## Explicitly out of scope (for now)
 

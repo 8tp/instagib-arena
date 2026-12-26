@@ -34,9 +34,14 @@ import { lightningPath, RibbonBatch } from './fx/ribbon';
 // edges, `flake` = solid double-sided quad (confetti, ash), `shard` = glassy
 // additive crystal with fresnel + facet glints, `mote` / `glint` = additive
 // camera-facing billboards (soft glow / star) — one draw call each when used.
+// Shots and hits: `chip` = a dull splinter of whatever was struck, `drop` = thick
+// paint, `dart` = a flat spike of one color, `puff` = dust that covers (soft, or cut
+// out with a hard edge: FxParticle.hard).
+// `pin` = a bowling pin, 1 high, its rings in the particle's color; `panel` = the side of
+// a cardboard box with its flap, 1 × 1, standing on its lower edge (FxParticle.hinge).
 export const FX_SHAPES = [
   'ico', 'torus', 'torusThin', 'box', 'column', 'cone', 'ring',
-  'cube', 'flake', 'shard', 'mote', 'glint',
+  'cube', 'flake', 'shard', 'mote', 'glint', 'chip', 'drop', 'dart', 'puff', 'pin', 'panel',
 ] as const;
 export type FxShape = (typeof FX_SHAPES)[number];
 
@@ -55,16 +60,56 @@ const SHAPE_CAPACITY: Record<FxShape, number> = {
   shard: 128,
   mote: 256,
   glint: 64,
+  chip: 160,
+  drop: 192,
+  dart: 224,
+  puff: 96,
+  pin: 40,
+  panel: 48,
 };
 
-const BILLBOARD = new Set<FxShape>(['mote', 'glint']);
+const BILLBOARD = new Set<FxShape>(['mote', 'glint', 'puff']);
 
 const SHAPE_INDEX = Object.fromEntries(FX_SHAPES.map((s, i) => [s, i])) as Record<FxShape, number>;
+
+const PUFF = SHAPE_INDEX.puff;
 
 const MAX_DT = 0.1;
 // Camera-facing flashes (muzzle, impact, kill + every style's energy flash).
 // All busy → the most-faded one is recycled, so a pile-up never allocates.
 const SPRITE_SLOTS = 32;
+
+// Round in front (+z, the way it flies), drawn out to a tail behind.
+function dropGeometry(): THREE.BufferGeometry {
+  const g = new THREE.IcosahedronGeometry(0.5, 1);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const k = Math.pow(Math.min(1, Math.max(0, p.getZ(i) + 0.5) / 0.75), 0.8);
+    p.setXY(i, p.getX(i) * k, p.getY(i) * k);
+  }
+  return g;
+}
+
+// Standing round its middle, as thick as a real one. The neck is where the rings go.
+function pinGeometry(): THREE.BufferGeometry {
+  const out: [number, number][] = [[0, -0.5], [0.075, -0.5], [0.13, -0.38], [0.158, -0.2], [0.14, -0.03], [0.085, 0.16], [0.062, 0.26], [0.072, 0.35], [0.084, 0.42], [0.06, 0.485], [0, 0.5]];
+  return new THREE.LatheGeometry(out.map(([r, y]) => new THREE.Vector2(r, y)), 10);
+}
+
+// The wall, and the flap at its top that hangs outwards (+z). Nothing here writes depth, so
+// the order is the picture: first every inside (flap, wall), then every outside (wall, flap).
+function panelGeometry(): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  const p = [-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0, -0.5, 1, 0, 0.5, 1, 0, 0.47, 0.86, 0.4, -0.47, 0.86, 0.4];
+  const [wall, flap] = [[0, 1, 2, 0, 2, 3], [4, 6, 5, 4, 7, 6]];
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute([0.1, 0.1, 0.9, 0.1, 0.9, 0.9, 0.1, 0.9, 0.1, 0.9, 0.9, 0.9, 0.9, 0.98, 0.1, 0.98], 2));
+  g.setIndex([...flap, ...wall, ...flap]);
+  g.addGroup(0, 12, 0);
+  g.addGroup(6, 12, 1);
+  g.computeVertexNormals();
+  return g;
+}
 
 function buildShapeGeometry(shape: FxShape): THREE.BufferGeometry {
   switch (shape) {
@@ -83,8 +128,14 @@ function buildShapeGeometry(shape: FxShape): THREE.BufferGeometry {
     case 'flake': return new THREE.PlaneGeometry(1, 1);
     // A faceted crystal: a stretched octahedron (flat normals at detail 0).
     case 'shard': return new THREE.OctahedronGeometry(0.5, 0).scale(0.6, 1.5, 0.14);
+    case 'chip': return new THREE.IcosahedronGeometry(0.5, 0);
+    case 'drop': return dropGeometry();
+    case 'dart': return new THREE.OctahedronGeometry(0.5, 0);
+    case 'pin': return pinGeometry();
+    case 'panel': return panelGeometry();
     case 'mote':
-    case 'glint': return new THREE.PlaneGeometry(1, 1);
+    case 'glint':
+    case 'puff': return new THREE.PlaneGeometry(1, 1);
   }
 }
 
@@ -135,11 +186,25 @@ void main() {
 }
 `;
 
-function solidMaterial(emit: number, edge: number, doubleSided: boolean): THREE.ShaderMaterial {
+// White lacquer with two rings in the particle's color (`vUv.y` runs along the profile).
+const PIN_FRAG = SOLID_FRAG.replace('vec3 base = min(vColor, vec3(1.0));', 'float ring = step(0.535, vUv.y) * (1.0 - step(0.59, vUv.y)) + step(0.625, vUv.y) * (1.0 - step(0.68, vUv.y));\n  vec3 base = mix(vec3(0.95, 0.93, 0.87), min(vColor, vec3(1.0)), ring);').replace('col += vColor * (uEmit + uEdge * edge);', 'col += base * uEmit + 0.5 * pow(diff, 24.0);');
+
+// Cardboard: a strip of tape over the fold, and an address on the side with the longer flap.
+const PANEL_VERT = SOLID_VERT.replace('varying vec2 vUv;', 'varying vec2 vUv;\nvarying float vTo;').replace('vN = normalize', 'vTo = step(length(m[1].xyz) * 1.1, length(m[2].xyz));\n  vN = normalize');
+const INSIDE_FRAG = SOLID_FRAG.replace('if (!gl_FrontFacing) n = -n;', 'n = -n;');
+const OUTSIDE_FRAG = SOLID_FRAG.replace('varying vec2 vUv;', 'varying vec2 vUv;\nvarying float vTo;').replace('vec3 base = min(vColor, vec3(1.0));', `vec3 base = vColor;
+  vec2 q = (vUv - 0.1) / 0.8;
+  base = mix(base, vec3(0.42, 0.24, 0.1), step(abs(q.x - 0.5), 0.07) * step(0.62, q.y));
+  vec2 l = (q - vec2(0.52, 0.1)) / vec2(0.4, 0.42);
+  float on = vTo * step(0.0, min(l.x, l.y)) * step(max(l.x, l.y), 1.0);
+  float ink = step(0.12, l.x) * step(l.x, 0.88) * max(step(0.14, l.y) * step(l.y, 0.48) * step(0.45, fract(l.x * 7.0 + 0.3 * sin(l.x * 40.0))), step(0.62, l.y) * step(l.y, 0.7) + step(0.8, l.y) * step(l.y, 0.88) * step(l.x, 0.6));
+  base = mix(base, mix(vec3(0.9, 0.88, 0.83), vec3(0.03), ink), on);`).replace('col += vColor * (uEmit', 'col += base * (uEmit');
+
+function solidMaterial(emit: number, edge: number, doubleSided: boolean, frag = SOLID_FRAG): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: { uEmit: { value: emit }, uEdge: { value: edge } },
     vertexShader: SOLID_VERT,
-    fragmentShader: SOLID_FRAG,
+    fragmentShader: frag,
     side: doubleSided ? THREE.DoubleSide : THREE.FrontSide,
   });
 }
@@ -233,6 +298,61 @@ function billboardMaterial(map: THREE.Texture): THREE.ShaderMaterial {
     toneMapped: false,
   });
 }
+
+// One flat color, no light on it.
+const DART_FRAG = /* glsl */ `
+varying vec3 vColor;
+void main() {
+  gl_FragColor = vec4(vColor, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+// Dust and smoke: covers what is behind it (additive light can't be seen on a pale
+// wall). Columns 2's x/y carry the opacity and how hard the edge is (FxPool.step).
+const PUFF_VERT = /* glsl */ `
+varying vec2 vQ;
+varying vec2 vUp;
+varying vec3 vColor;
+varying vec2 vHow;
+void main() {
+  vQ = position.xy * 2.0;
+  #ifdef USE_INSTANCING_COLOR
+    vColor = instanceColor;
+  #else
+    vColor = vec3(1.0);
+  #endif
+  vHow = instanceMatrix[2].xy;
+  mat2 turn = mat2(instanceMatrix[0].xy, instanceMatrix[1].xy);
+  vec4 c = viewMatrix * (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0));
+  c.xy += turn * position.xy;
+  vUp = (turn * vQ) / max(length(instanceMatrix[0].xy), 1e-4);
+  vHow.x *= smoothstep(0.4, 1.6, -c.z); // never a cloud round the camera
+  gl_Position = projectionMatrix * c;
+}
+`;
+const PUFF_FRAG = /* glsl */ `
+varying vec2 vQ;
+varying vec2 vUp;
+varying vec3 vColor;
+varying vec2 vHow;
+void main() {
+  float an = atan(vQ.y, vQ.x);
+  float r = length(vQ) * (1.0 + 0.09 * sin(an * 3.0 + 0.7) + 0.06 * sin(an * 5.0 + 2.1));
+  float soft = exp(-r * r * 3.2) * smoothstep(1.0, 0.7, r);
+  float w = max(fwidth(r), 0.01);
+  float bumps = 0.74 + 0.2 * abs(sin(an * 3.0 + 0.4)) + 0.05 * sin(an * 2.0);
+  float hard = 1.0 - smoothstep(bumps - w, bumps + w, length(vQ));
+  float a = vHow.x * mix(soft, hard, vHow.y);
+  if (a < 0.004) discard;
+  // Lit from above; the cut-out kind in two tones.
+  float shade = mix(0.82 + 0.26 * vUp.y, length(vUp - vec2(-0.16, 0.24)) < 0.74 ? 1.0 : 0.72, vHow.y);
+  gl_FragColor = vec4(vColor * shade, a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
 
 // Additive FX fade out within ~0.6 m of the camera (a spark or ring passing
 // through the eye must not white-out the view). Module scope so every
@@ -423,6 +543,32 @@ export function starTexture(): THREE.Texture {
   return starTex;
 }
 
+let powTex: THREE.Texture | null = null;
+// A star cut out of paper: white heart, tinted points (used without additive light).
+export function powTexture(): THREE.Texture {
+  if (powTex) return powTex;
+  powTex = canvasTexture(256, (ctx, s) => {
+    const c = s / 2;
+    const star = (k: number, turn: number) => {
+      ctx.beginPath();
+      const n = 9;
+      for (let i = 0; i < n * 2; i++) {
+        const a = (i / (n * 2)) * Math.PI * 2 + turn;
+        const long = [1, 0.72, 0.9, 0.66, 0.96, 0.78, 0.68, 0.92, 0.74][(i / 2) | 0];
+        const r = (i % 2 ? 0.4 : long) * c * 0.98 * k;
+        ctx.lineTo(c + Math.cos(a) * r, c + Math.sin(a) * r);
+      }
+      ctx.closePath();
+      ctx.fill();
+    };
+    ctx.fillStyle = 'rgb(150,150,150)';
+    star(1, 0);
+    ctx.fillStyle = '#fff';
+    star(0.62, 0.12);
+  });
+  return powTex;
+}
+
 let ringTex: THREE.Texture | null = null;
 // Thin soft annulus — the expanding shock ring on a surface / at the muzzle.
 export function ringTexture(): THREE.Texture {
@@ -473,6 +619,13 @@ export class FxParticle {
   // form, so it can hit the floor, bounce (restitution `bounce`), skid and
   // settle into a pile. Needs `floor`.
   bounce = -1;
+  // `puff` only: opacity, how hard the edge is (0 soft … 1 cut out).
+  alpha = 1; hard = 0;
+  swell = 0; // grows by this much of its size, fast at first (0.5 = half as large again)
+  swellRate = 7;
+  // Falls open round the axis (sax, say, saz) through its start position, by `hinge`
+  // radians in `hingeT` seconds, with a small bounce.
+  hinge = 0; hingeT = 0.2;
   private live = false;
   cx = 0; cy = 0; cz = 0; cvx = 0; cvy = 0; cvz = 0; ang = 0; spinNow = 0;
 
@@ -500,6 +653,9 @@ export class FxParticle {
     this.scaleFade = false;
     this.rot = 0;
     this.bounce = -1;
+    this.alpha = 1; this.hard = 0;
+    this.swell = 0; this.swellRate = 7;
+    this.hinge = 0;
     this.live = false;
     this.ang = 0;
   }
@@ -601,8 +757,17 @@ const tmpScale = new THREE.Vector3();
 const tmpQuat = new THREE.Quaternion();
 const tmpMat = new THREE.Matrix4();
 
+// Solid pieces never hide a robot that is alive. They are drawn over the map, but before
+// the robots (character/body.ts BODY_ORDER) and without writing depth, so a robot behind
+// them is drawn over them. Their depth follows after that, by itself, so that glass, water
+// and marks on a wall behind them stay behind them.
+const SOLID = new Set<FxShape>(['cube', 'flake', 'chip', 'drop', 'dart', 'puff', 'pin', 'panel']);
+const SOLID_ORDER = 7; // clouds just before the rest: they pop behind it
+const DEPTH_ORDER = 10;
+
 export class FxPool {
   readonly group = new THREE.Group();
+  private readonly depths: (THREE.InstancedMesh | null)[] = [];
   private readonly meshes: THREE.InstancedMesh[] = [];
   private readonly capacity: number[] = [];
   private readonly live: FxParticle[] = [];
@@ -623,9 +788,14 @@ export class FxPool {
       else if (shape === 'shard') mat = shardMaterial();
       else if (shape === 'mote') mat = billboardMaterial(glowTexture());
       else if (shape === 'glint') mat = billboardMaterial(starTexture());
+      else if (shape === 'chip') mat = solidMaterial(0, 0, false);
+      else if (shape === 'drop') mat = solidMaterial(0.3, 0, false);
+      else if (shape === 'pin') mat = solidMaterial(0.12, 0, false, PIN_FRAG);
+      else if (shape === 'panel') mat = new THREE.ShaderMaterial({ uniforms: { uEmit: { value: 0.1 }, uEdge: { value: 0 } }, vertexShader: SOLID_VERT, fragmentShader: INSIDE_FRAG, side: THREE.BackSide });
+      else if (shape === 'dart') mat = new THREE.ShaderMaterial({ vertexShader: SOLID_VERT, fragmentShader: DART_FRAG });
+      else if (shape === 'puff') mat = new THREE.ShaderMaterial({ vertexShader: PUFF_VERT, fragmentShader: PUFF_FRAG, blending: THREE.CustomBlending, blendSrcAlpha: THREE.OneFactor });
       else mat = additiveMaterial(shape === 'ring' ? ringTexture() : null, shape === 'ring');
       const mesh = new THREE.InstancedMesh(buildShapeGeometry(shape), mat, cap);
-      if (shape === 'cube' || shape === 'flake') mesh.renderOrder = -1; // solids before the additive glow
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
       mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
@@ -636,11 +806,37 @@ export class FxPool {
       mesh.userData.shared = true;
       this.group.add(mesh);
       this.meshes.push(mesh);
+      this.depths.push(SOLID.has(shape) ? this.depthOf(mesh, shape === 'puff') : null);
+      if (shape === 'panel') {
+        // (Made after the insides, so three.js draws it after them.)
+        const outside = new THREE.ShaderMaterial({ uniforms: (mat as THREE.ShaderMaterial).uniforms, vertexShader: PANEL_VERT, fragmentShader: OUTSIDE_FRAG, depthWrite: false });
+        (mesh as THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>).material = [mat, outside];
+      }
       this.capacity.push(cap);
       total += cap;
     }
     this.liveByShape = new Int32Array(FX_SHAPES.length);
     for (let i = 0; i < total; i++) this.free.push(new FxParticle());
+  }
+
+  private depthOf(mesh: THREE.InstancedMesh, cloud: boolean): THREE.InstancedMesh {
+    const mat = mesh.material as THREE.ShaderMaterial;
+    const own = mat.clone();
+    own.uniforms = mat.uniforms;
+    own.colorWrite = false;
+    if (cloud) own.fragmentShader = own.fragmentShader.replace('a < 0.004', 'a < 0.5');
+    mat.depthWrite = false;
+    mesh.renderOrder = cloud ? SOLID_ORDER - 0.5 : SOLID_ORDER;
+    const depth = new THREE.InstancedMesh(mesh.geometry, own, 0);
+    depth.instanceMatrix = mesh.instanceMatrix;
+    depth.instanceColor = mesh.instanceColor;
+    depth.renderOrder = DEPTH_ORDER;
+    depth.visible = false;
+    depth.frustumCulled = false;
+    depth.matrixAutoUpdate = false;
+    depth.userData.shared = true;
+    this.group.add(depth);
+    return depth;
   }
 
   // Claim a particle of `shape`, already live with default fields. Returns
@@ -675,6 +871,7 @@ export class FxPool {
       const lifeFrac = 1 - u;
       const fade = p.fadePow === 1 ? lifeFrac : Math.pow(lifeFrac, p.fadePow);
       let s = p.grow !== 0 ? Math.exp(p.grow * t) : 1;
+      if (p.swell !== 0) s *= 1 + p.swell * (1 - Math.exp(-p.swellRate * t));
       if (p.scaleFade) {
         const k = Math.min(1, lifeFrac / 0.35);
         s *= k * k * (3 - 2 * k);
@@ -711,7 +908,7 @@ export class FxPool {
         const o = idx * 16;
         arr[o] = c; arr[o + 1] = sn; arr[o + 2] = 0; arr[o + 3] = 0;
         arr[o + 4] = -sn; arr[o + 5] = c; arr[o + 6] = 0; arr[o + 7] = 0;
-        arr[o + 8] = 0; arr[o + 9] = 0; arr[o + 10] = 1; arr[o + 11] = 0;
+        arr[o + 8] = p.scaleFade ? p.alpha : p.alpha * fade; arr[o + 9] = p.hard; arr[o + 10] = 1; arr[o + 11] = 0;
         arr[o + 12] = tmpPos.x; arr[o + 13] = tmpPos.y; arr[o + 14] = tmpPos.z; arr[o + 15] = 1;
       } else {
         if (p.align) {
@@ -724,7 +921,11 @@ export class FxPool {
           }
         } else {
           tmpQuat.set(p.qx, p.qy, p.qz, p.qw);
-          if (p.spin !== 0) {
+          if (p.hinge !== 0) {
+            const h = t / p.hingeT;
+            const open = h < 1 ? h * h : 1 - 0.16 * Math.abs(Math.sin((h - 1) * 5)) * Math.exp(-(h - 1) * 3);
+            tmpQuat.premultiply(tmpQ2.setFromAxisAngle(tmpAxis.set(p.sax, p.say, p.saz), p.hinge * open));
+          } else if (p.spin !== 0) {
             tmpQ2.setFromAxisAngle(tmpAxis.set(p.sax, p.say, p.saz), p.bounce >= 0 ? p.ang : p.spin * t);
             tmpQuat.premultiply(tmpQ2);
           }
@@ -741,7 +942,7 @@ export class FxPool {
         g += (p.g2 - g) * ur;
         b += (p.b2 - b) * ur;
       }
-      const cf = p.scaleFade ? 1 : fade;
+      const cf = p.scaleFade || si === PUFF ? 1 : fade;
       col[idx * 3] = r * cf;
       col[idx * 3 + 1] = g * cf;
       col[idx * 3 + 2] = b * cf;
@@ -751,6 +952,11 @@ export class FxPool {
       const n = counts[si];
       mesh.count = n;
       mesh.visible = n > 0;
+      const depth = this.depths[si];
+      if (depth) {
+        depth.count = n;
+        depth.visible = n > 0;
+      }
       if (n === 0) continue;
       const im = mesh.instanceMatrix;
       im.clearUpdateRanges();
@@ -767,7 +973,7 @@ export class FxPool {
     for (const p of this.live) this.free.push(p);
     this.live.length = 0;
     this.liveByShape.fill(0);
-    for (const mesh of this.meshes) {
+    for (const mesh of this.group.children as THREE.InstancedMesh[]) {
       mesh.count = 0;
       mesh.visible = false;
     }
@@ -777,9 +983,10 @@ export class FxPool {
     this.clear();
     for (const mesh of this.meshes) {
       mesh.geometry.dispose();
-      (mesh.material as THREE.Material).dispose();
+      for (const m of [mesh.material].flat()) m.dispose();
       mesh.dispose();
     }
+    for (const depth of this.depths) (depth?.material as THREE.Material | undefined)?.dispose();
     this.group.clear();
   }
 }
@@ -859,6 +1066,7 @@ class SpritePool {
     s.delay = 0;
     s.noProx = false;
     s.r = s.g = s.b = 1;
+    s.mat.blending = THREE.AdditiveBlending;
     s.mat.map = map;
     s.mat.rotation = Math.random() * Math.PI * 2;
     s.sprite.visible = true;

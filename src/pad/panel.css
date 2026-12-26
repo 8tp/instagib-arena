@@ -1,0 +1,26 @@
+/* Our keyboard and our colors, at the bottom over whatever is there. */
+.pad-panel { position: fixed; inset: 0; z-index: 2147482000; display: grid; align-items: end; justify-items: center; background: linear-gradient(0deg, rgba(var(--k-ink-rgb), 0.92), rgba(var(--k-ink-rgb), 0.5) 58%, rgba(var(--k-ink-rgb), 0.12)); }
+.pad-kb { display: grid; gap: calc(12 * var(--u)); padding: 0 0 calc(36 * var(--u)); animation: pad-kb-in 150ms ease-out; }
+@keyframes pad-kb-in { from { transform: translateY(calc(26 * var(--u))); } }
+.pad-kb > div:not(.k-acts) { display: flex; gap: calc(9 * var(--u)); }
+.pad-kb .pad-kb-key { flex: none; width: calc(66 * var(--u)); min-height: calc(50 * var(--u)); padding: 0; font-size: calc(27 * var(--u)); }
+.pad-kb .pad-kb-key svg:not(.pad-key) { width: 1em; height: 1em; fill: currentColor; }
+.pad-kb .is-wide { width: calc(103.5 * var(--u)); gap: calc(8 * var(--u)); }
+.pad-kb .is-space { flex: 1; font-size: var(--k-label); }
+.pad-kb .is-done { width: calc(150 * var(--u)); font-size: var(--k-label); }
+.pad-kb .pad-kb-key .k-name { display: inline-flex; align-items: center; gap: calc(8 * var(--u)); }
+.pad-kb .pad-key { width: 1.25em; height: 1.25em; }
+.is-numbers > div:last-child .is-wide { flex: 1; width: auto; }
+.pad-kb-text { justify-self: center; display: flex; align-items: center; min-width: calc(320 * var(--u)); max-width: calc(740 * var(--u)); min-height: calc(58 * var(--u)); margin: 0 0 calc(8 * var(--u)); padding: 0 calc(18 * var(--u)); border-radius: var(--k-round); background: var(--k-paper); color: var(--k-ink); font: var(--k-bold) calc(32 * var(--u)) / 1 var(--k-font); white-space: pre; overflow: hidden; }
+.pad-kb-text[data-empty] > span { opacity: 0.45; order: 2; }
+.pad-kb-text > i { flex: none; width: calc(3 * var(--u)); height: 1em; margin-left: 1px; background: var(--k-yellow-lip); animation: pad-kb-caret 1s steps(1) infinite; }
+@keyframes pad-kb-caret { 50% { opacity: 0; } }
+
+.pad-mix { width: calc(620 * var(--u)); gap: calc(18 * var(--u)); }
+.pad-mix > .pad-mix-now { height: calc(84 * var(--u)); border-radius: var(--k-round); box-shadow: 0 var(--k-lip) 0 rgba(var(--k-ink-rgb), 0.8); }
+.pad-mix-row { display: grid; grid-template-columns: calc(110 * var(--u)) 1fr; align-items: center; font: var(--k-bold) var(--k-label) / 1 var(--k-font); }
+.pad-mix-row > input { appearance: none; width: 100%; height: calc(26 * var(--u)); margin: 0; border-radius: var(--k-round); background: var(--track); }
+.pad-mix-row > input::-webkit-slider-thumb { appearance: none; width: calc(20 * var(--u)); height: calc(42 * var(--u)); border: calc(4 * var(--u)) solid var(--k-paper); border-radius: var(--k-round); background: var(--dot); box-shadow: 0 calc(4 * var(--u)) 0 var(--k-paper-lip), 0 0 0 calc(2 * var(--u)) var(--k-ink); }
+.pad-mix-row > input::-moz-range-thumb { width: calc(12 * var(--u)); height: calc(34 * var(--u)); border: calc(4 * var(--u)) solid var(--k-paper); border-radius: var(--k-round); background: var(--dot); }
+.pad-mix > .k-acts { justify-content: center; }
+@media (prefers-reduced-motion: reduce) { .pad-kb, .pad-kb-text > i { animation: none; } }

@@ -1,6 +1,7 @@
 node_modules
 dist
 dist-wavedash
+dist-server
 data
 .git
 .github

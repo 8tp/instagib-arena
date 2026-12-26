@@ -1,0 +1,25 @@
+.cglyph {
+  display: block;
+  width: 1em;
+  height: 1em;
+}
+.medal {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  --ink: #24142e;
+}
+.medal-drop { fill: var(--ink); stroke: var(--ink); stroke-width: 2.2; stroke-linejoin: round; }
+.medal-body { fill: var(--m); stroke: var(--ink); stroke-width: 2.2; stroke-linejoin: round; }
+.medal-lip { fill: none; stroke: var(--hi); stroke-width: 1.8; stroke-linejoin: round; }
+.medal-glyph { color: var(--g); fill: var(--g); }
+.medal-1 { --m: #dd8a4c; --hi: #f5b27a; --g: #4a2114; --cut: #dd8a4c; }
+.medal-2 { --m: #bccad6; --hi: #eff5f9; --g: #2c3550; --cut: #bccad6; }
+.medal-3 { --m: #ffcb1f; --hi: #fff0a8; --g: #6a3205; --cut: #ffcb1f; }
+.medal-4 { --m: #3b2850; --hi: #8d6fb0; --g: #ffd95c; --cut: #3b2850; }
+.medal-off { --m: #0000; --hi: #0000; }
+.medal-off .medal-drop { fill: none; stroke: none; }
+/* Not earned: a flat shape in the text's own colour, so it shows on any page. */
+.medal-off .medal-body { fill: currentColor; stroke: none; opacity: 0.13; }
+.medal-off .medal-glyph { color: inherit; fill: currentColor; opacity: 0.38; --cut: #2b2438; }

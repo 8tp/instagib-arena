@@ -3,16 +3,22 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { WornHat } from './hats';
 import { WornGearCtor, wearLook, type GearLike } from '../economy/gear';
 import { lookKey } from '../economy/look';
-import type { Loadout } from './items/types';
+import type { Loadout, Look } from './items/types';
 import { CharacterAnimator } from './character-anim';
+import { emoteClip } from './emotes';
+import { applyFinishLook } from './look-runtime';
 import { Character, SKIN_PALETTE, skinColorFor } from './character/character';
+import { bodyOfLooks } from './character/robots/registry';
 import { attachRailgun, disposeRailgun, type AttachedRailgun } from './character/gun';
+import { wearCloseHands } from './character/close-hands';
 import { RAIL_COOLDOWN } from './constants';
 import { dyeById } from './dyes';
-import { EffectsManager } from './effects';
+import { EffectsManager, evenLight } from './effects';
 import { getFxContext } from './fx-pool';
 import { buildRailgun, type RailgunModel } from './weapon-model';
 import { customGun } from './gun/custom/registry';
+import { coilMarks } from './gun/coil-marks';
+import { large } from './shine';
 import {
   emoteById,
   railColorById,
@@ -75,6 +81,8 @@ export type PreviewCosmetics = {
   // shows them on the gun's counter module. null/absent = no counter.
   trackedKills?: number | null;
 };
+
+const marksOn = (c: PreviewCosmetics): number => coilMarks((c.looks as { mark?: Look } | undefined)?.mark);
 
 export type PreviewOptions = {
   lowSpec?: boolean; // no MSAA, 1× pixel ratio
@@ -387,7 +395,7 @@ export class CharacterPreview {
     }
     // The watermark font may still be loading; redraw once it lands.
     try {
-      void document.fonts?.load('700 100px "Chakra Petch"').then(() => this.drawBackdrop(true));
+      void document.fonts?.load('800 100px "Sofia Sans Condensed"').then(() => this.drawBackdrop(true));
     } catch {
       /* no font loading API */
     }
@@ -442,7 +450,7 @@ export class CharacterPreview {
       const label = this.bgLabel.toUpperCase();
       const narrow = cw < 600;
       const size = Math.min(140, (0.88 * cw) / (Math.max(4, label.length) * 0.66)) * dpr;
-      ctx.font = `700 ${size.toFixed(1)}px "Chakra Petch", "Geist", system-ui, sans-serif`;
+      ctx.font = `700 ${size.toFixed(1)}px "Sofia Sans Condensed", system-ui, sans-serif`;
       ctx.textBaseline = 'top';
       ctx.lineWidth = Math.max(1, dpr);
       ctx.strokeStyle = 'rgba(255,255,255,0.07)';
@@ -467,12 +475,14 @@ export class CharacterPreview {
   private applySkin() {
     const ch = this.character;
     if (!ch) return;
-    const skin = skinColorFor(this.cos.skinSeed || savedName() || 'you');
+    void ch.setBody(bodyOfLooks(this.cos.looks));
+    const who = this.cos.skinSeed || savedName() || 'you';
+    const skin = skinColorFor(who);
     const dyeId = this.cos.looks?.dye?.d ?? '';
-    const key = `${skin}|${dyeId}`;
+    const key = `${who}|${dyeId}`;
     if (key === this.skinKey) return;
     this.skinKey = key;
-    ch.wearDye(dyeById(dyeId), skin);
+    ch.wearDye(dyeById(dyeId), skin, who);
   }
 
   private buildCharacter() {
@@ -480,11 +490,12 @@ export class CharacterPreview {
     this.character = ch;
     this.applySkin();
     this.subject.add(ch.root);
+    void wearCloseHands(ch);
     this.anim = new CharacterAnimator(ch, { driveYaw: false, holdGun: false });
     this.hat = new WornHat(ch.sockets.headTop);
     if (WornGearCtor) {
       // Wearable builders own hat / face / back (and the unusual on the hat).
-      this.gear = new WornGearCtor(ch);
+      this.gear = new WornGearCtor(ch, { close: true });
       this.syncGear(undefined);
     } else {
       void this.hat.setHat(this.cos.hatId).then(() => this.measureHat());
@@ -506,7 +517,7 @@ export class CharacterPreview {
 
   private ensureDummy() {
     if (this.dummy) return;
-    const mine = skinColorFor(this.cos.skinSeed || savedName() || 'you');
+    const mine = dyeById(this.cos.looks?.dye?.d)?.a ?? skinColorFor(this.cos.skinSeed || savedName() || 'you');
     // A contrasting "training bot" skin.
     const skin = mine === '#ff6873' || mine === '#ff6b4e' ? SKIN_PALETTE[4] : '#ff6873';
     const d = new Character({ colorHex: skin });
@@ -518,8 +529,10 @@ export class CharacterPreview {
 
   private ensureGun() {
     const finish = railgunFinishById(this.cos.railgunFinish).data;
+    const marks = marksOn(this.cos);
     if (this.gun) {
       this.gun.setStrangeKills(this.cos.trackedKills ?? null);
+      this.gun.setMarks(marks);
       if (this.gunFinish === this.cos.railgunFinish) return;
       // Same model → recolour in place (uniforms). A different custom model
       // (Wyrmfang, Reaper… — finish.model) changes the gun's SHAPE, which
@@ -538,6 +551,7 @@ export class CharacterPreview {
     this.gunFinish = this.cos.railgunFinish;
     g.setLowSpec(this.lowSpec);
     g.setStrangeKills(this.cos.trackedKills ?? null);
+    g.setMarks(marks);
     // Centre the ~1.33 m gun on the pivot (grip origin sits ~0.23 m behind centre).
     g.group.position.set(0, 0, 0.23);
     this.gunPivot.add(g.group);
@@ -554,10 +568,10 @@ export class CharacterPreview {
     this.gunFinish = '';
   }
 
-  // The emote wants the railgun in hand (flourish) → attach/detach/reskin it.
+  // The emote is played with the railgun in hand → attach/detach/reskin it.
   private syncEmoteGun(kind: EmoteKind | null) {
     if (!this.character) return;
-    const wants = kind === 'flourish';
+    const wants = !!kind && emoteClip(kind).gun;
     if (wants && !this.emoteGun) {
       this.emoteGun = attachRailgun(this.character, railgunFinishById(this.cos.railgunFinish).data);
       this.emoteGunFinish = this.cos.railgunFinish;
@@ -569,6 +583,7 @@ export class CharacterPreview {
       this.emoteGun = null;
       this.emoteGunFinish = '';
     }
+    if (this.emoteGun) applyFinishLook(this.emoteGun, this.cos.looks?.finish);
   }
 
   // ── View switching ─────────────────────────────────────────────────────────
@@ -640,6 +655,7 @@ export class CharacterPreview {
       this.syncEmoteGun(kind);
     }
     if ((cos.trackedKills ?? null) !== (prev.trackedKills ?? null)) this.gun?.setStrangeKills(cos.trackedKills ?? null);
+    this.gun?.setMarks(marksOn(cos));
     if (cos.railgunFinish !== prev.railgunFinish) {
       // The bug this fixes: a finish change used to leave the old gun on show.
       if (this.gun) this.ensureGun(); // recolour in place (kept while hidden)
@@ -905,7 +921,7 @@ export class CharacterPreview {
       this.last = now;
       this.t += dt;
       this.step(dt);
-      this.renderer.render(this.scene, this.camera);
+      large(() => this.renderer.render(this.scene, this.camera));
       this.raf = requestAnimationFrame(tick);
     };
     this.raf = requestAnimationFrame(tick);
@@ -940,10 +956,9 @@ export class CharacterPreview {
       const rc = railColorById(this.cos.railColor).data;
       const start = _v.set(-6.5, 1.75, 4.8);
       const hit = _v2.set(0, 1.22, 0);
-      getFxContext(this.scene).beams.spawn(start, hit, rc.core, rc.helix, false, { mode: railColorById(this.cos.railColor).mode, impact: true });
-      // As in-game: the burst (in the victim's colour), then the death.
-      if (this.cos.reducedEffects) this.effects.spawnHitFlash(this.scene, CHEST, 0x9be8ff);
-      else this.effects.spawnKillBurst(this.scene, CHEST, false, this.cos.killEffect, this.dummy?.getColor(new THREE.Color()) ?? null);
+      getFxContext(this.scene).beams.spawn(start, hit, rc.core, rc.helix, false, { mode: railColorById(this.cos.railColor).mode });
+      // As in-game: the burst (in the killer's rail colour), then the death.
+      this.effects.spawnKillBurst(this.scene, CHEST, false, this.cos.killEffect, evenLight(new THREE.Color(rc.helix)));
       this.dummyAnim.die({ y: 0 }, this.cos.killEffect);
       this.finisherPhase = 'dead';
       this.loopT = 0;

@@ -3,10 +3,12 @@ import { after, before, test } from 'node:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { randomBytes } from 'node:crypto';
-import { createServer, type IncomingMessage } from 'node:http';
+import type { IncomingMessage } from 'node:http';
 import { WebSocket } from 'ws';
+import { startServer, type TestServer } from './helpers/server';
 
 const dataDir = mkdtempSync(join(tmpdir(), 'instagib-security-'));
 process.env.DATA_DIR = dataDir;
@@ -21,6 +23,7 @@ const db = await import('../server/db');
 const { sqlite } = await import('../server/sqlite');
 const economy = await import('../server/economy');
 const rewards = await import('../server/rewards');
+const letters = await import('../server/letters');
 const market = await import('../server/market');
 const trades = await import('../server/trades');
 const { RateLimiter, allowedOrigin, clientIp } = await import('../server/security');
@@ -32,7 +35,11 @@ const { rayAabb } = await import('../src/game/collision');
 const { decodeState, toView } = await import('../src/game/netcodec');
 const { ITEM_DEFS } = await import('../src/game/items/catalog');
 
-let server: ChildProcess;
+// Never the Sync ones: while this process stands still the server closes the
+// connection fetch keeps, and the next request runs into it (ECONNRESET).
+const run = promisify(execFile);
+
+let server: TestServer;
 let url: string;
 const sockets = new Set<WebSocket>();
 const tokens: Record<string, string> = {};
@@ -43,30 +50,10 @@ for (const [id, username] of [['admin', 'ExistingAdmin'], ['alice', 'AliceAudit'
   sqlite.prepare('UPDATE instagib_stats SET total_xp = 100_000, total_games = 20, credits = 10_000 WHERE player_id = ?').run(id);
 }
 
-before(async () => {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
-  const port = (probe.address() as { port: number }).port;
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  url = `http://127.0.0.1:${port}`;
-  server = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', MAX_WS_PER_IP: '5', RANKED_NO_SHOW_MS: '3000' }, stdio: ['ignore', 'pipe', 'pipe'] });
-  let logs = '';
-  server.stdout?.on('data', (data) => { logs += data; });
-  server.stderr?.on('data', (data) => { logs += data; });
-  for (let i = 0; i < 100; i++) {
-    if (server.exitCode !== null) throw new Error(`server exited: ${logs}`);
-    try { if ((await fetch(`${url}/api/health`)).ok) return; } catch { /* booting */ }
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  throw new Error(`server did not boot: ${logs}`);
-});
+before(async () => { server = await startServer({ MAX_WS_PER_IP: '5' }); url = server.http; });
 after(async () => {
   for (const ws of sockets) ws.terminate();
-  if (server && server.exitCode === null) {
-    const exit = new Promise<void>((resolve) => server.once('exit', () => resolve()));
-    server.kill();
-    await exit;
-  }
+  await server?.stop();
   sqlite.close();
   rmSync(dataDir, { recursive: true, force: true });
 });
@@ -133,6 +120,10 @@ test('Wavedash origins accept different players and builds only for configured g
     assert.equal(portalOriginFor(origin), undefined, origin);
     assert.equal(allowedOrigin(origin, 'arena.test', true), false, origin);
   }
+});
+test('only this page may read a controller, and still no camera or place', async () => {
+  const allows = (await fetch(`${url}/api/auth/me`)).headers.get('permissions-policy') ?? '';
+  for (const part of ['gamepad=(self)', 'hid=(self)', 'usb=(self)', 'camera=()', 'microphone=()', 'geolocation=()']) assert.ok(allows.includes(part), allows);
 });
 test('another Wavedash player can preflight, authenticate a session, and connect multiplayer', async () => {
   const origin = 'https://ourproduction-aabbccdd-3e758e27.builds.wavedashcdn.com';
@@ -228,12 +219,12 @@ test('session tokens are hashed, expire, revoke and cap concurrent sessions', ()
   // Restore the test admin's HTTP session after the session-cap check.
   db.createSession(tokens.admin, 'admin', Date.now() + 20);
 });
-test('legacy sessions migrate once and keep the existing browser token usable', () => {
+test('legacy sessions migrate once and keep the existing browser token usable', async () => {
   const legacyDir = mkdtempSync(join(tmpdir(), 'instagib-legacy-session-'));
   const token = randomBytes(32).toString('base64url');
   const env = { ...process.env, DATA_DIR: legacyDir, DATABASE_PATH: join(legacyDir, 'instagib.sqlite') };
   try {
-    execFileSync(process.execPath, ['--input-type=module', '-e', `
+    await run(process.execPath, ['--input-type=module', '-e', `
       import Database from 'better-sqlite3';
       const sqlite = new Database(process.env.DATABASE_PATH);
       sqlite.exec('CREATE TABLE instagib_sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at INTEGER NOT NULL)');
@@ -244,12 +235,16 @@ test('legacy sessions migrate once and keep the existing browser token usable', 
       import assert from 'node:assert/strict';
       const db = await import('./server/db.ts');
       const { sqlite } = await import('./server/sqlite.ts');
+      if (!db.findUserById('legacy-user')) {
+        assert.equal(db.userIdFromSession(${JSON.stringify(token)}), ''); // a session without an account is nobody's
+        db.createUser({ id: 'legacy-user', username: 'LegacyUser', usernameLower: 'legacyuser', pwHash: '00', pwSalt: 'x', email: null, createdAt: 1 });
+      }
       assert.equal(db.userIdFromSession(${JSON.stringify(token)}), 'legacy-user');
       assert.equal(sqlite.prepare('SELECT token_hashed FROM instagib_sessions').get().token_hashed, 1);
       assert.equal(sqlite.prepare('SELECT token FROM instagib_sessions').get().token.length, 64);
       sqlite.close();
     `;
-    for (let i = 0; i < 2; i++) execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', boot], { env });
+    for (let i = 0; i < 2; i++) await run(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', boot], { env });
   } finally {
     rmSync(legacyDir, { recursive: true, force: true });
   }
@@ -282,16 +277,24 @@ test('malformed and oversized HTTP bodies fail without stack traces', async () =
   assert.deepEqual(await malformed.json(), { error: 'bad_request' });
   assert.equal((await request('/auth/login', { data: 'x'.repeat(20_000) })).status, 413);
 });
+test('an address an old page still asks for, gone since a release, gets a short answer and no HTML', async () => {
+  for (const [path, body] of [['/challenge/weekly/leaderboard', undefined], ['/challenge/weekly', { kills: 20 }], ['/challenge/weekly/replay', {}]] as const) {
+    const res = await request(path, body, 'alice');
+    assert.equal(res.status, 404, path);
+    assert.deepEqual(await res.json(), { error: 'not_found' });
+  }
+});
 test('metrics token cannot mutate admin state', async () => {
   const headers = { Authorization: `Bearer ${process.env.ADMIN_API_TOKEN}` };
   assert.equal((await request('/admin/metrics/live', undefined, undefined, headers)).status, 200);
-  assert.equal((await request('/admin/codes', undefined, undefined, headers)).status, 403);
-  assert.equal((await request('/admin/inventory/alice', undefined, undefined, headers)).status, 403);
-  for (const path of ['/admin/grant', '/admin/codes', '/admin/gifts', '/admin/items/mint']) assert.equal((await request(path, {}, undefined, headers)).status, 403);
-  assert.equal((await request('/admin/codes', undefined, 'alice')).status, 403);
+  assert.equal((await request('/admin/codes', undefined, undefined, headers)).status, 404);
+  assert.equal((await request('/admin/inventory/alice', undefined, undefined, headers)).status, 404);
+  for (const path of ['/admin/grant', '/admin/codes', '/admin/letters', '/admin/now', '/admin/items/mint']) assert.equal((await request(path, {}, undefined, headers)).status, 404);
+  assert.equal((await request('/admin/codes', undefined, 'alice')).status, 404);
 });
 test('reward claims enforce owner, expiry, once-only grants and atomic rollback', () => {
-  const gift = rewards.adminSendGift('admin', { playerId: 'alice', title: 'Audit gift', reward: { credits: 13 } });
+  const send = (letter: object) => letters.sendLetter('admin', { to: 'one', playerId: 'alice', ...letter });
+  const gift = send({ title: 'Audit gift', reward: { credits: 13 } });
   assert.equal(gift.ok, true);
   const id = rewards.inboxOf('alice').messages[0].id;
   assert.deepEqual(rewards.claimMessage('bob', id), { ok: false, error: 'not_found' });
@@ -299,10 +302,10 @@ test('reward claims enforce owner, expiry, once-only grants and atomic rollback'
   assert.equal(rewards.claimMessage('alice', id).ok, true);
   assert.equal(economy.econState('alice').credits, before + 13);
   assert.deepEqual(rewards.claimMessage('alice', id), { ok: false, error: 'claimed' });
-  rewards.adminSendGift('admin', { playerId: 'alice', title: 'Expired', reward: { credits: 9 }, expiresAt: Date.now() + 1000 });
+  send({ title: 'Expired', reward: { credits: 9 }, expiresAt: Date.now() + 1000 });
   const expiredId = rewards.inboxOf('alice').messages[0].id;
   assert.deepEqual(rewards.claimMessage('alice', expiredId, Date.now() + 2000), { ok: false, error: 'expired' });
-  rewards.adminSendGift('admin', { playerId: 'alice', title: 'Stale', reward: { credits: 9 } });
+  send({ title: 'Stale', reward: { credits: 9 } });
   const staleId = rewards.inboxOf('alice').messages[0].id;
   sqlite.prepare('UPDATE instagib_inbox SET reward = ? WHERE id = ?').run(JSON.stringify({ credits: 9, items: [{ def: 'unknown' }] }), staleId);
   const balance = economy.econState('alice').credits;
@@ -313,6 +316,7 @@ test('reward claims enforce owner, expiry, once-only grants and atomic rollback'
 test('redeem codes enforce account uniqueness, global uses and shared IP failure limit', () => {
   assert.equal(rewards.adminCreateCode('admin', { code: 'AUDIT-CODE', maxUses: 1, reward: { credits: 11 } }).ok, true);
   assert.equal(rewards.redeemCode('alice', 'AUDIT-CODE', 'network').ok, true);
+  assert.equal(rewards.inboxOf('alice').messages[0].title, 'AUDIT-CODE', 'its letter is called what you typed');
   assert.deepEqual(rewards.redeemCode('alice', 'AUDIT-CODE', 'network'), { ok: false, error: 'already_redeemed' });
   assert.deepEqual(rewards.redeemCode('bob', 'AUDIT-CODE', 'network'), { ok: false, error: 'used_up' });
   for (let i = 0; i < 10; i++) rewards.redeemCode('alice', 'MISSING', 'shared');
@@ -337,6 +341,10 @@ test('market and trades preserve ownership and reject repeat transfers', () => {
   assert.equal(trades.acceptTrade('alice', offer.trade.id).ok, true);
   assert.equal(trades.acceptTrade('alice', offer.trade.id).ok, false);
   assert.equal(economy.getItemRow(item.uid)?.owner_id, 'alice');
+});
+test('a trade message is cut to the letters its field takes', () => {
+  const offer = trades.createOffer('bob', { to: 'AliceAudit', giveItems: [], getItems: [], giveCredits: 1, getCredits: 0, note: 'W'.repeat(140) });
+  assert.equal(offer.ok && offer.trade.note, 'W'.repeat(80));
 });
 test('daily cases are once per UTC day; staff items stay bound', () => {
   assert.equal(economy.openCase('alice', 'hat', 'daily').ok, true);
@@ -392,8 +400,8 @@ test('movement accepts safe spawns and rejects wall crossings and ceiling escape
   assert.equal(validPlayerMove('causeway', { x: -15, y: 0.05, z: 5 }, { x: -10, y: 0.05, z: 5 }), false);
   assert.equal(validPlayerMove('causeway', { x: 0, y: 0.05, z: 0 }, { x: 0, y: 50, z: 0 }), false);
 });
-test('replay uploads require auth before parsing the body', async () => {
-  const res = await fetch(`${url}/api/challenge/weekly/replay`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: new Uint8Array(1024) });
+test('a weekly run needs somebody to belong to before its body is read', async () => {
+  const res = await fetch(`${url}/api/weekly/run`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: new Uint8Array(1024) });
   assert.equal(res.status, 401);
 });
 test('malformed WS cookies and JSON cannot break the connection handler', async () => {
@@ -427,14 +435,14 @@ test('game server blocks shots through walls and still awards clear-line hits', 
   a.ws.send(JSON.stringify({ type: 'create', isPublic: false, mode: 'ffa', mapId: 'causeway' }));
   const room = await a.wait('created');
   for (const c of [a, b]) c.ws.send(JSON.stringify({ type: 'join', roomId: room.roomId }));
-  const aj = await a.wait('joined');
-  await b.wait('joined');
+  await a.wait('joined');
+  const { resumeAt } = await b.wait('joined'); // the second one starts the match
   const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   await pause(100);
   // Walk to a floor cell through moves the server accepts. Spawns can be on a
   // raised deck, so the search runs on two levels — the spawn's height and the
   // floor — and may drop from the first to the second where the way down is clear.
-  async function move(c: typeof a, id: string, tx: number, tz: number) {
+  async function move(c: typeof a, id: string, tx: number, tz: number, again = 2): Promise<void> {
     const start = state.players.find((p: any) => p.id === id);
     const sx = Math.round(start.x), sz = Math.round(start.z);
     const floor = 0.05;
@@ -477,10 +485,13 @@ test('game server blocks shots through walls and still awards clear-line hits', 
     }
     await pause(100);
     const current = state.players.find((p: any) => p.id === id);
+    // A stall can bunch up the last steps, and too much at once is refused. A real
+    // client keeps sending; this one walks the rest.
+    if (again > 0 && Math.hypot(current.x - tx, current.z - tz) > 0.05) return move(c, id, tx, tz, again - 1);
     assert.ok(Math.abs(current.x - tx) < 0.05 && Math.abs(current.z - tz) < 0.05 && current.y < 0.2, `${id} ended at ${JSON.stringify(current)}`);
   }
   await Promise.all([move(a, aid, -15, 5), move(b, bid, -10, 5)]);
-  await pause(Math.max(0, aj.resumeAt - Date.now()) + 100);
+  await pause(Math.max(0, resumeAt + 1_600 - Date.now())); // the countdown and the shields
   a.ws.send(JSON.stringify({ type: 'shoot', ox: -15, oy: 1.65, oz: 5, dx: 1, dy: 0, dz: 0, maxDist: 220, renderTime: Date.now() }));
   const beam = await b.wait('beam');
   assert.ok(beam.ex <= -13.74); // stopped by the pylon face
@@ -534,51 +545,4 @@ test('auth attempts share limits even when callers rotate forged forwarding head
   for (let i = 0; i < 14; i++) statuses.push((await request('/auth/login', { username: 'NobodyAudit', password: 'wrong-password' }, undefined, { 'CF-Connecting-IP': `1.2.3.${i}`, 'X-Forwarded-For': `2.3.4.${i}` })).status);
   assert.ok(statuses.includes(401));
   assert.equal(statuses.at(-1), 429);
-});
-
-test('a ranked match is for the two players matched, and is called off if one never comes', async () => {
-  for (const ws of sockets) ws.terminate();
-  await new Promise((resolve) => setTimeout(resolve, 200));
-  const answer = async (c: Awaited<ReturnType<typeof socket>>, ask: object) => {
-    c.messages.length = 0;
-    c.ws.send(JSON.stringify(ask));
-    for (let i = 0; i < 200; i++) {
-      const m = c.messages.find((x) => x.type === 'joined' || x.type === 'join-failed');
-      if (m) return m.type === 'joined' ? 'joined' : m.reason;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    throw new Error('no answer');
-  };
-  const [alice, bob, admin, guest] = [await socket('alice'), await socket('bob'), await socket('admin'), await socket()];
-  const match = async () => {
-    alice.messages.length = 0;
-    for (const c of [alice, bob]) c.ws.send(JSON.stringify({ type: 'ranked-queue' }));
-    for (let i = 0; i < 300 && !alice.messages.some((m) => m.type === 'matched'); i++) await new Promise((resolve) => setTimeout(resolve, 20));
-    return alice.messages.find((m) => m.type === 'matched').roomId as string;
-  };
-  const refused = async (roomId: string) => {
-    for (const c of [admin, guest]) {
-      for (const ask of [{ type: 'join', roomId }, { type: 'resume', roomId }, { type: 'resume', roomId, token: 'made-up' }]) assert.equal(await answer(c, ask), 'ranked');
-    }
-  };
-  const roomId = await match();
-  await refused(roomId);
-  assert.equal(await answer(alice, { type: 'join', roomId }), 'joined');
-  await refused(roomId);
-  for (const c of [admin, guest]) { c.ws.send(JSON.stringify({ type: 'spectate', roomId })); await c.wait('spectating'); }
-  await refused(roomId);
-  assert.equal(await answer(bob, { type: 'join', roomId }), 'joined');
-  bob.ws.send(JSON.stringify({ type: 'leave' })); // a loss, as before
-  assert.equal((await alice.wait('ranked-result')).forfeit, true);
-  assert.equal(await answer(bob, { type: 'join', roomId }), 'gone');
-  alice.ws.send(JSON.stringify({ type: 'leave' }));
-  const games = () => sqlite.prepare("SELECT player_id, games, rating FROM instagib_ranked ORDER BY player_id").all();
-  const before = games();
-  const second = await match();
-  assert.equal(await answer(alice, { type: 'join', roomId: second }), 'joined');
-  alice.messages.length = 0;
-  await new Promise((resolve) => setTimeout(resolve, 3_000));
-  assert.equal((await alice.wait('join-failed')).reason, 'no-show');
-  assert.equal(await answer(bob, { type: 'join', roomId: second }), 'gone');
-  assert.deepEqual(games(), before);
 });

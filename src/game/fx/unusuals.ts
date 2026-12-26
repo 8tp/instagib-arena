@@ -59,7 +59,7 @@ const LAYOUTS: Record<EffectKind, Layout> = {
   halo: { count: 0, roles: [[0, 24], [1, 4], [2, 12]], ribbons: [1, 49] }, // band glow, glints, dust
   storm: { count: 0, roles: [[0, 18], [1, 3]], cloud: 13, ribbons: [2, 9] }, // rain, inner glow
   plasma: { count: 0, roles: [[0, 3], [1, 4], [2, 24]], ribbons: [10, 49] }, // core, arc ends, sparks; 4 arcs + 4 forks + 2 shells
-  prism: { count: 0, roles: [[0, 16], [1, 8], [2, 2]], ribbons: [2, 28] }, // beads, glints, apex; helix ribbons
+  prism: { count: 0, roles: [[0, 16], [1, 8]], ribbons: [2, 65] }, // beads, glints; two strands braided round a ring
   galaxy: { count: 0, roles: [[0, 3], [1, 48], [2, 10]] }, // core, arm stars, dust
   ghostfire: { count: 0, roles: [[0, 2], [1, 10]], ribbons: [5, 16] }, // cold core, soul lights; curling tendrils
   hearts: { count: 0, roles: [[0, 8], [1, 28], [2, 6]] }, // hearts, pop sparkles, motes
@@ -69,7 +69,7 @@ const LAYOUTS: Record<EffectKind, Layout> = {
   frostbite: { count: 0, roles: [[0, 6], [1, 20], [2, 5], [3, 4]], ribbons: [2, 49] }, // shards, snow, mist, glints; crystal crown + band
   voidrift: { count: 0, roles: [[0, 26], [1, 8]], cloud: 4, ribbons: [4, 33] }, // inflow motes, rim glows; dark core; ring, halo, 2 tendrils
   fireflies: { count: 0, roles: [[0, 9], [1, 9], [2, 8]] }, // flies, glows, pollen
-  cosmic: { count: 0, roles: [[0, 8], [1, 6], [2, 12], [3, 1]], ribbons: [2, 12] }, // stars, apex + nebula, dust, shooting star; constellation + trail
+  cosmic: { count: 0, roles: [[0, 1], [1, 10]], cloud: 2, ribbons: [2, 41] }, // planet glow, star dust; planet + moon; orbit line, planet ring
   lightning: { count: 0, roles: [[0, 3], [1, 4], [2, 14]], ribbons: [8, 9] }, // core, bolt tips, sparks; 4 bolts + 4 forks
   sakura: { count: 0, roles: [[0, 22], [1, 3], [2, 3]] }, // petals, haze, glints
 };
@@ -82,17 +82,22 @@ const FIRE_EMBERS: FirePalette = { c: [2.1, 1.55, 0.6, 1.7, 0.55, 0.07, 0.5, 0.0
 // Fairness: kinds that sit right at the head are dimmed, and every crown fades
 // to nothing with distance (near, far metres) so no wearer is a beacon; the
 // bright "beacon" kinds fade earlier.
-const KIND_GAIN: Partial<Record<EffectKind, number>> = { storm: 0.7, voidrift: 0.65, bubbles: 0.7, aura: 0.65, sunbeams: 0.75, cosmic: 0.75, halo: 0.9 };
-const FAR_FADE: Partial<Record<EffectKind, readonly [number, number]>> = { sunbeams: [10, 24], aura: [10, 24], cosmic: [10, 24], voidrift: [14, 28], storm: [14, 28] };
+const KIND_GAIN: Partial<Record<EffectKind, number>> = { storm: 0.7, voidrift: 0.65, bubbles: 0.7, aura: 0.65, sunbeams: 0.75, halo: 0.9 };
+const FAR_FADE: Partial<Record<EffectKind, readonly [number, number]>> = { sunbeams: [10, 24], aura: [10, 24], cosmic: [14, 28], voidrift: [14, 28], storm: [14, 28] };
 // Extra lift (m) above the crown so the effect never sits on the face.
 const KIND_LIFT: Partial<Record<EffectKind, number>> = { storm: 0.03, voidrift: 0.04, bubbles: 0.02, aura: 0.05 };
 
-// How much each kind's particles dim what's behind them (0 = pure additive).
+// How much each kind covers what is behind it (0 = only adds light, which a
+// bright wall swallows). `ribbon` is the same for its strips.
 const OCCLUDE: Record<EffectKind, number> = {
-  embers: 0.5, aura: 0.3, orbit: 0.4, halo: 0.2, storm: 0.25, plasma: 0.2,
-  prism: 0.2, galaxy: 0.45, ghostfire: 0.5, hearts: 0.7, binary: 0.45,
-  sunbeams: 0.15, bubbles: 0.3, frostbite: 0.35, voidrift: 0.4, fireflies: 0.35, cosmic: 0.3, lightning: 0.2, sakura: 0.6,
+  embers: 0.8, aura: 0.7, orbit: 0.75, halo: 0.6, storm: 0.6, plasma: 0.75,
+  prism: 0.8, galaxy: 0.95, ghostfire: 0.8, hearts: 0.95, binary: 0.85,
+  sunbeams: 0.7, bubbles: 0.85, frostbite: 0.8, voidrift: 0.8, fireflies: 0.75, cosmic: 0.7, lightning: 0.75, sakura: 0.95,
 };
+const RIBBON_OCCLUDE = 0.9;
+// Free particles that belong over the head (hearts, bubbles, petals) ride along
+// with this much of its movement; the rest is their trail.
+const CARRY = 0.7;
 
 const HEART_COLS: readonly (readonly [number, number, number])[] = [
   [1.0, 0.26, 0.52],
@@ -130,6 +135,10 @@ export class UnusualEffect {
   private evx = 0;
   private evy = 0;
   private evz = 0;
+  // The head's movement this frame (0 on a teleport).
+  private mx = 0;
+  private my = 0;
+  private mz = 0;
   private hasPrev = false;
   private stale = false; // parked while not rendered
   private lastSeen = 0;
@@ -140,6 +149,7 @@ export class UnusualEffect {
   private ghostFlick = 1;
   // Last viewing camera (galaxy leans toward it).
   private camX = 0;
+  private camY = 1.7;
   private camZ = 5;
   // Last world position written by lw().
   private wx = 0;
@@ -212,7 +222,7 @@ export class UnusualEffect {
     }
     this.group.add(this.f.points);
     if (layout.ribbons) {
-      this.rib = new RibbonBatch(layout.ribbons[0], layout.ribbons[1], 1.6);
+      this.rib = new RibbonBatch(layout.ribbons[0], layout.ribbons[1], 2, RIBBON_OCCLUDE);
       this.rib.mesh.matrixAutoUpdate = false;
       this.rib.mesh.matrixWorldAutoUpdate = false;
       this.group.add(this.rib.mesh);
@@ -226,6 +236,7 @@ export class UnusualEffect {
       const d = Math.max(0.1, Math.hypot(ce[12] - this.ox, ce[13] - this.oy, ce[14] - this.oz));
       const p11 = (camera as THREE.PerspectiveCamera).projectionMatrix.elements[5];
       this.camX = ce[12];
+      this.camY = ce[13];
       this.camZ = ce[14];
       const ppm = (p11 * vh * 0.5) / d;
       this.u.uViewH.value = vh;
@@ -267,7 +278,7 @@ export class UnusualEffect {
         else if (p.k === 2) p.rank = ((Math.floor(p.a / 5) + 0.6) * GOLDEN) % 1;
       }
     } else if (this.kind === 'prism') {
-      for (const p of ps) if (p.k === 0) p.rank = ((p.a % 22) * GOLDEN + 0.1) % 1;
+      for (const p of ps) if (p.k === 0) p.rank = ((p.a % 8) * GOLDEN + 0.1) % 1;
     }
     if (this.kind === 'aura') {
       for (const p of ps) if (p.k === 2) p.rank = 0; // the five tip stars always show
@@ -277,11 +288,10 @@ export class UnusualEffect {
       if (
         (this.kind === 'galaxy' && p.k === 0) ||
         (this.kind === 'plasma' && p.k <= 1) ||
-        (this.kind === 'prism' && p.k === 2) ||
         (this.kind === 'sunbeams' && p.k === 0) ||
         (this.kind === 'voidrift' && p.k === 1) ||
         (this.kind === 'lightning' && (p.k === 0 || p.k === 1)) ||
-        (this.kind === 'cosmic' && (p.k === 0 || p.k === 1 || p.k === 3)) ||
+        (this.kind === 'cosmic' && p.k === 0) ||
         (this.kind === 'frostbite' && p.k === 0) ||
         (this.kind === 'fireflies' && p.k <= 1)
       ) p.rank = 0;
@@ -299,10 +309,12 @@ export class UnusualEffect {
     this.e = e;
     const nx = e[12], ny = e[13], nz = e[14];
     let teleport = false;
+    this.mx = this.my = this.mz = 0;
     if (this.hasPrev && dt > 0) {
       const dx = nx - this.ox, dy = ny - this.oy, dz = nz - this.oz;
       if (dx * dx + dy * dy + dz * dz > 2.5 * 2.5) teleport = true;
       else {
+        this.mx = dx; this.my = dy; this.mz = dz;
         const k = 1 - Math.exp(-12 * dt);
         this.evx += (dx / dt - this.evx) * k;
         this.evy += (dy / dt - this.evy) * k;
@@ -362,7 +374,7 @@ export class UnusualEffect {
       case 'frostbite': this.frostbite(dt, frac); break;
       case 'voidrift': this.voidrift(dt, frac, calm); break;
       case 'fireflies': this.fireflies(dt, frac); break;
-      case 'cosmic': this.cosmic(dt, frac, calm); break;
+      case 'cosmic': this.cosmic(frac); break;
       case 'lightning': this.lightning(dt, frac, calm); break;
       case 'sakura': this.sakura(dt, frac); break;
     }
@@ -417,6 +429,13 @@ export class UnusualEffect {
       p.y += p.vy * p.age;
       p.z += p.vz * p.age;
     } else p.age = 0;
+  }
+
+  // Take a free particle along with the head.
+  private carry(p: P) {
+    p.x += this.mx * CARRY;
+    p.y += this.my * CARRY;
+    p.z += this.mz * CARRY;
   }
 
   // ── Searing Embers: a hot bed of overlapping fire blobs with licking
@@ -892,23 +911,26 @@ export class UnusualEffect {
     }
   }
 
-  // ── Prismatic: a rainbow double helix (two ribbons) climbing into a cone,
-  // hues cycling along it, bright beads riding the strands, prismatic glints
-  // and a white apex star. ──
+  // ── Prismatic: two rainbow strands braided round a ring that floats level
+  // over the head, hues running along it, bright beads riding the strands and
+  // the odd glint. ──
   private prism(frac: number) {
     const t = this.t;
     const f = this.f;
     const rib = this.rib!;
     const P = rib.points;
+    const at = (u: number, strand: number) => {
+      const a = u * TAU + t * 0.5;
+      const w = u * TAU * 5 + t * 2.2 + strand * Math.PI;
+      const r = 0.17 + 0.03 * Math.cos(w);
+      this.lw(Math.cos(a) * r, 0.07 + 0.034 * Math.sin(w) + 0.03 * Math.cos(a), Math.sin(a) * r);
+    };
     for (let s = 0; s < 2; s++) {
       for (let j = 0; j < P; j++) {
         const u = j / (P - 1);
-        const ang = u * 10 + t * 1.7 + s * Math.PI;
-        const r = 0.2 * (1 - u * 0.62);
-        this.lw(Math.cos(ang) * r, -0.05 + u * 0.3, Math.sin(ang) * r);
-        const env = Math.pow(Math.sin(Math.PI * Math.min(1, u * 1.08)), 0.8);
-        const c = hsv((u * 1.1 + t * 0.2 + s * 0.5) % 1, 0.9, 1.7 * env);
-        rib.push(s, this.wx, this.wy, this.wz, c[0], c[1], c[2], 0.014 * (1 - 0.45 * u));
+        at(u, s);
+        const c = hsv((u * 2 + t * 0.15 + s * 0.5) % 1, 0.92, 1.7);
+        rib.push(s, this.wx, this.wy, this.wz, c[0], c[1], c[2], 0.014);
       }
     }
     for (let i = 0; i < this.ps.length; i++) {
@@ -916,28 +938,18 @@ export class UnusualEffect {
       if (!this.gate(p, i, frac)) continue;
       if (p.k === 0) {
         const strand = p.a < 8 ? 0 : 1;
-        const u = ((p.a % 8) / 8 + t * 0.3) % 1;
-        const ang = u * 10 + t * 1.7 + strand * Math.PI;
-        const r = 0.2 * (1 - u * 0.62);
-        this.lw(Math.cos(ang) * r, -0.05 + u * 0.3, Math.sin(ang) * r);
-        const c = hsv((u * 1.1 + t * 0.2 + strand * 0.5) % 1, 0.35, 2.3);
-        f.put(i, this.wx, this.wy, this.wz, c[0], c[1], c[2], Math.pow(Math.sin(Math.PI * u), 0.6), 0.036 * (1 - 0.35 * u), CELL.dot, 0);
-      } else if (p.k === 1) {
+        const u = ((p.a % 8) / 8 + t * 0.12) % 1;
+        at(u, strand);
+        const c = hsv((u * 2 + t * 0.15 + strand * 0.5) % 1, 0.45, 2.3);
+        f.put(i, this.wx, this.wy, this.wz, c[0], c[1], c[2], 1, 0.034, CELL.dot, 0);
+      } else {
         const sn = Math.sin(t * 2.1 + p.seed * 20);
         if (sn <= 0) { p.b = -1; f.hide(i); continue; }
         if (p.b < 0) p.b = rnd();
-        const u = (p.b + t * 0.3) % 1;
-        const ang = u * 10 + t * 1.7 + (p.a % 2) * Math.PI;
-        const r = 0.2 * (1 - u * 0.62);
-        this.lw(Math.cos(ang) * r, -0.05 + u * 0.3, Math.sin(ang) * r);
+        at((p.b + t * 0.12) % 1, p.a % 2);
         const fl = Math.pow(sn, 10);
         const c = hsv((p.seed + t * 0.2) % 1, 0.45, 2.6);
         f.put(i, this.wx, this.wy, this.wz, c[0], c[1], c[2], fl, 0.1 * (0.3 + 0.7 * fl), CELL.star, t * 2 + p.seed * 6);
-      } else {
-        this.lw(0, 0.27, 0);
-        const pulse = 0.75 + 0.25 * Math.sin(t * 5);
-        if (p.a === 0) f.put(i, this.wx, this.wy, this.wz, 2.3, 2.3, 2.3, pulse, 0.08, CELL.star, t * 1.5);
-        else f.put(i, this.wx, this.wy, this.wz, 0.5, 0.5, 0.6, pulse, 0.13, CELL.glow, 0);
       }
     }
   }
@@ -1070,13 +1082,14 @@ export class UnusualEffect {
       const p = ps[i];
       if (!this.gate(p, i, frac)) continue;
       if (p.k === 0) {
-        if (p.age < 0) { this.emit(p, 0.1, 0.0, 0.17, 0.08, 0.95, 0.35, 0.95, true); p.b = Math.floor(rnd() * 3); }
+        if (p.age < 0) { this.emit(p, 0.1, 0.0, 0.17, 0.08, 0.95, 0.35, 0.29, true); p.b = Math.floor(rnd() * 3); }
         p.age += dt;
         if (p.age >= p.life) {
           if (!calm) this.popHeart(p.x, p.y, p.z, p.b);
-          this.emit(p, 0.1, 0.0, 0.17, 0.08, 0.95, 0.35, 0.95, false);
+          this.emit(p, 0.1, 0.0, 0.17, 0.08, 0.95, 0.35, 0.29, false);
           p.b = Math.floor(rnd() * 3);
         }
+        this.carry(p);
         p.x += (p.vx + Math.sin(p.age * 3 + p.seed * 6) * 0.06) * dt;
         p.z += (p.vz + Math.cos(p.age * 2.6 + p.seed * 5) * 0.04) * dt;
         const d = Math.exp(-0.25 * dt);
@@ -1100,9 +1113,10 @@ export class UnusualEffect {
         const fr = p.age / p.life;
         f.put(i, p.x, p.y, p.z, 2.3, 1.4, 1.9, 1 - fr, 0.05 * (1 - 0.6 * fr), CELL.star, p.seed * 6 + t * 3);
       } else {
-        if (p.age < 0) this.emit(p, 0.12, 0.02, 0.1, 0.08, 1.0, 0.5, 0.95, true);
+        if (p.age < 0) this.emit(p, 0.12, 0.02, 0.1, 0.08, 1.0, 0.5, 0.29, true);
         p.age += dt;
-        if (p.age >= p.life) this.emit(p, 0.12, 0.02, 0.1, 0.08, 1.0, 0.5, 0.95, false);
+        if (p.age >= p.life) this.emit(p, 0.12, 0.02, 0.1, 0.08, 1.0, 0.5, 0.29, false);
+        this.carry(p);
         p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
         const fr = p.age / p.life;
         f.put(i, p.x, p.y, p.z, 1.2, 0.35, 0.7, Math.min(1, fr * 5) * (1 - fr) * 0.8, 0.04, CELL.glow, 0);
@@ -1259,14 +1273,15 @@ export class UnusualEffect {
       const p = this.ps[i];
       if (!this.gate(p, i, frac)) continue;
       if (p.k === 0) {
-        if (p.age < 0) this.emit(p, 0.11, 0.0, 0.14, 0.08, 1.5, 0.9, 0.9, true);
+        if (p.age < 0) this.emit(p, 0.11, 0.0, 0.14, 0.08, 1.5, 0.9, 0.28, true);
         p.age += dt;
         if (p.age >= p.life) {
           if (!calm) this.popBubble(p.x, p.y, p.z, p.seed);
-          this.emit(p, 0.11, 0.0, 0.14, 0.08, 1.5, 0.9, 0.9, false);
+          this.emit(p, 0.11, 0.0, 0.14, 0.08, 1.5, 0.9, 0.28, false);
         }
         const d = Math.exp(-0.6 * dt);
         p.vx *= d; p.vz *= d;
+        this.carry(p);
         p.x += (p.vx + Math.sin(p.age * 2.6 + p.seed * 30) * 0.05) * dt;
         p.z += (p.vz + Math.cos(p.age * 2.2 + p.seed * 25) * 0.05) * dt;
         p.y += p.vy * dt;
@@ -1274,7 +1289,7 @@ export class UnusualEffect {
         const popK = calm ? 0 : smooth(0.9, 1, fr);
         const size = (0.04 + 0.035 * p.seed) * smooth(0, 0.25, p.age) * (1 + 0.06 * Math.sin(p.age * 9 + p.seed * 20)) * (1 + popK * 0.4);
         const al = calm ? 1 - smooth(0.75, 1, fr) : 1 - popK;
-        const c = hsv((p.seed + p.age * 0.3) % 1, 0.42, 1.3);
+        const c = hsv((p.seed + p.age * 0.3) % 1, 0.62, 1.3);
         f.put(i, p.x, p.y, p.z, c[0], c[1], c[2], al * 0.95, size, CELL.bubble, 0);
       } else if (p.k === 1) {
         if (p.age < 0) { p.age = 1; p.life = 0; }
@@ -1490,82 +1505,52 @@ export class UnusualEffect {
     }
   }
 
-  // ── Cosmic Crown: a tiara of constellations — a zig-zag loop of bright
-  // stars joined by thin lines, a big apex star, nebula haze behind it,
-  // twinkling star dust and the odd shooting star. ──
-  private cosmic(dt: number, frac: number, calm: boolean) {
+  // ── Pocket Planet (id fx.cosmic): a small ringed planet and its moon going
+  // round the wearer's head on a thin orbit line, with a little star dust. ──
+  private cosmic(frac: number) {
     const t = this.t;
     const f = this.f;
     const rib = this.rib!;
-    const NS = 8;
-    const spin = t * 0.14;
-    // Constellation loop.
-    for (let j = 0; j <= NS; j++) {
-      const k = j % NS;
-      const a = (k / NS) * TAU + spin;
-      const r = 0.17 + 0.03 * hash(k + 1.7);
-      const h = (k % 2 === 0 ? 0.13 : 0.03) + 0.05 * hash(k + 8.1);
-      this.lw(Math.cos(a) * r, h, Math.sin(a) * r);
-      rib.push(0, this.wx, this.wy, this.wz, 0.35, 0.7, 1.5, 0.005);
+    const cloud = this.cloud!;
+    const P = rib.points;
+    const ORBIT = 0.17, BALL = 0.066;
+    const orbit = (a: number) => this.lw(Math.cos(a) * ORBIT, 0.1 + 0.035 * Math.cos(a + 0.6), Math.sin(a) * ORBIT);
+    const pa = t * 1.1;
+    orbit(pa);
+    const cx = this.wx, cy = this.wy, cz = this.wz;
+    // Direction to the viewer: the far half of the ring hides behind the ball.
+    let vx = this.camX - cx, vy = this.camY - cy, vz = this.camZ - cz;
+    const vl = Math.hypot(vx, vy, vz) || 1;
+    vx /= vl; vy /= vl; vz /= vl;
+    for (let j = 0; j < P; j++) {
+      const u = j / (P - 1);
+      // Orbit line, brightest just behind the planet.
+      const a = pa - 0.42 - u * (TAU - 0.84);
+      orbit(a);
+      const k = 0.35 + 0.65 * (1 - u) * (1 - u);
+      rib.push(0, this.wx, this.wy, this.wz, 0.5 * k, 0.75 * k, 1.5 * k, 0.007);
+      // The ring: a flat loop tipped by a fixed tilt.
+      const b = u * TAU, r = BALL * 1.75;
+      const rx = Math.cos(b) * r, rz = Math.sin(b) * r, ry = 0.42 * rx - 0.2 * rz;
+      const d = rx * vx + ry * vy + rz * vz;
+      const off2 = rx * rx + ry * ry + rz * rz - d * d;
+      const hidden = d < 0 && off2 < BALL * BALL * 0.85;
+      rib.push(1, cx + rx, cy + ry, cz + rz, 1.5, 1.15, 0.55, hidden ? 0 : 0.02);
     }
-    // Shooting star.
-    let shot = 0;
-    if (!calm) {
-      this.boltAge += dt;
-      if (this.boltAge > this.nextBolt) { this.boltAge = 0; this.nextBolt = 2 + rnd() * 2; this.boltFork = true; this.boltJag = rnd() * TAU; }
-      if (this.boltFork) {
-        shot = this.boltAge / 0.55;
-        if (shot >= 1) { this.boltFork = false; shot = 0; }
-      }
-    }
-    const sa = this.boltJag;
-    if (shot > 0) {
-      for (let j = 0; j < 8; j++) {
-        this.shootAt(sa, Math.max(0, shot - j * 0.035));
-        const k = 1 - j / 8;
-        rib.push(1, this.wx, this.wy, this.wz, 1.6 * k, 1.8 * k, 2.4 * k, 0.012 * k);
-      }
-    }
+    cloud.put(0, cx, cy, cz, 1.35, 0.5, 0.3, 1, (BALL * 2 * 64) / 54, CELL.planet, 0);
+    const ma = t * 3.1;
+    cloud.put(1, cx + Math.cos(ma) * 0.15, cy + 0.05 * Math.sin(ma + 1), cz + Math.sin(ma) * 0.15, 0.85, 0.95, 1.2, 1, 0.042, CELL.planet, 0);
     for (let i = 0; i < this.ps.length; i++) {
       const p = this.ps[i];
       if (!this.gate(p, i, frac)) continue;
-      if (p.k === 0) {
-        const a = (p.a / NS) * TAU + spin;
-        const r = 0.17 + 0.03 * hash(p.a + 1.7);
-        const hi = p.a % 2 === 0;
-        const h = (hi ? 0.13 : 0.03) + 0.05 * hash(p.a + 8.1);
-        this.lw(Math.cos(a) * r, h, Math.sin(a) * r);
-        const tw = 0.7 + 0.3 * Math.sin(t * 3 + p.a * 2.1);
-        f.put(i, this.wx, this.wy, this.wz, 1.8 * tw, 2.0 * tw, 2.6 * tw, 1, hi ? 0.085 : 0.055, CELL.star, t * 0.3 + p.a);
-      } else if (p.k === 1) {
-        if (p.a === 0) {
-          this.lw(0, 0.26, 0);
-          const tw = 0.75 + 0.25 * Math.sin(t * 2.4);
-          f.put(i, this.wx, this.wy, this.wz, 2.4 * tw, 2.3 * tw, 2.6 * tw, 1, 0.13, CELL.star, t * 0.2);
-        } else {
-          const a = ((p.a - 1) / 5) * TAU + spin * 0.6 + hash(p.a) * 2;
-          this.lw(Math.cos(a) * 0.1, 0.06 + 0.06 * Math.sin(t * 0.5 + p.a), Math.sin(a) * 0.1);
-          const hue = 0.5 + 0.28 * Math.sin(t * 0.4 + p.a * 1.3);
-          const c = hsv(hue % 1, 0.6, 0.3);
-          f.put(i, this.wx, this.wy, this.wz, c[0], c[1], c[2], 1, 0.15, CELL.glow, 0);
-        }
-      } else if (p.k === 2) {
+      if (p.k === 0) f.put(i, cx, cy, cz, 0.35, 0.12, 0.1, 0.35, 0.24, CELL.glow, 0);
+      else {
         const a = hash(p.a * 2.3) * TAU + t * 0.1;
-        const yy = hash(p.a * 4.1) * 0.3 - 0.02;
-        this.lw(Math.cos(a) * 0.2, yy, Math.sin(a) * 0.2);
+        this.lw(Math.cos(a) * 0.2, hash(p.a * 4.1) * 0.26, Math.sin(a) * 0.2);
         const tw = Math.pow(0.5 + 0.5 * Math.sin(t * 4 + p.a * 5), 3);
-        f.put(i, this.wx, this.wy, this.wz, 1.3, 1.5, 2.0, 0.25 + 0.75 * tw, 0.02, CELL.dot, 0);
-      } else {
-        if (shot <= 0) { f.hide(i); continue; }
-        this.shootAt(sa, shot);
-        f.put(i, this.wx, this.wy, this.wz, 2.4, 2.5, 2.8, 1 - shot * 0.5, 0.05, CELL.star, shot * 8);
+        f.put(i, this.wx, this.wy, this.wz, 1.5, 1.7, 2.2, 0.25 + 0.75 * tw, 0.03 + 0.03 * tw, CELL.star, p.a);
       }
     }
-  }
-
-  // Cosmic's shooting star path: from high on one side down across the crown.
-  private shootAt(sa: number, u: number) {
-    this.lw(Math.cos(sa) * (0.32 - 0.64 * u), 0.34 - 0.3 * u, Math.sin(sa) * (0.32 - 0.64 * u));
   }
 
   // ── Thunderhead: a crackling electric crown — four forking yellow-white
@@ -1668,9 +1653,10 @@ export class UnusualEffect {
       const p = this.ps[i];
       if (!this.gate(p, i, frac)) continue;
       if (p.k === 0) {
-        if (p.age < 0) this.emit(p, 0.15, 0.3, -0.13, -0.05, 1.6, 0.6, 0.7, true);
+        if (p.age < 0) this.emit(p, 0.15, 0.3, -0.13, -0.05, 1.6, 0.6, 0.18, true);
         p.age += dt;
-        if (p.age >= p.life) this.emit(p, 0.15, 0.3, -0.13, -0.05, 1.6, 0.6, 0.7, false);
+        if (p.age >= p.life) this.emit(p, 0.15, 0.3, -0.13, -0.05, 1.6, 0.6, 0.18, false);
+        this.carry(p);
         const sway = Math.sin(p.age * 2.4 + p.seed * 30);
         p.x += (p.vx * 1.6 + sway * 0.07) * dt;
         p.z += (p.vz * 1.6 + Math.cos(p.age * 2.0 + p.seed * 20) * 0.07) * dt;

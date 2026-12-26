@@ -172,13 +172,14 @@ export function buildDressing(inp: DressingInput): DressingBuild {
     const ext = (d: number) => (f.axis === 0 ? d : 0);
 
     // Baseboards / kick plates where walls and pillars meet the floor.
-    if (st.baseboard && vertical && b.min.y <= floorY + 1e-3 && height >= 1.8 && (slot === 'wall' || slot === 'tower')) {
+    const footY = st.baseboard?.y ?? floorY;
+    if (st.baseboard && vertical && b.min.y <= footY + 1e-3 && f.v0 <= footY + 1e-3 && top >= footY + 1.8 && (slot === 'wall' || slot === 'tower')) {
       const { h, d } = st.baseboard;
-      metal.push(onFace(f, f.u0 - ext(d), f.u1 + ext(d), floorY, floorY + Math.min(h, height * 0.4), d, trimColor, bit(1, -1)));
+      metal.push(onFace(f, f.u0 - ext(d), f.u1 + ext(d), footY, footY + Math.min(h, height * 0.4), d, trimColor, bit(1, -1)));
     }
 
     // Machined (or hazard-striped) band on the top edge of platforms / cover.
-    if (st.edges && vertical && (slot === 'platform' || slot === 'cover') && height >= 0.3 && !perimeter[i]) {
+    if (st.edges && vertical && (st.edges.only ? slot === st.edges.only : slot === 'platform' || slot === 'cover') && height >= 0.3 && !perimeter[i]) {
       const { h, d } = st.edges;
       const hz = st.edges.hazard && b.min.y > 0.5;
       (hz ? hazard : metal).push(onFace(f, f.u0 - ext(d), f.u1 + ext(d), top - Math.min(h, height), top, d, trimColor));
@@ -252,6 +253,18 @@ export function buildDressing(inp: DressingInput): DressingBuild {
       metal.push(ring(b.min.y, b.min.y + h, b.min.y <= floorY + 1e-3 ? bit(1, -1) : 0));
       if (b.max.y < ceilY - 0.01) metal.push(ring(b.max.y - h, b.max.y, 0));
     }
+  }
+
+  // Things hung flat on the walls.
+  for (const p of theme.decor ?? []) {
+    if (low && p.fine) continue;
+    const f = findFace(lm, faceAxis(p.face), faceSign(p.face), p.at);
+    if (!f) {
+      if (import.meta.env?.DEV) console.warn(`[world] ${theme.id}: no ${p.face} face for decor at`, p.at);
+      continue;
+    }
+    const [w, h] = p.size;
+    (p.glow ? fixtures : metal).push(onFace(f, p.at[f.ua] - w / 2, p.at[f.ua] + w / 2, p.at[f.va] - h / 2, p.at[f.va] + h / 2, p.d ?? 0.04, p.glow ? lensColor(p.color, p.glow) : lin(p.color)));
   }
 
   // Light fixtures mounted on faces.

@@ -1,21 +1,32 @@
 // ── Offline SFX preview / loudness check (dev tooling — not imported by the game)
 //
-// Renders every procedural sound through the REAL master chain (buses, reverb,
+// Renders every sound through the REAL master chain (buses, reverb,
 // limiter, safety clip) in an OfflineAudioContext and reports peak dBFS, RMS
 // dBFS and audible duration, optionally as a 16-bit WAV. Driven from headless
 // Chrome by scripts/sfx-render.mjs (vite serves this module as-is):
 //   node scripts/sfx-render.mjs --base http://localhost:5184
 // Volumes mirror the game's call sites (e.g. play('fire', 0.55)); master = 1.
+import { Announcer, type Clock, type PlayingLine } from '../announcer/announcer';
+import { ANNOUNCER_PACKS, type AnnouncerPackId } from '../announcer/packs';
+import { mapById } from '../arena-map-data';
+import { MULTI_VOICE } from '../medals';
 import { seedSfxRandom } from './core';
 import { SfxEngine } from './engine';
+import { FloorEars } from './floor-ears';
+import { Rooms } from './rooms';
+import { SAMPLE_NAMES, sampleOf, type SampleSet } from './samples';
 
 type Case = {
   name: string;
   /** Render length, seconds. */
   dur: number;
   map?: string;
+  /** Where the listener stands (default: the origin). */
+  at?: readonly [number, number, number];
   /** Measure RMS over the steady state (skip the fade-in) rather than the active window. */
   steady?: boolean;
+  /** Leave the sample files out: the synthesised sound (or stand-in) alone. */
+  bare?: boolean;
   run: (e: SfxEngine, ctx: OfflineAudioContext) => unknown;
 };
 
@@ -26,27 +37,35 @@ const T0 = 0.05;
 const front = (d: number) => [0, 0, -d] as const;
 const right = (d: number) => [d, 0, 0] as const;
 
-const MAPS = ['causeway', 'reactor', 'lounge', 'nuketown', 'containeryard', 'derrick', 'training'];
+const MAPS = ['causeway', 'reactor', 'lounge', 'nuketown', 'containeryard', 'derrick', 'deepend', 'library', 'backrooms', 'training'];
 
-async function loadClip(ctx: BaseAudioContext, url: string): Promise<AudioBuffer | null> {
-  try {
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    return await ctx.decodeAudioData(await res.arrayBuffer());
-  } catch {
-    return null;
-  }
-}
+// Backrooms, room by room (sfx/rooms-audio.ts): a place in each.
+const ROOMS = {
+  halls: [-20, 9.8, 0], low: [0, 9.8, -18], exit: [16, 9.8, -14], wrong: [16, 9.8, 13], wet: [-17, 9.8, 13], crawl: [0, 17, -14], pools: [-18, 4.8, 0],
+} as const;
+const beside = ([x, y, z]: readonly [number, number, number], d: number) => [x + d, y - 1.6, z] as const;
+
+// Overdue, floor by floor: the feet, and the listener as far off.
+const FLOORS = { stone: [0, 0, 7], boards: [8.8, 3.8, 2], flight: [17, 6.18, -7], carpet: [13, 0.03, -5] } as const;
+
+const EARS = new WeakMap<SfxEngine, Rooms>();
+const rooms = (e: SfxEngine) => EARS.get(e)!;
 
 const CASES: Case[] = [
   { name: 'rail (local)', dur: 1.6, map: 'reactor', run: (e) => e.railShot(0.55, T0) },
+  { name: 'rail (local, synth only)', bare: true, dur: 1.6, map: 'reactor', run: (e) => e.railShot(0.55, T0) },
   { name: 'rail remote @6m', dur: 1.4, map: 'reactor', run: (e) => e.railAt(...front(6), 0.5, T0) },
   { name: 'rail remote @25m', dur: 1.6, map: 'reactor', run: (e) => e.railAt(...right(25), 0.5, T0) },
   { name: 'charge hum (1.2s)', dur: 1.4, run: (e) => e.chargeStart(1.2, T0) },
   { name: 'ready cue', dur: 0.4, run: (e) => e.ready(0.6, T0) },
   { name: 'hit tick', dur: 0.3, run: (e) => e.hitTick(false, 0.5, T0) },
   { name: 'hit tick headshot', dur: 0.35, run: (e) => e.hitTick(true, 0.5, T0) },
+  { name: 'hit bell', dur: 0.45, run: (e) => e.hitTick(false, 0.5, T0, 'bell') },
+  { name: 'hit bell headshot', dur: 0.5, run: (e) => e.hitTick(true, 0.5, T0, 'bell') },
+  { name: 'hit knock', dur: 0.3, run: (e) => e.hitTick(false, 0.5, T0, 'knock') },
+  { name: 'hit knock headshot', dur: 0.35, run: (e) => e.hitTick(true, 0.5, T0, 'knock') },
   { name: 'kill confirm', dur: 0.9, run: (e) => e.kill(false, 0.7, T0) },
+  { name: 'kill confirm (synth only)', bare: true, dur: 0.9, run: (e) => e.kill(false, 0.7, T0) },
   { name: 'kill confirm headshot', dur: 0.9, run: (e) => e.kill(true, 0.7, T0) },
   {
     name: 'frag (tick+kill)',
@@ -81,9 +100,28 @@ const CASES: Case[] = [
   { name: 'boost', dur: 0.9, run: (e) => e.localMove('boost', 0, T0) },
   { name: 'remote jump @6m', dur: 0.5, run: (e) => e.remoteMove('jump', ...right(6), 9, T0) },
   { name: 'remote land @6m', dur: 0.6, run: (e) => e.remoteMove('land', ...front(6), 12, T0) },
-  { name: 'sting special', dur: 0.8, run: (e) => e.medalSting('special', 1, 1, T0) },
-  { name: 'sting multi x3', dur: 0.8, run: (e) => e.medalSting('multi', 3, 1, T0) },
-  { name: 'sting streak L3', dur: 1.2, run: (e) => e.medalSting('streak', 3, 1, T0) },
+  ...[2, 3, 4, 5, 6, 7, 8, 9].map((n): Case => ({ name: `sting multi x${n}`, dur: 0.9, run: (e) => e.medalSting('multi', n, 1, T0) })),
+  ...[1, 5].map((n): Case => ({ name: `sting streak ${n}`, dur: 1.2, run: (e) => e.medalSting('streak', n, 1, T0) })),
+  ...(['first-blood', 'headshot', 'jump-shot', 'comeback', 'match-point', 'victory', 'defeat'] as const)
+    .map((n): Case => ({ name: `sting ${n}`, dur: 2, run: (e) => e.sting(n, 1, T0) })),
+  ...ANNOUNCER_PACKS.map(({ id }): Case => ({
+    name: `voice ${id}`,
+    dur: 2.6,
+    run: async (e, ctx) => {
+      const res = await fetch(`/sounds/voice/${id}/triple-kill_1.mp3`);
+      const s = ctx.createBufferSource();
+      s.buffer = await ctx.decodeAudioData(await res.arrayBuffer());
+      s.connect(e.mixer.voiceIn);
+      s.start(T0);
+    },
+  })),
+  // At the call sites' levels (game.ts): impacts and near misses in the world, the rest flat.
+  { name: 'impact @8m', dur: 0.9, map: 'reactor', run: (e) => e.sampleAt('impact', ...front(8), 0.5, T0) },
+  { name: 'impact @8m (synth only)', bare: true, dur: 0.9, map: 'reactor', run: (e) => e.sampleAt('impact', ...front(8), 0.5, T0) },
+  { name: 'near miss', dur: 0.6, map: 'reactor', run: (e) => e.sampleAt('near-miss', ...right(1), 0.6, T0) },
+  { name: 'near miss (synth only)', bare: true, dur: 0.6, map: 'reactor', run: (e) => e.sampleAt('near-miss', ...right(1), 0.6, T0) },
+  ...SAMPLE_NAMES.filter((n) => !sampleOf(n).loop && !['rail', 'kill', 'impact', 'near-miss'].includes(n))
+    .map((n): Case => ({ name: `ui ${n}`, dur: 3.4, run: (e) => e.sample(n, 1, T0) })),
   ...MAPS.map(
     (m): Case => ({
       name: `ambience ${m}`,
@@ -93,18 +131,17 @@ const CASES: Case[] = [
       run: (e) => e.startAmbience(),
     }),
   ),
-  {
-    name: 'announcer ref (first-blood.ogg)',
-    dur: 2.2,
-    run: async (e, ctx) => {
-      const buf = await loadClip(ctx, '/sounds/instagib/first-blood.ogg');
-      if (!buf) return;
-      const s = ctx.createBufferSource();
-      s.buffer = buf;
-      s.connect(e.mixer.announcerBus);
-      s.start(T0);
-    },
-  },
+  ...Object.entries(ROOMS).flatMap(([room, at]): Case[] => [
+    { name: `backrooms ${room}: ambience`, dur: 5, map: 'backrooms', at, steady: true, run: (e) => e.startAmbience() },
+    { name: `backrooms ${room}: remote step @4m`, dur: 0.5, map: 'backrooms', at, run: (e) => e.remoteMove('step', ...beside(at, 4), 10, T0) },
+  ]),
+  ...Object.entries(FLOORS).flatMap(([floor, [x, y, z]]) => [4, 14, 24].map((d): Case => ({
+    name: `library ${floor}: remote step @${d}m`, dur: 0.5, map: 'library', at: [x + d, y + 1.6, z], run: (e) => e.remoteMove('step', x, y, z, 10, T0),
+  }))),
+  ...(['through', 'stir', 'out', 'strike'] as const).map((n): Case => ({
+    name: `backrooms ${n} @6m`, dur: 1.4, map: 'backrooms', at: ROOMS.halls,
+    run: (e) => rooms(e).play(n, ...beside(ROOMS.halls, 6), n === 'stir' ? 0.6 : 1, T0),
+  })),
   {
     name: 'STRESS busy 8p FFA',
     dur: 2.5,
@@ -252,10 +289,106 @@ export async function renderCase(name: string, wantWav: boolean): Promise<CaseRe
   const ctx = new OfflineAudioContext(2, Math.ceil(SR * c.dur), SR);
   const e = new SfxEngine(ctx);
   e.setMasterVolume(1);
-  e.setListenerPos(0, 0, 0);
+  const [x, y, z] = c.at ?? [0, 0, 0];
+  e.setListenerPos(x, y, z);
+  if (c.at) {
+    ctx.listener.positionX.value = x;
+    ctx.listener.positionY.value = y;
+    ctx.listener.positionZ.value = z;
+  }
   e.setMap(c.map ?? 'causeway');
+  if (c.map === 'backrooms') e.setEars((engine) => { const r = new Rooms(engine); EARS.set(engine, r); return r; });
+  if (c.map === 'library') e.setEars(() => new FloorEars(mapById('library'), 'library'));
+  if (!c.bare) await loadAll(e);
   await c.run(e, ctx);
-  const buf = await ctx.startRendering();
+  return measure(name, await ctx.startRendering(), e.mixer.peakVoices, wantWav, c.steady);
+}
+
+const loadAll = (e: SfxEngine) => Promise.all((['match', 'menu', 'feat', 'hill', 'water'] as SampleSet[]).map((s) => e.samples.load(s)));
+
+/**
+ * A chain of kills as the game plays it: shot, kill, sting, and the real announcer
+ * queue deciding what is said and when. `kills` = seconds of each kill.
+ */
+export async function renderChain(pack: AnnouncerPackId, kills: number[], wantWav: boolean): Promise<CaseResult & { said: { clip: string; at: number }[] }> {
+  seedSfxRandom(0x5eed);
+  const ctx = new OfflineAudioContext(2, Math.ceil(SR * (kills[kills.length - 1] + 3)), SR);
+  const e = new SfxEngine(ctx);
+  e.setMasterVolume(1);
+  e.setListenerPos(0, 0, 0);
+  e.setMap('reactor');
+  await loadAll(e);
+  const man = (await (await fetch(`/sounds/voice/${pack}/pack.json`)).json()) as { clips: Record<string, number[][]> };
+  const buffers = new Map<string, AudioBuffer>();
+  for (const clip of Object.values(MULTI_VOICE)) {
+    const res = await fetch(`/sounds/voice/${pack}/${clip}_1.mp3`);
+    buffers.set(clip, await ctx.decodeAudioData(await res.arrayBuffer()));
+  }
+
+  // A clock that only moves when told to, so the queue runs ahead of the render.
+  let now = 0;
+  let timers: { at: number; fn: () => void }[] = [];
+  const soon: (() => void)[] = [];
+  const clock: Clock = {
+    now: () => now,
+    after: (sec, fn) => {
+      const t = { at: now + sec, fn };
+      timers.push(t);
+      return () => { timers = timers.filter((x) => x !== t); };
+    },
+    soon: (fn) => { soon.push(fn); },
+  };
+  const said: { clip: string; at: number }[] = [];
+  let cur: { src: AudioBufferSourceNode; g: GainNode } | null = null;
+  const announcer = new Announcer({
+    ready: () => true,
+    start: (clip): PlayingLine | null => {
+      const buf = buffers.get(clip);
+      if (!buf) return null;
+      const src = ctx.createBufferSource();
+      const g = ctx.createGain();
+      src.buffer = buf;
+      src.connect(g).connect(e.mixer.voiceIn);
+      src.start(now);
+      cur = { src, g };
+      said.push({ clip, at: now });
+      const [dur, ...edges] = man.clips[clip][0];
+      return { dur, edges };
+    },
+    fade: (delay, sec) => {
+      if (!cur) return;
+      cur.g.gain.setValueAtTime(1, now + delay);
+      cur.g.gain.linearRampToValueAtTime(0, now + delay + Math.max(0.005, sec));
+    },
+  }, clock);
+  const steps = kills.map((at, i) => ({ at: at + T0, i }));
+  for (;;) {
+    for (let fn = soon.shift(); fn; fn = soon.shift()) fn();
+    timers.sort((a, b) => a.at - b.at);
+    const step = steps[0];
+    const timer = timers[0];
+    if (!step && !timer) break;
+    if (step && (!timer || step.at <= timer.at)) {
+      steps.shift();
+      now = step.at;
+      const n = step.i + 1;
+      e.railShot(0.55, now);
+      e.kill(false, 0.7, now);
+      e.hitTick(false, 0.5, now);
+      if (n >= 2) {
+        e.medalSting('multi', n, 1, now);
+        if (MULTI_VOICE[n]) announcer.say(MULTI_VOICE[n]);
+      }
+    } else {
+      timers.shift();
+      now = Math.max(now, timer.at);
+      timer.fn();
+    }
+  }
+  return { ...measure(`chain ${pack}`, await ctx.startRendering(), e.mixer.peakVoices, wantWav), said };
+}
+
+function measure(name: string, buf: AudioBuffer, peakVoices: number, wantWav: boolean, steady = false): CaseResult {
   const L = buf.getChannelData(0);
   const R = buf.getChannelData(1);
   let peak = 0;
@@ -272,7 +405,7 @@ export async function renderCase(name: string, wantWav: boolean): Promise<CaseRe
   }
   let i0 = Math.max(0, first);
   let i1 = Math.max(i0 + 1, last);
-  if (c.steady) {
+  if (steady) {
     i0 = Math.floor(SR * 3); // past the 2.5 s fade-in
     i1 = L.length;
   }
@@ -310,7 +443,7 @@ export async function renderCase(name: string, wantWav: boolean): Promise<CaseRe
     rmsDb: db(rms),
     shortDb: db(short),
     dur: first < 0 ? 0 : Math.round(((last - first) / SR) * 100) / 100,
-    peakVoices: e.mixer.peakVoices,
+    peakVoices,
     env,
     bands: first < 0 ? [0, 0, 0, 0, 0] : bandShares(L, R, i0, i1),
     wav: wantWav ? toWavBase64(L, R) : undefined,

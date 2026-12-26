@@ -1,0 +1,73 @@
+.in {
+  --u: min(1vw, 1.778vh);
+  position: absolute;
+  left: calc(5.4 * var(--u));
+  bottom: calc(5.5 * var(--u));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  color: var(--k-cream);
+  pointer-events: none;
+  animation: in-jolt 0.3s linear 0.1s both;
+}
+.in::before { /* darker behind it, so that it reads on anything */
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: calc(-4 * var(--u)) calc(-9 * var(--u)) calc(-6 * var(--u));
+  background: radial-gradient(closest-side, rgba(20, 10, 30, 0.5), rgba(20, 10, 30, 0.3) 45%, transparent);
+  animation: in-dark 0.16s linear both;
+}
+.in[data-side='right'] {
+  left: auto;
+  right: calc(5.4 * var(--u));
+  align-items: flex-end;
+}
+.in-name {
+  /* As large as the width allows, whatever the name's length. */
+  font: 400 min(calc(15.5 * var(--u)), calc(104 * var(--u) / var(--n))) / 0.95 var(--k-font-big);
+  white-space: pre;
+  text-shadow: 0 0.045em 0 var(--k-ink), 0 0.075em 0 var(--k-ink); /* (a soft one, this large, stops the picture) */
+  transform-origin: 40% 70%;
+  animation: in-stamp 0.11s cubic-bezier(0.5, 0, 1, 0.6) both;
+}
+.in-of {
+  font: 800 calc(2.5 * var(--u)) / 1 var(--k-font);
+  padding: 0 0 calc(0.7 * var(--u)) calc(0.35 * var(--u));
+  --e: 0.09em; /* an edge all around: this small, it stands on anything */
+  text-shadow: var(--e) 0 var(--k-ink), calc(-1 * var(--e)) 0 var(--k-ink), 0 var(--e) var(--k-ink), 0 calc(-1 * var(--e)) var(--k-ink), 0.065em 0.065em var(--k-ink), -0.065em 0.065em var(--k-ink), 0.065em -0.065em var(--k-ink), -0.065em -0.065em var(--k-ink), 0 0.15em var(--k-ink);
+  animation: in-of 0.16s ease-out 0.2s both;
+}
+@keyframes in-stamp {
+  from {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+  35% {
+    opacity: 1;
+  }
+}
+@keyframes in-dark {
+  from { opacity: 0; }
+}
+@keyframes in-jolt {
+  0% { transform: translate(0, 0); }
+  12% { transform: translate(-0.5em, 0.42em); }
+  34% { transform: translate(0.26em, -0.22em); }
+  60% { transform: translate(-0.1em, 0.08em); }
+  100% { transform: none; }
+}
+@keyframes in-of {
+  from {
+    transform: translateY(0.8em);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .in,
+  .in::before,
+  .in-name,
+  .in-of {
+    animation: none;
+  }
+}

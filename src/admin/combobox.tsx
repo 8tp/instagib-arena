@@ -117,7 +117,7 @@ export function Select<V extends string>({
         {cur?.swatch && <span className='adm-key' style={{ background: cur.swatch }} />}
         {cur?.icon}
         <span className={`min-w-0 flex-1 truncate ${cur ? '' : 'text-[var(--adm-ink-3)]'}`}>{cur?.label ?? placeholder}</span>
-        {cur?.hint && <span className='shrink-0 text-[11px] text-[var(--adm-ink-3)]'>{cur.hint}</span>}
+        {cur?.hint && <span className='shrink-0 text-[14px] text-[var(--adm-ink-3)]'>{cur.hint}</span>}
         <span className='adm-caret' aria-hidden />
       </button>
       {open && (
@@ -186,7 +186,7 @@ export function Select<V extends string>({
                     <span className='min-w-0 flex-1 truncate'>
                       <Highlight text={o.label} q={q} />
                     </span>
-                    {o.hint && <span className='shrink-0 text-[11px] text-[var(--adm-ink-3)]'>{o.hint}</span>}
+                    {o.hint && <span className='shrink-0 text-[14px] text-[var(--adm-ink-3)]'>{o.hint}</span>}
                     {o.value === value && <span className='shrink-0 text-[var(--adm-rail)]'>✓</span>}
                   </>
                 )}

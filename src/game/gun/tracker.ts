@@ -42,6 +42,8 @@ const DH = 0.033;
 const FACE_X = -(BR + D); // housing face
 const BEZEL = 0.003; // bezel bar section
 const DISPLAY_X = FACE_X - 0.0006;
+// The middle of the housing's top edge (gun/coil-marks.ts stands on it).
+export const TRACKER_TOP = { x: -BR - D / 2, y: H / 2 };
 
 // Canvas: 1024 px across the 112 mm window (≈ 9 px/mm).
 const CW = 1024;
@@ -241,7 +243,11 @@ export class TrackedCounter {
     this.display = new THREE.Mesh(displayGeometry(), mat);
     this.display.name = 'railgun-tracker-lcd';
     this.display.userData.shared = true; // shared plane; material freed by dispose()
-    this.display.onBeforeRender = () => this.tick();
+    this.display.onBeforeRender = () => {
+      // On a gun held on the left (gun/hold.ts), which is a mirrored one, it is turned back to be read.
+      this.display.scale.z = this.group.matrixWorld.determinant() < 0 ? -1 : 1;
+      this.tick();
+    };
     this.group.add(this.display);
   }
 

@@ -1,9 +1,29 @@
-import type { GameMode } from './constants';
+import type { AimKind } from './aim-kind';
+import { heardBuild } from './new-build';
+import { ONLINE_MAP_POOL } from './arena-data';
+import type { CasinoSaid } from './casino/table';
+import { hubHere } from './hub/here';
+import { HUB_MAP, HUB_MODE, type HubClientMessage, type HubJoined, type HubPerson, type HubServerMessage } from './hub/protocol';
+import { LATER_MODES, type GameMode } from './constants';
+import type { HillWire } from './hill/wire';
 import type { ProgressionResp } from '../app-types';
-import type { CardPayload, NetDebugStats } from './types';
-import { decodeState, encodePos, encodePosTick, toView } from './netcodec';
+import type { CardPayload, KillXpPart, NetDebugStats } from './types';
+import { decodeState, encodePos, encodePosTick, toView, type StickSample } from './netcodec';
+import { NO_PULL, readStrength, type Strength } from './pull';
+import { cleanStick, type StickSettings } from './stick-look';
 import type { Loadout, Look } from './items/types';
-import { looksToLegacy } from './look-runtime';
+import { between, type DoorPair } from './doors/doors';
+import type { HillKill, PlayPick, ShotFacts } from './replay-pick';
+import type { Twice } from './events';
+import type { FriendNews, FriendsNews } from './friends';
+import { restrictionIn, type ActionReason, type Restriction, type Standing } from './moderation';
+import type { MailCount, MailNews } from './letters';
+import { hearNow } from './now-line';
+import { looksToLegacy } from './look-legacy';
+import { announceFeats } from '../profile/feat-bus';
+import { rankedLine, type RankedLine, type RankedTo } from './ranked-line';
+
+const NO_DOORS = {};
 
 export type Vec3 = { x: number; y: number; z: number };
 
@@ -31,6 +51,8 @@ export type RemotePlayerSnapshot = {
   ping: number; // this player's reported round-trip ping (ms)
   admin: boolean; // staff badge
   verified: boolean; // verified blue check
+  aim?: AimKind; // what they aim with
+  bot?: boolean; // run by the server, not a person
   receivedAt: number;
 };
 
@@ -46,12 +68,21 @@ export type RosterEntry = {
   title: string;
   titleText?: string; // server-resolved flair (dynamic ranked title → "#N"/tier)
   nameColor: string; // equipped nameplate-colour cosmetic id
+  looks?: Loadout;
+  nameFont?: string; // equipped name font id
   admin: boolean;
   verified: boolean;
+  aim?: AimKind;
+  bot?: boolean; // run by the server, not a person
   frags: number;
   deaths: number;
   ping: number;
+  shots?: number; // counted by the server: shots at a live opponent, and those that hit
+  landed?: number;
 };
+
+// A spawn, and which way to face there (absent from an older server).
+export type SpawnPoint = Vec3 & { yaw?: number };
 
 export type KillEvent = {
   killerId: string;
@@ -61,9 +92,16 @@ export type KillEvent = {
   headshot: boolean;
   firstBlood: boolean;
   victimPos: Vec3;
-  respawnPos: Vec3;
+  respawnPos: SpawnPoint;
+  killerBot?: boolean;
+  victimBot?: boolean;
   killerCard?: CardPayload;
   finisher?: string; // the killer's equipped finisher (kill-effect style) — validate before use
+  shot?: ShotFacts; // what the shot was (absent from an older server)
+  hill?: HillKill; // it cleared the hill, or came from it
+  hitPos?: Vec3; // the victim's feet where the shooter saw and hit them
+  xp?: KillXpPart[]; // yours only: what it paid, by reason
+  twice?: Twice; // yours only: what an event doubles in this match
   t: number;
 };
 
@@ -88,6 +126,7 @@ type StatePlayer = {
 // dynamic snapshot in upsertRemote.
 type PlayerMeta = {
   id: string;
+  seat?: number; // their number in the snapshots (see BIN_STATE_SEATS)
   name: string;
   team: number | null;
   hat: string;
@@ -101,11 +140,15 @@ type PlayerMeta = {
   railgunFinish: string;
   crosshair: string;
   looks?: Loadout; // v3: server-resolved Looks per slot
+  bot?: boolean; // run by the server, not a person
   admin: boolean;
   verified: boolean;
+  aim?: AimKind; // absent: mouse and keys
+  shots?: number; // see RosterEntry; kept current by `beam`
+  landed?: number;
 };
 
-type WelcomeMessage = { type: 'welcome'; clientId: string; serverTime: number; resumeToken?: string };
+type WelcomeMessage = { type: 'welcome'; clientId: string; serverTime: number; resumeToken?: string; build?: string; noHall?: true };
 type StateMessage = { type: 'state'; t: number; players: StatePlayer[]; resumeAt?: number };
 type MetaMessage = { type: 'meta'; players: PlayerMeta[] };
 // A player's taunt (relayed by the server to the whole room): `look` is their equipped emote Look.
@@ -119,9 +162,15 @@ type KillBroadcast = {
   headshot: boolean;
   firstBlood?: boolean;
   victimPos: Vec3;
-  respawnPos: Vec3;
+  respawnPos: SpawnPoint;
+  killerBot?: boolean;
+  victimBot?: boolean;
   killerCard?: CardPayload;
   finisher?: string;
+  shot?: ShotFacts;
+  hitPos?: Vec3;
+  xp?: KillXpPart[]; // only to the player who made it
+  twice?: Twice; // the same: what an event doubles in this match
   t: number;
 };
 type JoinedMessage = {
@@ -131,11 +180,24 @@ type JoinedMessage = {
   ranked?: boolean; // ranked Duel (first-to-N, no rounds/vote)
   team?: number | null;
   mapId: string;
-  spawn: Vec3;
+  spawn: SpawnPoint;
   state: 'active' | 'voting';
-  fragLimit: number;
   resumeAt?: number; // warmup/breather end (server clock)
+  assist?: Strength; // how much help a stick gets in here
+  hub?: HubJoined; // the Plaza: `mode` is then none of the match's
+} & MatchInfo;
+// The match everyone is in: on joining, and again whenever any of it changes.
+// Times are the server's clock.
+type MatchInfo = {
+  fragLimit: number;
+  startsAt?: number;
+  endsAt?: number; // 0 = no clock running
+  overtime?: boolean;
+  teamBase?: number[]; // TDM: frags of people who have left still count for their team
+  teams?: boolean; // King of the Hill: two teams this time?
 };
+type MatchMessage = { type: 'match' } & MatchInfo;
+export type LiveMatch = { fragLimit: number; startsAtClient: number; endsAtClient: number | null; overtime: boolean; teamBase: number[]; teams?: boolean };
 
 // Per-side rating change after a ranked match (mirrors server db.ts RankedResult).
 export type RankedSide = {
@@ -144,6 +206,7 @@ export type RankedSide = {
   rating: number;
   delta: number;
   rank: number;
+  placement?: { n: number; of: number }; // a placement match: which one
 };
 type RankedResultMessage = {
   type: 'ranked-result';
@@ -155,7 +218,9 @@ type RankedResultMessage = {
   winnerFrags: number;
   loserFrags: number;
   fragLimit: number;
-  reduced?: boolean; // rating change damped (repeat opponent)
+  reduced?: boolean; // it counted less (repeat opponent)
+  counts?: number; // how much: 1, 0.5, 0.25, or 0 = unrated (the fourth match of the same two today)
+  standings?: StandingRow[];
   rating: { winner: RankedSide; loser: RankedSide } | null; // null if a guest slipped in
 };
 // What the Game forwards to the UI for the ranked end-of-match overlay.
@@ -163,6 +228,7 @@ export type RankedResult = {
   won: boolean;
   forfeit: boolean;
   reduced: boolean;
+  counts?: number; // 0 = unrated today; `rating` is null then
   winnerName: string;
   loserName: string | null;
   winnerFrags: number;
@@ -178,18 +244,24 @@ type SpectatingMessage = {
   mode?: GameMode;
   mapId: string;
   state: 'active' | 'voting';
-};
+} & MatchInfo;
 type VoteStartMessage = {
   type: 'vote-start';
   options: string[];
+  modes?: GameMode[]; // what is played on each of them (absent: this room's mode)
   endsAt: number; // server-clock ms
   durationMs: number;
   winnerId?: string | null; // client who reached the frag limit (match winner)
   winnerTeam?: number | null; // winning team index in TDM
+  standings?: StandingRow[];
+  by?: Record<string, string>; // votes already in, for whoever arrives during the vote
+  play?: PlayPick | null; // the one play the whole room watches
+  cards?: Record<string, CardPayload>; // of the star, the last killer and the winner
 };
-type VoteUpdateMessage = { type: 'vote-update'; counts: Record<string, number> };
-type VoteResultMessage = { type: 'vote-result'; mapId: string; resumeAt: number; spawn?: Vec3 };
-type RespawnMessage = { type: 'respawn'; x: number; y: number; z: number; reason?: string };
+type VoteUpdateMessage = { type: 'vote-update'; counts: Record<string, number>; by?: Record<string, string> }; // by: player → map
+type VoteResultMessage = { type: 'vote-result'; mapId: string; resumeAt: number; spawn?: SpawnPoint; mode?: GameMode; team?: number | null };
+export type LiveHill = Omit<HillWire, 'type' | 'movesAt'> & { movesAtClient: number };
+type RespawnMessage = { type: 'respawn'; x: number; y: number; z: number; yaw?: number; reason?: string };
 // In-game (room) chat broadcast — same shape as the lobby ChatMessage.
 type ChatBroadcastMessage = { type: 'chat' } & ChatMessage;
 // A rail beam fired by another player (origin → end), so we can render + sound it.
@@ -198,16 +270,29 @@ type BeamMessage = {
   id: string;
   ox: number; oy: number; oz: number;
   ex: number; ey: number; ez: number;
+  shots?: number; // the shooter's count, this one included
+  landed?: number;
+  t?: number; // server time of the shot
 };
+// Your own count, after each shot the server took.
+type TallyMessage = { type: 'tally'; shots: number; landed: number };
+// Final, the last frag and the last shot included.
+type StandingRow = { id: string; frags: number; kills?: number; deaths: number; shots?: number; landed?: number };
 // The server's authoritative end-of-match reward for an online match (the same
 // shape as the offline POST /api/stats reply — ProgressionResp in app-types).
 type ProgressionMessage = { type: 'progression' } & ProgressionResp;
+type AssistMessage = { type: 'assist'; assist: Strength }; // from now on, in this match
+type FeatMessage = { type: 'achievement'; ids: string[] }; // earned mid-match
 
 type ServerMessage =
   | ProgressionMessage
+  | FeatMessage
+  | AssistMessage
   | WelcomeMessage
   | StateMessage
   | MetaMessage
+  | TallyMessage
+  | MatchMessage
   | TauntBroadcast
   | KillBroadcast
   | JoinedMessage
@@ -215,11 +300,13 @@ type ServerMessage =
   | VoteStartMessage
   | VoteUpdateMessage
   | VoteResultMessage
+  | HillWire
   | RankedResultMessage
   | RespawnMessage
   | BeamMessage
   | ChatBroadcastMessage
-  | { type: 'join-failed'; reason: string }
+  | { type: 'join-failed'; reason: string; until?: number; why?: ActionReason }
+  | { type: 'chat-rejected'; reason: string; until?: number; why?: ActionReason }
   | { type: 'spectate-failed'; reason: string }
   | { type: 'spectate-ended' }
   | { type: 'peer-joined'; clientId: string; name: string }
@@ -242,51 +329,68 @@ export type NetEvents = {
   onJoined?: (info: {
     roomId: string;
     mapId: string;
-    spawn: Vec3;
+    spawn: SpawnPoint;
     state: 'active' | 'voting';
     mode: GameMode;
     ranked: boolean;
     team: number | null;
+    hub: HubJoined | null; // the Plaza, no match
   }) => void;
+  onHub?: (m: HubServerMessage) => void; // what the Plaza says beside what a match does (docs/hub.md)
+  onCasino?: (m: { type: string }) => void; // the machine you sit at (docs/casino.md)
+  onHubLeft?: (id: string) => void;
+  onHubLost?: () => void; // the connection: whatever was open there has ended
   // Ranked match resolved (frag limit or forfeit): rating deltas for the overlay.
   onRankedResult?: (r: RankedResult) => void;
   // Server-recorded XP / credits / Career Road rewards for this match.
   onProgression?: (p: ProgressionResp) => void;
-  onJoinFailed?: (reason: string) => void;
+  onJoinFailed?: (reason: string, stop?: Restriction) => void; // `stop`: suspended
+  onMuted?: (stop: Restriction) => void; // what you wrote went nowhere
   // Spectating confirmed: adopt the watched room's map/mode (no spawn — read-only).
   onSpectating?: (info: { mapId: string; mode: GameMode; state: 'active' | 'voting' }) => void;
   // The watched match ended / the room was reaped → return to the lobby.
   onSpectateEnded?: () => void;
-  onRespawn?: (pos: Vec3, reason: string) => void;
+  onRespawn?: (pos: SpawnPoint, reason: string) => void;
   onVoteStart?: (v: {
     options: string[];
+    modes?: GameMode[];
     endsAtClient: number;
     durationMs: number;
     winnerId: string | null;
     winnerTeam: number | null;
+    by?: Record<string, string>;
+    play?: PlayPick | null; // undefined = an older server: the client picks
+    cards?: Record<string, CardPayload>;
   }) => void;
-  onVoteUpdate?: (counts: Record<string, number>) => void;
-  onVoteResult?: (r: { mapId: string; resumeAtClient: number; spawn?: Vec3 }) => void;
+  onVoteUpdate?: (counts: Record<string, number>, by?: Record<string, string>) => void;
+  onVoteResult?: (r: { mapId: string; resumeAtClient: number; spawn?: SpawnPoint; mode: GameMode; team: number | null }) => void;
   onChat?: (m: ChatMessage) => void; // in-game (room) chat broadcast
   onTaunt?: (id: string, look: Look | undefined) => void; // another player's (or our own echoed) taunt
   onBeam?: (b: {
     id: string;
     ox: number; oy: number; oz: number;
     ex: number; ey: number; ez: number;
+    t?: number;
   }) => void; // another player's rail beam → render + sound it
 };
 
 const RECONNECT_DELAY_MS = 1500;
 const PING_INTERVAL_MS = 1000;
-// The lobby socket heartbeats this often so the server's idle-client sweep
-// (STALE_CLIENT_TIMEOUT_MS = 10s) never reaps a player just sitting in the menu —
-// that reap was what made the "online" chip flicker every ~10s as the socket
-// dropped and reconnected. Comfortably under the 10s timeout.
+// Keep-alive for the lobby socket while its tab is in front. In the background
+// the page goes quiet: the server pings the socket itself (the browser answers
+// below the page) and sends no lobby traffic until the tab is back.
 const LOBBY_PING_MS = 5000;
 // Keep showing the last "online" status through a brief drop+reconnect so a
 // transient blip doesn't flash the chip to "offline". If we're still down after
 // this, surface it.
 const LOBBY_STATUS_GRACE_MS = 4000;
+
+const tabHidden = (): boolean => typeof document !== 'undefined' && document.hidden;
+const onTabVisibility = (fn: () => void): (() => void) => {
+  if (typeof document === 'undefined') return () => {};
+  document.addEventListener('visibilitychange', fn);
+  return () => document.removeEventListener('visibilitychange', fn);
+};
 // Bounded dead-reckoning when the snapshot buffer runs dry (packet loss / a
 // frame hitch): extrapolate a remote from its last known velocity for up to this
 // long instead of freezing in place, then snapping when data resumes.
@@ -332,6 +436,8 @@ const INTERP_ADAPTIVE_MIN_MS = 55;
 const INTERP_ADAPTIVE_MAX_MS = 220;
 const INTERP_ADAPTIVE_MARGIN_MS = 10;
 const INTERP_SNAPSHOT_MS = 1000 / 64;
+// The Plaza sends fewer frames (HubJoined.down): the same, with its own interval.
+const HUB_AGES = 64; // ~4 s of them
 const INTERP_RISE_MS_PER_S = 40;
 const INTERP_FALL_MS_PER_S = 20; // ≤2% speed-up; a stall-raised delay relaxes in ~5s
 // Clock sync keeps this many recent pong samples and trusts the one with the
@@ -362,6 +468,9 @@ export class NetClient {
   // When true this connection WATCHES the room (sends `spectate`, never `pos`/
   // `shoot`/`join`) and renders every player as a remote (no local player).
   private spectate: boolean;
+  private readonly hub: { with?: string } | null; // into the Plaza instead of a match
+  place: HubJoined | null = null; // … and what it is like there, once in
+  private frameMs = INTERP_SNAPSHOT_MS;
   private listener: NetListener;
   private events: NetEvents;
   clientId: string | null = null;
@@ -377,6 +486,7 @@ export class NetClient {
   // `meta` channel, merged onto each dynamic snapshot in upsertRemote. Persists
   // between snapshots — meta is only re-sent on change, not per tick.
   private metaById = new Map<string, PlayerMeta>();
+  private seats = new Map<number, string>(); // whose number is whose, from the same message
   // Last-known dynamic stats (frags/deaths/ping) per remote, retained even while
   // a player is hidden from snapshots during their killcam — so their scoreboard
   // row keeps its score instead of vanishing. Swept alongside metaById.
@@ -396,13 +506,22 @@ export class NetClient {
   localCard: CardPayload | null = null; // playercard shown on the victim's killcam
   localFrags = 0;
   localDeaths = 0;
+  localShots = 0; // the server's count of our shots at a live opponent, and those that hit
+  localLanded = 0;
   localInvulnMs = 0;
   localName = ''; // your SERVER-ASSIGNED name (account username, or "Guest N"); from snapshots
+  localDye: string | null = null; // the dye the others see on you: yours, or the color the server gave somebody without a name
   localAdmin = false; // your staff badge (server-authoritative; from snapshots)
+  localAim: AimKind = 'keys'; // what the others see you aim with
+  private aim: AimKind = 'keys'; // … and what we said
   localVerified = false; // your verified blue check (server-authoritative; from snapshots)
   localTeam: number | null = null; // your team index in TDM; null otherwise
+  match: LiveMatch | null = null; // score to reach, clock, overtime
+  hill: LiveHill | null = null; // King of the Hill: where it is and whose
   mode: GameMode = 'ffa';
   ranked = false; // this room is a ranked Duel (first-to-N, no rounds/vote)
+  assist: Strength = NO_PULL; // the help a stick gets, as the server says
+  private stick: StickSettings | null = null; // how it is set, as we last said
   rttMs = 0;
   // Warmup / breather end, converted to the local clock. `warmupMsLeft` drives
   // the client's "GET READY" countdown; 0 once play is live.
@@ -441,6 +560,8 @@ export class NetClient {
   // the rendered remotes are then ahead of the server's truth, so the Game skips
   // predicted hitmarkers that frame (they'd "hit" something the server won't).
   extrapolating = false;
+  // Server time the last interpolate() posed `remotes` at (0 = never).
+  private viewTime = 0;
   // Read-only diagnostics for the in-match net-debug overlay (telemetry only —
   // none of this drives behavior; it exists because localhost probes can't
   // reproduce real-match feel). EMAs of snapshot arrival timing, extrapolation
@@ -461,12 +582,21 @@ export class NetClient {
   private resumeToken: string | null = null;
   // Set when the server removed us (AFK kick): no auto-reconnect.
   private noReconnect = false;
+  private hurry = false; // the drop was ours: reconnect without waiting
+  // A background tab doesn't count as somebody online.
+  private readonly offVisibility = onTabVisibility(() => this.send({ type: 'visible', on: !tabHidden() }));
+
+  private readonly line: RankedLine; // where they stand in the ranked queue, whatever this match is
+  private readonly rankedWire = (ask: object) => this.send(ask);
+  private ahead = 0; // the server's clock minus Date.now(), for the ranked question and a friend's
 
   constructor(opts: {
     url: string;
     name: string;
     roomId: string;
+    line?: RankedLine;
     spectate?: boolean;
+    hub?: { with?: string } | null; // `with`: a friend's name
     listener?: NetListener;
     events: NetEvents;
   }) {
@@ -474,8 +604,10 @@ export class NetClient {
     this.name = opts.name;
     this.roomId = opts.roomId;
     this.spectate = opts.spectate ?? false;
+    this.hub = opts.hub ?? null;
     this.listener = opts.listener ?? (() => {});
     this.events = opts.events;
+    this.line = opts.line ?? rankedLine;
   }
 
   connect() {
@@ -495,7 +627,10 @@ export class NetClient {
     }
     this.ws.onopen = () => {
       this.setStatus('open');
-      if (this.spectate) {
+      this.send({ type: 'hello', maps: this.hub ? [...ONLINE_MAP_POOL, HUB_MAP] : ONLINE_MAP_POOL, modes: LATER_MODES, seats: true, aim: this.aim }); // before asking for a room (server/known-maps.ts)
+      if (this.hub) {
+        this.sendHub({ type: 'hub-enter', name: this.name, ...(this.hub.with && { with: this.hub.with }) });
+      } else if (this.spectate) {
         // Read-only observer: ask to watch the room (no slot, no score, no resume).
         this.send({ type: 'spectate', roomId: this.roomId, name: this.name });
       } else if (this.resumeToken) {
@@ -505,6 +640,9 @@ export class NetClient {
       } else {
         this.send({ type: 'join', name: this.name, roomId: this.roomId });
       }
+      if (tabHidden()) this.send({ type: 'visible', on: false });
+      if (this.line.asks) this.line.open(this.rankedWire);
+      this.line.duel.open(this.rankedWire);
       this.startPing();
     };
     this.ws.onmessage = (e) => {
@@ -522,7 +660,11 @@ export class NetClient {
     };
     this.ws.onclose = () => {
       this.ws = null;
+      this.line.close(this.rankedWire);
+      this.line.duel.close(this.rankedWire);
       this.clientId = null;
+      if (this.place) this.events.onHubLost?.();
+      this.place = null;
       this.remotes.clear();
       this.metaById.clear();
       this.lastStatsById.clear();
@@ -544,8 +686,11 @@ export class NetClient {
 
   dispose() {
     this.disposed = true;
+    this.offVisibility();
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
+    this.line.close(this.rankedWire);
+    this.line.duel.close(this.rankedWire);
     this.stopPing();
     if (this.ws) {
       // Tell the server we're leaving so the slot frees now — a bare close
@@ -565,16 +710,28 @@ export class NetClient {
     }
   }
 
+  setAim(kind: AimKind): void {
+    if (kind === this.aim) return;
+    this.aim = kind;
+    this.send({ type: 'aim', kind }); // no connection right now: the next one's `hello` has it
+  }
+
   // `tick` is the sender's 64Hz simulation tick for this pose; with it the server
   // stamps the sample on our own sim timeline instead of its arrival time (see
   // BIN_POS_TICK). `flags` carries POS_FLAG_HOLD when uploads were skipped
   // because nothing changed. Without a tick, the legacy frame is sent.
-  sendPosition(x: number, y: number, z: number, yaw: number, pitch: number, tick?: number, flags = 0) {
+  // `stick`: what the stick did since the last one, if it was all that turned the view, and
+  // how it is set: the server looks whether the two fit (server/stick-check.ts).
+  sendPosition(x: number, y: number, z: number, yaw: number, pitch: number, tick?: number, flags = 0, stick: StickSample | null = null, set: StickSettings | null = null) {
     if (this.spectate) return; // observers have no position
+    if (stick && set && set !== this.stick) {
+      this.stick = set;
+      this.send({ type: 'stick', settings: cleanStick(set) });
+    }
     // The hottest client→server message (64Hz) — a compact binary frame across
     // the transport seam (the server decodes it back to a `pos` message).
     this.sendUnreliable(
-      tick === undefined ? encodePos(x, y, z, yaw, pitch) : encodePosTick(x, y, z, yaw, pitch, tick, flags),
+      tick === undefined ? encodePos(x, y, z, yaw, pitch) : encodePosTick(x, y, z, yaw, pitch, tick, flags, stick),
     );
   }
 
@@ -595,8 +752,12 @@ export class NetClient {
   // Decode + dispatch one unreliable server→client frame, whatever pipe it
   // arrived on (today: a WS binary frame; Phase 2: a datagram).
   private onUnreliableBytes(data: ArrayBuffer) {
-    const dec = decodeState(toView(data));
+    const dec = decodeState(toView(data), this.seats);
     if (dec) this.handle({ type: 'state', t: dec.t, players: dec.players, resumeAt: dec.resumeAt });
+  }
+
+  sendHub(m: HubClientMessage | CasinoSaid): void {
+    this.send(m);
   }
 
   sendVote(mapId: string) {
@@ -624,10 +785,22 @@ export class NetClient {
       dy: dir.y,
       dz: dir.z,
       maxDist,
-      // The EXACT delay we're currently rendering remotes at, so the server
-      // rewinds targets to precisely what was on our screen (favor-the-shooter).
-      renderTime: this.estimatedServerNow() - this.interpDelayMs,
+      // The EXACT time `remotes` are posed at, so the server rewinds targets to
+      // precisely what was on our screen (favor-the-shooter).
+      renderTime: this.viewTime || this.estimatedServerNow() - this.interpDelayMs,
     });
+  }
+
+  // Seconds until the bodies on screen (drawn a little in the past) reach server
+  // time `t` — by default, the moment a message arriving now was sent.
+  secondsUntilShown(t = this.estimatedServerNow() - this.rttMs / 2): number {
+    return Math.max(0, Math.min(1, (t - (this.estimatedServerNow() - this.interpDelayMs)) / 1000));
+  }
+
+  // How far you are ahead of the others on your own screen: your pose now is the
+  // one the server puts next to theirs this much later.
+  get localLeadSec(): number {
+    return (this.interpDelayMs + this.rttMs / 2) / 1000;
   }
 
   estimatedServerNow(): number {
@@ -736,7 +909,28 @@ export class NetClient {
   private setResume(serverResumeAt: number | undefined) {
     if (typeof serverResumeAt === 'number' && Number.isFinite(serverResumeAt)) {
       this.warmupUntilClient = Date.now() + (serverResumeAt - this.estimatedServerNow());
+      this.matchStartServer = serverResumeAt;
     }
+  }
+
+  private setMatch(m: MatchInfo): void {
+    if (typeof m.fragLimit !== 'number') return;
+    const local = (t: number) => Date.now() + (t - this.estimatedServerNow());
+    this.match = {
+      fragLimit: m.fragLimit,
+      startsAtClient: local(m.startsAt ?? 0),
+      endsAtClient: m.endsAt ? local(m.endsAt) : null,
+      overtime: m.overtime === true,
+      teamBase: m.teamBase ?? [],
+      teams: m.teams,
+    };
+  }
+
+  // The match clock: ms since this match went live, on the server's clock, so
+  // everyone in the room agrees (the tide on Deep End runs on it).
+  private matchStartServer = 0;
+  get matchElapsedMs(): number {
+    return this.matchStartServer > 0 ? Math.max(0, this.estimatedServerNow() - this.matchStartServer) : 0;
   }
 
   // Record one snapshot's age on arrival and, a few times a second, retarget the
@@ -744,9 +938,10 @@ export class NetClient {
   private noteSnapshotAge(ageMs: number, now: number): void {
     if (this.fixedInterp || !Number.isFinite(ageMs)) return;
     this.ageRing[this.ageIdx] = ageMs;
-    this.ageIdx = (this.ageIdx + 1) % AGE_WINDOW;
-    if (this.ageCount < AGE_WINDOW) this.ageCount += 1;
-    if (this.ageCount < 32 || now < this.ageRecomputeAt) return; // ~0.5s of data first
+    this.ageIdx = (this.ageIdx + 1) % (this.place ? HUB_AGES : AGE_WINDOW);
+    const most = this.place ? HUB_AGES : AGE_WINDOW;
+    if (this.ageCount < most) this.ageCount += 1;
+    if (this.ageCount < most / 8 || now < this.ageRecomputeAt) return; // ~0.5s of data first
     this.ageRecomputeAt = now + AGE_RECOMPUTE_MS;
     const top = this.ageTop;
     top.fill(-Infinity);
@@ -763,14 +958,15 @@ export class NetClient {
     const robust = top[AGE_ROBUST_RANK - 1];
     this.interpDelayTargetMs = Math.max(
       INTERP_ADAPTIVE_MIN_MS,
-      Math.min(INTERP_ADAPTIVE_MAX_MS, robust + INTERP_SNAPSHOT_MS + INTERP_ADAPTIVE_MARGIN_MS),
+      Math.min(INTERP_ADAPTIVE_MAX_MS - INTERP_SNAPSHOT_MS + this.frameMs, robust + this.frameMs + INTERP_ADAPTIVE_MARGIN_MS),
     );
   }
 
   // Rebuild `remotes` as the interpolated view at (serverNow - interpDelayMs).
   // Call once per render frame before reading positions; `dt` is the real frame
   // delta (s), used to slew the clock smoothly.
-  interpolate(dt = 0) {
+  // `map`: somebody between two snapshots may have gone through a noclip door.
+  interpolate(dt = 0, map: { doors?: readonly DoorPair[] } = NO_DOORS) {
     // Ease the applied clock offset toward the ping-refined target so renderT
     // advances smoothly. A large gap (first good ping after a bad seed, a big
     // drift) snaps once rather than slewing for seconds.
@@ -798,6 +994,7 @@ export class NetClient {
     this.dbgClockDriftMs += (Math.abs(this.clockOffset - this.dbgClockMeanMs) - this.dbgClockDriftMs) * 0.05;
     this.dbgExtrapEma += ((this.extrapolating ? 1 : 0) - this.dbgExtrapEma) * 0.05; // last frame's value
     const renderT = this.estimatedServerNow() - this.interpDelayMs;
+    this.viewTime = renderT;
     const buf = this.snapBuffer;
     const now = performance.now();
     const seen = this.scratchSeen;
@@ -825,10 +1022,11 @@ export class NetClient {
       for (const [id, b] of newest.players) {
         if (id === this.clientId) continue;
         const a = prev.players.get(id);
-        const px = a ? b.x + (b.x - a.x) * k : b.x;
-        const py = a ? b.y + (b.y - a.y) * k : b.y;
-        const pz = a ? b.z + (b.z - a.z) * k : b.z;
-        this.upsertRemote(b, px, py, pz, b.yaw, now, seen);
+        const door = a && between(map, a, b, 1 + k);
+        const px = door ? door.x : a ? b.x + (b.x - a.x) * k : b.x;
+        const py = door ? door.y : a ? b.y + (b.y - a.y) * k : b.y;
+        const pz = door ? door.z : a ? b.z + (b.z - a.z) * k : b.z;
+        this.upsertRemote(b, px, py, pz, b.yaw, now, seen, b.pitch);
       }
       this.sweepUnseen(seen);
       return;
@@ -855,11 +1053,13 @@ export class NetClient {
     for (const [id, b] of newer!.players) {
       if (id === this.clientId) continue;
       const a = older!.players.get(id);
-      const px = a ? a.x + (b.x - a.x) * f : b.x;
-      const py = a ? a.y + (b.y - a.y) * f : b.y;
-      const pz = a ? a.z + (b.z - a.z) * f : b.z;
-      const yaw = a ? lerpAngle(a.yaw, b.yaw, f) : b.yaw;
-      this.upsertRemote(b, px, py, pz, yaw, now, seen);
+      const door = a && between(map, a, b, f);
+      const px = door ? door.x : a ? a.x + (b.x - a.x) * f : b.x;
+      const py = door ? door.y : a ? a.y + (b.y - a.y) * f : b.y;
+      const pz = door ? door.z : a ? a.z + (b.z - a.z) * f : b.z;
+      const yaw = door ? door.yaw : a ? lerpAngle(a.yaw, b.yaw, f) : b.yaw;
+      const pitch = a ? (a.pitch ?? 0) + ((b.pitch ?? 0) - (a.pitch ?? 0)) * f : b.pitch;
+      this.upsertRemote(b, px, py, pz, yaw, now, seen, pitch);
     }
     this.sweepUnseen(seen);
   }
@@ -877,6 +1077,7 @@ export class NetClient {
     yaw: number,
     now: number,
     seen: Set<string>,
+    pitch: number | undefined,
   ): void {
     seen.add(b.id);
     // Static fields come from the meta channel; default gracefully if a profile
@@ -897,7 +1098,7 @@ export class NetClient {
     s.pos.y = py;
     s.pos.z = pz;
     s.yaw = yaw;
-    s.pitch = b.pitch ?? 0;
+    s.pitch = pitch ?? 0;
     s.frags = b.frags ?? 0;
     s.deaths = b.deaths ?? 0;
     s.invulnMs = b.invulnMs ?? 0;
@@ -918,6 +1119,7 @@ export class NetClient {
     s.looks = m?.looks;
     s.admin = m?.admin ?? false;
     s.verified = m?.verified ?? false;
+    s.aim = m?.aim ?? 'keys';
     s.receivedAt = now;
   }
 
@@ -950,7 +1152,18 @@ export class NetClient {
   }
 
   private handle(msg: ServerMessage) {
+    if (hearNow(msg)) return;
+    if (this.line.hear(msg, this.ahead) || this.line.duel.hear(msg, this.ahead)) return;
+    if ((msg as { type: string }).type === 'matched') { // called away from this match, or from watching one
+      const { roomId, mapId } = msg as unknown as RankedTo;
+      this.noReconnect = true;
+      this.line.matched({ roomId, mapId });
+      return;
+    }
     if (msg.type === 'welcome') {
+      this.ahead = msg.serverTime - Date.now();
+      heardBuild(msg.build);
+      hubHere.noHall = msg.noHall === true;
       this.clientId = msg.clientId;
       if (msg.resumeToken) this.resumeToken = msg.resumeToken; // for the next reconnect
       // Tell the server our equipped cosmetics so it echoes them to other players.
@@ -1029,7 +1242,9 @@ export class NetClient {
       // and interpolate()'s straddle search requires sorted entries.
       const newestT = this.snapBuffer.length > 0 ? this.snapBuffer[this.snapBuffer.length - 1].t : -Infinity;
       if (msg.t <= newestT) return;
-      if (this.clockSeeded) this.noteSnapshotAge(this.estimatedServerNow() - msg.t, arr);
+      // (In the Plaza, after a rest: how old the last still frame is says nothing about the line.)
+      const rested = this.place !== null && msg.t - newestT > this.frameMs * 1.5;
+      if (this.clockSeeded && !rested) this.noteSnapshotAge(this.estimatedServerNow() - msg.t, arr);
       this.snapBuffer.push({ t: msg.t, players });
       const cutoff = msg.t - SNAP_BUFFER_MS;
       while (this.snapBuffer.length > 2 && this.snapBuffer[0].t < cutoff) {
@@ -1053,15 +1268,21 @@ export class NetClient {
         if (this.metaById.size === 0) this.interpDelayMs = this.interpDelayTargetMs;
       }
       const seen = new Set<string>();
+      this.seats.clear();
       for (const p of msg.players) {
         seen.add(p.id);
         this.metaById.set(p.id, p);
+        if (p.seat !== undefined) this.seats.set(p.seat, p.id);
         if (p.id === this.clientId) {
           if (p.name) this.localName = p.name; // server's authoritative name for us
+          this.localDye = p.looks?.dye?.d ?? null;
           this.localAdmin = !!p.admin;
           this.localVerified = !!p.verified;
+          this.localAim = p.aim ?? 'keys';
           this.localTeam = p.team ?? null;
           this.localTitleText = p.titleText ?? ''; // live #N/tier for our own scoreboard row
+          this.localShots = p.shots ?? 0;
+          this.localLanded = p.landed ?? 0;
         }
       }
       for (const id of this.metaById.keys()) {
@@ -1070,7 +1291,21 @@ export class NetClient {
           this.lastStatsById.delete(id);
         }
       }
+      if (this.place) this.events.onHub?.({ type: 'hub-meta', players: msg.players as unknown as HubPerson[] });
       this.emit();
+      return;
+    }
+    if (this.place && (msg.type as string).startsWith('casino')) return this.events.onCasino?.(msg);
+    if (this.place && msg.type.startsWith('hub-')) {
+      const m = msg as unknown as HubServerMessage;
+      if (m.type === 'hub-out') this.noReconnect = true; // (the server means it)
+      if (m.type === 'hub-meta') this.handle({ type: 'meta', players: this.merged(m.players) });
+      else this.events.onHub?.(m);
+      return;
+    }
+    if (msg.type === 'tally') {
+      this.localShots = msg.shots;
+      this.localLanded = msg.landed;
       return;
     }
     if (msg.type === 'taunt') {
@@ -1087,17 +1322,32 @@ export class NetClient {
         firstBlood: !!msg.firstBlood,
         victimPos: msg.victimPos,
         respawnPos: msg.respawnPos,
+        killerBot: msg.killerBot === true,
+        victimBot: msg.victimBot === true,
         killerCard: msg.killerCard,
         finisher: typeof msg.finisher === 'string' ? msg.finisher : undefined,
+        shot: msg.shot,
+        hitPos: msg.hitPos,
+        xp: Array.isArray(msg.xp) ? msg.xp : undefined,
+        twice: msg.twice,
         t: msg.t,
       });
       return;
     }
     if (msg.type === 'joined') {
-      this.mode = msg.mode ?? 'ffa';
+      this.place = (msg.mode as string) === HUB_MODE ? msg.hub ?? null : null;
+      if (this.place) {
+        this.frameMs = 1000 / Math.max(1, this.place.down);
+        this.interpDelayMs = this.interpDelayTargetMs = this.frameMs * 2 + INTERP_ADAPTIVE_MARGIN_MS;
+      }
+      this.mode = this.place ? 'ffa' : msg.mode ?? 'ffa';
       this.ranked = msg.ranked === true;
+      this.assist = readStrength(msg.assist, NO_PULL);
+      this.stick = null; // a new line, or a new room: how it is set is said again
       this.localTeam = msg.team ?? null;
+      this.hill = null; // told right after this, if there is one
       this.setResume(msg.resumeAt);
+      if (!this.place) this.setMatch(msg);
       this.events.onJoined?.({
         roomId: msg.roomId,
         mapId: msg.mapId,
@@ -1106,22 +1356,34 @@ export class NetClient {
         mode: this.mode,
         ranked: this.ranked,
         team: this.localTeam,
+        hub: this.place,
       });
+      return;
+    }
+    if (msg.type === 'assist') {
+      this.assist = readStrength(msg.assist, NO_PULL);
+      return;
+    }
+    if (msg.type === 'achievement') {
+      announceFeats(msg.ids);
       return;
     }
     if (msg.type === 'progression') {
       const { type: _type, ...p } = msg;
       void _type;
+      if (p.saved !== false) announceFeats(p.achievements); // also those no message came for: the first win
       if (typeof p.xpGained === 'number' && p.progression) this.events.onProgression?.(p);
       return;
     }
     if (msg.type === 'ranked-result') {
       this.noReconnect = true; // the room is over, there is nothing to come back to
+      this.noteStandings(msg.standings);
       const won = msg.winnerId === this.clientId;
       this.events.onRankedResult?.({
         won,
         forfeit: msg.forfeit,
         reduced: msg.reduced === true,
+        counts: msg.counts ?? (msg.reduced === true ? 0.5 : 1),
         winnerName: msg.winnerName,
         loserName: msg.loserName,
         winnerFrags: msg.winnerFrags,
@@ -1133,8 +1395,13 @@ export class NetClient {
     }
     if (msg.type === 'join-failed') {
       // Already in this room in another tab: never auto-rejoin into the refusal.
-      if (msg.reason === 'duplicate') this.noReconnect = true;
-      this.events.onJoinFailed?.(msg.reason);
+      if (msg.reason === 'duplicate' || msg.reason === 'deleted') this.noReconnect = true;
+      this.events.onJoinFailed?.(msg.reason, restrictionIn(msg));
+      return;
+    }
+    if (msg.type === 'chat-rejected') {
+      const stop = restrictionIn(msg);
+      if (stop) this.events.onMuted?.(stop);
       return;
     }
     if (msg.type === 'error') {
@@ -1147,8 +1414,20 @@ export class NetClient {
       }
       return;
     }
+    if (msg.type === 'match') {
+      this.setMatch(msg);
+      return;
+    }
+    if (msg.type === 'hill') {
+      const { type: _type, movesAt, ...h } = msg;
+      void _type;
+      this.hill = { ...h, movesAtClient: Date.now() + (movesAt - this.estimatedServerNow()) };
+      return;
+    }
     if (msg.type === 'spectating') {
       this.mode = msg.mode ?? 'ffa';
+      this.hill = null;
+      this.setMatch(msg);
       this.events.onSpectating?.({ mapId: msg.mapId, mode: this.mode, state: msg.state });
       return;
     }
@@ -1161,29 +1440,39 @@ export class NetClient {
       return;
     }
     if (msg.type === 'respawn') {
-      this.events.onRespawn?.({ x: msg.x, y: msg.y, z: msg.z }, msg.reason ?? 'void');
+      this.events.onRespawn?.({ x: msg.x, y: msg.y, z: msg.z, yaw: msg.yaw }, msg.reason ?? 'void');
       return;
     }
     if (msg.type === 'vote-start') {
       // Convert the server-clock deadline to our local clock for the overlay.
       const endsAtClient = Date.now() + (msg.endsAt - this.estimatedServerNow());
+      this.noteStandings(msg.standings);
       this.events.onVoteStart?.({
         options: msg.options,
+        modes: msg.modes,
         endsAtClient,
         durationMs: msg.durationMs,
         winnerId: msg.winnerId ?? null,
         winnerTeam: msg.winnerTeam ?? null,
+        by: msg.by,
+        play: msg.play,
+        cards: msg.cards,
       });
       return;
     }
     if (msg.type === 'vote-update') {
-      this.events.onVoteUpdate?.(msg.counts);
+      this.events.onVoteUpdate?.(msg.counts, msg.by);
       return;
     }
     if (msg.type === 'vote-result') {
       this.setResume(msg.resumeAt);
+      this.localShots = 0; // a new match (the roster that follows says so for everyone)
+      this.localLanded = 0;
       const resumeAtClient = Date.now() + (msg.resumeAt - this.estimatedServerNow());
-      this.events.onVoteResult?.({ mapId: msg.mapId, resumeAtClient, spawn: msg.spawn });
+      this.mode = msg.mode ?? this.mode;
+      if (msg.team !== undefined) this.localTeam = msg.team;
+      this.hill = null;
+      this.events.onVoteResult?.({ mapId: msg.mapId, resumeAtClient, spawn: msg.spawn, mode: this.mode, team: this.localTeam });
       return;
     }
     if (msg.type === 'peer-left') {
@@ -1191,6 +1480,10 @@ export class NetClient {
       this.remotes.delete(msg.clientId);
       this.metaById.delete(msg.clientId);
       this.lastStatsById.delete(msg.clientId);
+      if (this.place) { // (the next frame may be a second away: out of the ones that are here, too)
+        for (const f of this.snapBuffer) f.players.delete(msg.clientId);
+        this.events.onHubLeft?.(msg.clientId);
+      }
       this.emit();
       return;
     }
@@ -1198,6 +1491,7 @@ export class NetClient {
       this.events.onChat?.({
         id: msg.id,
         name: msg.name,
+        font: msg.font,
         text: msg.text,
         ts: msg.ts,
         admin: msg.admin,
@@ -1208,13 +1502,52 @@ export class NetClient {
       return;
     }
     if (msg.type === 'beam') {
+      if (msg.shots !== undefined) this.noteShots(msg.id, msg.shots, msg.landed ?? 0);
       this.events.onBeam?.({
         id: msg.id,
         ox: msg.ox, oy: msg.oy, oz: msg.oz,
         ex: msg.ex, ey: msg.ey, ez: msg.ez,
+        t: msg.t,
       });
       return;
     }
+  }
+
+  private noteStandings(rows: StandingRow[] = []) {
+    for (const p of rows) {
+      if (p.id === this.clientId) {
+        this.localFrags = p.frags;
+        this.localDeaths = p.deaths;
+        this.localShots = p.shots ?? this.localShots;
+        this.localLanded = p.landed ?? this.localLanded;
+        continue;
+      }
+      this.lastStatsById.set(p.id, { frags: p.frags, deaths: p.deaths, ping: this.lastStatsById.get(p.id)?.ping ?? 0 });
+      if (p.shots !== undefined) this.noteShots(p.id, p.shots, p.landed ?? 0);
+    }
+  }
+
+  // The Plaza only says who is new or changed; what is missing there is not so any more.
+  private merged(some: readonly HubPerson[]): PlayerMeta[] {
+    const all = new Map(this.metaById);
+    for (const p of some) all.set(p.id, p as unknown as PlayerMeta);
+    return [...all.values()];
+  }
+
+  // Somebody else's count, from their last shot.
+  private noteShots(id: string, shots: number, landed: number) {
+    const m = this.metaById.get(id);
+    if (m) {
+      m.shots = shots;
+      m.landed = landed;
+    }
+  }
+
+  // The session cookie changed (a guest got their first item, somebody signed
+  // up): come back at once so the server sees it. Slot and score are kept.
+  refreshIdentity() {
+    this.hurry = true;
+    this.ws?.close();
   }
 
   private scheduleReconnect() {
@@ -1223,7 +1556,8 @@ export class NetClient {
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       this.connect();
-    }, RECONNECT_DELAY_MS);
+    }, this.hurry ? 50 : RECONNECT_DELAY_MS);
+    this.hurry = false;
   }
 
   // How many OTHER players share this room, by the authoritative `meta` roster
@@ -1257,11 +1591,17 @@ export class NetClient {
         title: m.title,
         titleText: m.titleText,
         nameColor: m.nameColor,
+        looks: m.looks,
+        nameFont: m.looks?.nameFont?.d,
         admin: m.admin,
         verified: m.verified,
+        aim: m.aim,
+        bot: m.bot,
         frags: s?.frags ?? 0,
         deaths: s?.deaths ?? 0,
         ping: s?.ping ?? 0,
+        shots: m.shots,
+        landed: m.landed,
       });
     }
     return out;
@@ -1306,10 +1646,11 @@ export type LobbyStatus = 'connecting' | 'open' | 'closed' | 'error';
 
 // Live menu presence + global chat (server-authoritative; see server/instagib-game.ts).
 export type PresencePlayer = { name: string; admin: boolean; verified: boolean; inMatch: boolean };
-export type PresenceState = { online: number; guests: number; players: PresencePlayer[] };
+export type PresenceState = { online: number; guests: number; players: PresencePlayer[]; hub?: number }; // hub: in the Plaza
 export type ChatMessage = {
   id: number;
   name: string;
+  font?: string; // the sender's name font id (absent = the usual one)
   text: string;
   ts: number;
   admin: boolean;
@@ -1348,24 +1689,50 @@ export class LobbyClient {
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private graceTimer: ReturnType<typeof setTimeout> | null = null;
   private uiStatus: LobbyStatus = 'connecting'; // last status surfaced to onStatus
+  private ahead = 0; // the server's clock minus this one's
+  private readonly rankedWire = (ask: object) => this.send(ask);
+  private soon: object | null = null; // Play pressed before the line was open
+  private readonly offVisibility = onTabVisibility(() => this.onVisibility());
   onRooms: (rooms: LobbyRoom[]) => void = () => {};
   onStatus: (s: LobbyStatus) => void = () => {};
   onResolved: (info: { roomId: string; mapId: string; kind: 'created' | 'matched'; isPublic?: boolean }) => void =
     () => {};
+  onStopped: (what: keyof Standing, stop: Restriction) => void = () => {}; // staff said no chat, or no online play, for a while
+  onRefused: () => void = () => {}; // no new match: too many of them, here or in all
   onPresence: (p: PresenceState) => void = () => {};
   onChat: (m: ChatMessage) => void = () => {};
   onChatHistory: (m: ChatMessage[]) => void = () => {};
   onChatRejected: (reason: ChatRejectReason) => void = () => {};
   onRankedStatus: (s: RankedStatus) => void = () => {};
   onRankedRooms: (rooms: RankedRoom[]) => void = () => {};
+  onFriends: (news: FriendsNews) => void = () => {}; // the button's number; the lists changed
+  onFriend: (news: FriendNews) => void = () => {}; // one friend came, went or entered a match
+  onMail: (n: MailCount) => void = () => {}; // a letter came
 
-  constructor(url: string, name: string) {
+  // `quiet`: only for ranked, without the menu's news (training has no line of its own).
+  constructor(url: string, name: string, private readonly ranked: RankedLine = rankedLine, private readonly quiet = false) {
     this.url = url;
     this.name = name;
   }
 
   setName(name: string) {
     this.name = name;
+  }
+
+  // Hidden: tell the server to hold the room list, presence and chat, and stop
+  // pinging. Back in front: reopen a socket that dropped meanwhile, or catch up.
+  private onVisibility() {
+    if (this.disposed) return;
+    if (tabHidden()) {
+      this.stopHeartbeat();
+      this.send({ type: 'visible', on: false });
+    } else if (this.ws?.readyState === WebSocket.OPEN) {
+      this.startHeartbeat();
+      this.send({ type: 'visible', on: true });
+      if (!this.quiet) this.send({ type: 'list' });
+    } else if (!this.ws) {
+      this.connect();
+    }
   }
 
   // Surface a status to the UI at most once per change.
@@ -1394,9 +1761,14 @@ export class LobbyClient {
         this.graceTimer = null;
       }
       this.setStatus('open');
-      this.startHeartbeat();
-      this.send({ type: 'hello', name: this.name });
-      this.send({ type: 'list' });
+      this.send({ type: 'hello', name: this.name, maps: ONLINE_MAP_POOL, modes: LATER_MODES });
+      if (!this.quiet) this.send({ type: 'list' });
+      this.ranked.open(this.rankedWire);
+      this.ranked.duel.open(this.rankedWire);
+      if (this.soon) this.send(this.soon);
+      this.soon = null;
+      if (tabHidden()) this.send({ type: 'visible', on: false });
+      else this.startHeartbeat();
     };
     this.ws.onmessage = (e) => {
       let msg: {
@@ -1407,19 +1779,29 @@ export class LobbyClient {
         isPublic?: boolean;
         online?: number;
         guests?: number;
+        hub?: number;
         players?: PresencePlayer[];
         messages?: ChatMessage[];
         reason?: ChatRejectReason;
         state?: string; // ranked-status
         size?: number; // ranked queue size
         since?: number; // ranked search start (server clock)
+        until?: number; // muted, suspended
+        why?: ActionReason;
       } & Partial<ChatMessage>;
       try {
         msg = JSON.parse(typeof e.data === 'string' ? e.data : '');
       } catch {
         return;
       }
+      if (hearNow(msg)) return;
+      if (!this.ranked.hear(msg, this.ahead)) this.ranked.duel.hear(msg, this.ahead);
       switch (msg.type) {
+        case 'welcome':
+          heardBuild((msg as { build?: string }).build);
+          hubHere.noHall = (msg as { noHall?: true }).noHall === true;
+          this.ahead = ((msg as { serverTime?: number }).serverTime ?? Date.now()) - Date.now();
+          break;
         case 'rooms':
           if (Array.isArray(msg.rooms)) this.onRooms(msg.rooms);
           break;
@@ -1428,18 +1810,25 @@ export class LobbyClient {
             this.onResolved({ roomId: msg.roomId, mapId: msg.mapId, kind: 'created', isPublic: msg.isPublic });
           break;
         case 'matched':
-          if (msg.roomId && msg.mapId)
-            this.onResolved({ roomId: msg.roomId, mapId: msg.mapId, kind: 'matched' });
+          if (!this.ranked.asks) this.ranked.drop();
+          if (!msg.roomId || !msg.mapId) break;
+          if (this.ranked.asks && (msg as { ranked?: boolean }).ranked) this.ranked.matched({ roomId: msg.roomId, mapId: msg.mapId });
+          else this.onResolved({ roomId: msg.roomId, mapId: msg.mapId, kind: 'matched' });
+          break;
+        case 'join-failed': // or 'deleted': this account just was, here or in another tab
+          if (msg.reason === 'rate') this.onRefused();
+          else if (msg.why) this.onStopped('suspended', restrictionIn(msg)!);
           break;
         case 'presence':
           if (typeof msg.online === 'number' && Array.isArray(msg.players))
-            this.onPresence({ online: msg.online, guests: msg.guests ?? 0, players: msg.players });
+            this.onPresence({ online: msg.online, guests: msg.guests ?? 0, players: msg.players, hub: msg.hub });
           break;
         case 'chat':
           if (typeof msg.id === 'number' && typeof msg.name === 'string' && typeof msg.text === 'string')
             this.onChat({
               id: msg.id,
               name: msg.name,
+              font: msg.font,
               text: msg.text,
               ts: msg.ts ?? 0,
               admin: !!msg.admin,
@@ -1450,12 +1839,22 @@ export class LobbyClient {
         case 'chat-history':
           if (Array.isArray(msg.messages)) this.onChatHistory(msg.messages);
           break;
+        case 'friends':
+          this.onFriends(msg as unknown as FriendsNews);
+          break;
+        case 'friend':
+          this.onFriend(msg as unknown as FriendNews);
+          break;
+        case 'mail':
+          this.onMail(msg as unknown as MailNews);
+          break;
         case 'chat-rejected':
-          this.onChatRejected(
+          if (msg.why) this.onStopped('muted', restrictionIn(msg)!);
+          else this.onChatRejected(
             msg.reason === 'rate' ? 'rate' : msg.reason === 'account' ? 'account' : 'blocked',
           );
           break;
-        case 'ranked-status': {
+        case 'ranked-status': { // the page of before; a new one reads `rankedLine`
           const reason = (msg as { reason?: string }).reason;
           this.onRankedStatus({
             state: msg.state === 'searching' ? 'searching' : 'idle',
@@ -1474,6 +1873,8 @@ export class LobbyClient {
     };
     this.ws.onclose = () => {
       this.ws = null;
+      this.ranked.close(this.rankedWire);
+      this.ranked.duel.close(this.rankedWire);
       this.handleDrop();
     };
     this.ws.onerror = () => {
@@ -1517,6 +1918,15 @@ export class LobbyClient {
     this.send({ type: 'list' });
   }
 
+  // "Try again": now, instead of when the next try is due.
+  retry() {
+    if (this.disposed || this.ws) return;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    this.setStatus('connecting');
+    this.connect();
+  }
+
   // Send a global-chat message. The server sanitizes, length-caps, profanity-
   // filters, rate-limits, and stamps the authoritative sender identity, then
   // echoes it back via onChat (so we render our own message from the broadcast,
@@ -1527,21 +1937,28 @@ export class LobbyClient {
 
   // `mode: 'any'` is the mode-agnostic "Play Now" super-queue (joins the fullest
   // live public room of any mode; concentrates a small population).
-  quickMatch(mode: GameMode | 'any' = 'ffa') {
-    this.send({ type: 'quickmatch', name: this.name, mode });
+  // `map`: what a fresh room opens on, if one has to be made.
+  quickMatch(mode: GameMode | 'any' = 'ffa', map?: string) {
+    const ask = { type: 'quickmatch', name: this.name, mode, map };
+    if (this.ws?.readyState === WebSocket.OPEN) this.send(ask);
+    else this.soon = ask;
+  }
+  forgetQuick() {
+    this.soon = null;
   }
 
-  createRoom(opts: { mapId: string; isPublic: boolean; capacity: number; mode: GameMode }) {
+  // `bots`: fill the free places with bots; not said, the server's own rule counts.
+  createRoom(opts: { mapId: string; isPublic: boolean; capacity: number; mode: GameMode; bots?: boolean }) {
     this.send({ type: 'create', name: this.name, ...opts });
   }
 
   // Enter the ranked Duel queue (server pairs you with the closest-rated waiter →
   // a 'matched' resolves the room, same as quick-match). Login-only server-side.
   rankedQueue() {
-    this.send({ type: 'ranked-queue' });
+    this.ranked.join(); // not connected yet: gets in line when it is
   }
   rankedCancel() {
-    this.send({ type: 'ranked-cancel' });
+    this.ranked.cancel();
   }
   // Ask for the list of live ranked duels to spectate (the ladder side-panel).
   requestRankedRooms() {
@@ -1553,7 +1970,7 @@ export class LobbyClient {
   }
 
   private scheduleReconnect() {
-    if (this.disposed || this.reconnectTimer) return;
+    if (this.disposed || this.reconnectTimer || (tabHidden() && !this.ranked.seeking)) return; // onVisibility reopens it
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       this.connect();
@@ -1562,11 +1979,15 @@ export class LobbyClient {
 
   dispose() {
     this.disposed = true;
+    this.offVisibility();
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
     if (this.graceTimer) clearTimeout(this.graceTimer);
     this.graceTimer = null;
     this.stopHeartbeat();
+    this.ranked.close(this.rankedWire);
+    this.ranked.duel.close(this.rankedWire);
+    if (!this.ranked.asks) this.ranked.drop(); // leaving the menu leaves the queue
     if (this.ws) {
       this.ws.onopen = null;
       this.ws.onmessage = null;

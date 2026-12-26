@@ -1,44 +1,32 @@
 import * as THREE from 'three';
+import { fxLevels } from './fx-settings';
+import type { RailCut } from '../cosmetics';
+import { behindBeams } from '../world/flat-sets';
+import { cutNumber, railShaders } from './rail-looks';
 
 // ─────────────────────────────────────────────────────────────────────────
-// Pooled rail trails (Quake III CG_RailTrail, rebuilt for a bloom pipeline).
+// Pooled rail trails.
 //
-// Each trail is up to three draws, all evaluated on the GPU from a handful of
-// uniforms, so firing costs zero allocations and zero buffer uploads:
+// Each trail is two draws, evaluated on the GPU from a handful of uniforms, so firing
+// costs zero allocations and zero buffer uploads. The shaders are in rail-looks.ts:
 //
-//  • CORE — one camera-facing ribbon from muzzle to impact: a thin, fully
-//    saturated core line in the rail colour (≥ ~1.5 px, so it never breaks up)
-//    inside a halo capped at ~3× the core width. For the first ~60 ms a white
-//    filament burns down the inner third of the core, then only colour
-//    remains. The halo stays under the bloom threshold (1.5, see renderer.ts),
-//    so only the thin core line can bloom — a fresh rail never fogs the
-//    player it passes through. The ribbon tapers out of the muzzle.
-//  • SPIRAL — one continuous ribbon wound round the beam as a helix (a strip
-//    template; the vertex shader places vertex i at s = s0 + i·step and faces
-//    it to the camera), ~2 px wide at mid range. Its radius eases out to
-//    ≤ 0.2 m and it dims as it spreads, then breaks into ring segments that
-//    drop out (~0.85 s). Glints sparkle along it while it is fresh.
-//  • FLARE — a brief (~80 ms) star where the beam punches a wall (only when
-//    the shot ended on a surface).
+//  • CORE — one camera-facing ribbon from muzzle to impact: a flat bar with hard edges,
+//    white inside for the first blink, that gets thinner and tears instead of fading.
+//  • STREAMER — one strip wound round it (a template; the vertex shader places vertex i
+//    at s = s0 + i·step) that breaks into curls, turns over and shrinks away.
 //
-// Every rail colour is pushed to full saturation (pastels read as neon);
-// spectrum rails (railColor mode 'spectrum') run the hue along the beam — a
-// single frame reads as a rainbow — and roll it over time; 'gilded' rails
-// stay a pale white-gold.
+// Your own rail is bolder (uBold): it holds full brightness for 70 ms, starts wider and
+// lasts longer. It covers what is behind it instead of only adding light, which can't be
+// seen on a pale wall. Everyone else's rails, and your own under reduced effects, are
+// thinner and a little see-through.
 //
-// Near the camera: the core/halo fade out within ~2 m, the helix is gone
-// within 1.5 m (full only from 4 m) and never draws a loop larger than
-// ~12 px in radius, and the flare fades inside ~4 m — a rail passing your
-// head never draws screen-sized loops. The back half of each helix turn runs
-// dimmer + thinner so it reads as a spiral round the core. Own beams (the
-// local shooter's) also clear their first few metres almost at once so the
-// line from the gun to the crosshair never hangs in front of the aim. Pieces
-// widened past their world size by the pixel clamps dim to match, so far
-// trails stay crisp.
+// Near the camera the core fades out within ~2 m and the streamer within 3 m, and it never
+// draws a loop larger than ~12 px in radius, so a rail passing your head never fills the
+// screen. Own beams also clear their first few metres almost at once, so the line from the
+// gun to the crosshair never hangs in front of the aim.
 //
-// One pool per scene (owned by the scene's FxContext); the oldest trail is
-// recycled when every slot is live. Low-spec (setQuality < 1) coarsens the
-// spiral.
+// One pool per scene (owned by the scene's FxContext); the oldest trail is recycled when
+// every slot is live. Low-spec (setQuality < 1) coarsens the streamer.
 // ─────────────────────────────────────────────────────────────────────────
 
 const SLOTS = 16;
@@ -47,23 +35,16 @@ const HELIX_SEGS = 3200; // strip segments per trail (full quality)
 const SPIRAL_START = 0.3; // spiral begins this far past the muzzle
 
 export const BEAM_LIFE = 0.85; // s — the spiral's life; core/glow fade sooner
-const OWN_LIFE_SCALE = 0.8;
-const HELIX_TURN = 0.6; // metres of beam per spiral turn
-const HELIX_STEP = HELIX_TURN / 16; // metres of beam per strip segment
-const HELIX_R0 = 0.05; // spiral radius when fresh…
-const HELIX_R1 = 0.2; // …and fully spread (never wraps a body)
+const OWN_LIFE = 1.05; // s — your own
+const OWN_LIFE_CALM = 0.68; // s — your own under reduced effects
+const HOLD = 0.07; // s — your own at full brightness
 const HALO_HALF_WIDTH = 0.045; // halo half-width (m), before the pixel clamps
-const FLARE_LIFE = 0.08; // s — the impact star
-const WHITE_HOT = 0.06; // s — the white filament's life
 
-export type RailBeamMode = 'spectrum' | 'gilded';
+export type RailBeamMode = RailCut;
 
 export type RailBeamOptions = {
-  // 'spectrum': the hue runs along the beam and rolls over time.
-  // 'gilded': white-gold rings (kept pale — not pushed to full saturation).
+  // How it is cut: rail-looks.ts.
   mode?: RailBeamMode;
-  // The shot ended on a drawn surface: punch a flare there.
-  impact?: boolean;
 };
 
 // Shared: drawing-buffer height for the pixel clamp, refreshed right before
@@ -72,6 +53,8 @@ const viewH = { value: 900 };
 // Reduced effects (accessibility), shared by every beam material: the white
 // filament flash is muted and the helix glints stop twinkling.
 const calm = { value: 0 };
+// On light flat walls every rail gets a dark line down both sides, or it can't be seen there.
+const rim = { value: 0 };
 export function setRailBeamsReduced(on: boolean): void {
   calm.value = on ? 1 : 0;
 }
@@ -87,8 +70,10 @@ uniform vec3 uEnd;
 uniform float uAge;
 uniform float uLife;
 uniform float uOwn;
+uniform float uBold;
 uniform float uViewH;
 uniform float uCalm;
+uniform float uRim;
 // World size of one pixel at view depth d.
 float pixelSize(float d) { return 2.0 * max(d, 0.05) / (projectionMatrix[1][1] * uViewH); }
 // The core + halo fade out within ~2 m of the camera.
@@ -100,13 +85,6 @@ const HUE = /* glsl */ `
 vec3 railHue(float h) {
   return clamp(abs(fract(h + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
 }
-// Rail colour for mode m (0 plain, 1 spectrum, 2 gilded) at beam distance s.
-vec3 railSat(vec3 c);
-vec3 railCol(vec3 c, float m, float s, float t, float seed) {
-  if (m > 1.5) return mix(railSat(c), vec3(1.0), 0.5);
-  if (m > 0.5) return railHue(s / 3.0 - t * 1.5 + seed * 0.159);
-  return railSat(c);
-}
 // Push a colour to full saturation at the same peak (pastels → neon).
 vec3 railSat(vec3 c) {
   float hi = max(c.r, max(c.g, c.b));
@@ -117,225 +95,18 @@ vec3 railSat(vec3 c) {
 `;
 
 const NEAR_FADE = /* glsl */ `
+uniform float uBold;
+// Time since the bold rail's hold ended.
+float held(float t) { return max(0.0, t - ${HOLD.toFixed(3)}); }
 // Own beam: the first metres (gun → crosshair) clear almost immediately.
 float nearFade(float s, float t) {
-  return mix(1.0, exp(-t * 16.0), uOwn * (1.0 - smoothstep(1.5, 6.0, s)));
+  float bold = mix(1.0, exp(-held(t) * 11.0), 1.0 - smoothstep(1.2, 4.5, s));
+  return mix(mix(1.0, exp(-t * 16.0), uOwn * (1.0 - smoothstep(1.5, 6.0, s))), bold, uBold);
 }
 `;
 
-const CORE_VERT = /* glsl */ `
-${COMMON}
-uniform float uWidth;
-varying float vX;
-varying float vS;
-varying float vPx;
-varying float vDim;
-void main() {
-  vec3 d = uEnd - uStart;
-  float len = length(d);
-  vec3 axis = len > 1e-5 ? d / len : vec3(0.0, 0.0, -1.0);
-  float s = position.x * len;
-  vec3 P = uStart + axis * s;
-  vec3 side = cross(axis, cameraPosition - P);
-  float sl = length(side);
-  side = sl > 1e-6 ? side / sl : vec3(0.0, 1.0, 0.0);
-  float px = pixelSize(-(viewMatrix * vec4(P, 1.0)).z);
-  float k = clamp(uAge / uLife, 0.0, 1.0);
-  float hw = uWidth * mix(0.35, 1.0, smoothstep(0.0, 1.4, s)) * (1.0 + 0.4 * k);
-  // The halo is ~3× the core: ≥ 4.5 px either side (so the 1.5 px core fits)
-  // and ≤ 6 px — never a wash, however close the beam passes.
-  float hwc = clamp(hw, px * 4.5, px * 6.0);
-  // Widened past its world size → dim to match; near the camera → fade.
-  vDim = mix(1.0, min(1.0, hw / hwc), 0.5) * camFade(P);
-  vPx = hwc / px;
-  vX = position.y;
-  vS = s;
-  gl_Position = projectionMatrix * viewMatrix * vec4(P + side * hwc * position.y, 1.0);
-}
-`;
-
-const CORE_FRAG = /* glsl */ `
-uniform vec3 uCore;
-uniform vec3 uGlow;
-uniform float uAge;
-uniform float uLife;
-uniform float uOwn;
-uniform float uMode;
-uniform float uSeed;
-uniform float uCalm;
-${NEAR_FADE}
-${HUE}
-varying float vX;
-varying float vS;
-varying float vPx;
-varying float vDim;
-void main() {
-  float x = abs(vX);
-  float t = uAge;
-  // Core half-width ≈ 1.5 px (a third of the halo); the white filament is the
-  // inner 30 % of it.
-  float cw = clamp(1.5 / vPx, 0.08, 0.34);
-  float fw = cw * 0.3;
-  float core = exp(-(x * x) / (cw * cw));
-  float fil = exp(-(x * x) / (fw * fw));
-  float halo = exp(-x * x * 4.0) * (1.0 - x);
-  float coreLife = uLife * 0.72;
-  float haloLife = uLife * 0.6;
-  // White-hot for ~60 ms, then gone.
-  float filI = 2.4 * (1.0 - smoothstep(0.0, ${WHITE_HOT.toFixed(3)}, t)) * (1.0 - 0.7 * uCalm);
-  // The core blooms a little while fresh, then settles under the threshold.
-  float coreI = 0.9 * exp(-t * 12.0) + 1.15 * pow(max(0.0, 1.0 - t / coreLife), 1.5);
-  // The halo never crosses the bloom threshold (peak channel ≤ ~0.75).
-  float haloI = 0.75 * pow(max(0.0, 1.0 - t / haloLife), 1.6);
-  vec3 col = railCol(uGlow, uMode, vS, t, uSeed);
-  // Inner third of the core runs a lighter tint of the colour (not white).
-  vec3 coreCol = mix(col, mix(col, uCore, 0.45), exp(-(x * x) / (fw * fw * 4.0)));
-  float head = smoothstep(0.0, 0.2, vS);
-  vec3 c = vec3(1.0) * fil * filI + coreCol * core * coreI + col * halo * haloI;
-  gl_FragColor = vec4(c * head * nearFade(vS, t) * vDim, 1.0);
-  #include <colorspace_fragment>
-}
-`;
-
-const SPIRAL_VERT = /* glsl */ `
-${COMMON}
-uniform vec3 uU;
-uniform vec3 uV;
-uniform float uS0;
-uniform float uStep;
-uniform float uPhase;
-varying float vX;
-varying float vS;
-varying float vFade;
-float hash(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
-void main() {
-  vec3 d = uEnd - uStart;
-  float len = length(d);
-  vec3 axis = d / max(len, 1e-5);
-  float s = min(uS0 + position.x * uStep, len);
-  float k = clamp(uAge / uLife, 0.0, 1.0);
-  float spread = 1.0 - (1.0 - k) * (1.0 - k);
-  float r = ${HELIX_R0.toFixed(3)} + ${(HELIX_R1 - HELIX_R0).toFixed(3)} * spread;
-  float w = 6.2831853 / ${HELIX_TURN.toFixed(3)};
-  float th = s * w + uPhase;
-  vec3 radial = cos(th) * uU + sin(th) * uV;
-  vec3 C = uStart + axis * s + radial * r;
-  vec3 tangent = normalize(axis + (-sin(th) * uU + cos(th) * uV) * (r * w));
-  vec3 side = cross(tangent, cameraPosition - C);
-  float sl = length(side);
-  side = sl > 1e-6 ? side / sl : radial;
-  float px = pixelSize(-(viewMatrix * vec4(C, 1.0)).z);
-  // ~2 px wide at mid range (never a hairline), ≤ ~4.5 px up close.
-  // Depth cue: the half of each turn behind the beam (away from the eye)
-  // runs dimmer and thinner, so the ribbon reads as a spiral wrapping the
-  // core rather than a flat sine beside it.
-  vec3 toEye = normalize(cameraPosition - (C - radial * r));
-  float front = smoothstep(-0.35, 0.35, dot(radial, toEye));
-  float hwWorld = mix(0.011, 0.015, spread) * mix(0.65, 1.0, front);
-  float hw = clamp(hwWorld, px * mix(0.75, 1.0, front), px * 2.2);
-  float dim = max(0.35, min(1.0, hwWorld / hw)) * mix(0.4, 1.0, front);
-  // Dissipation: the helix breaks into ring segments that drop out.
-  float n = hash(floor(s / ${(HELIX_TURN / 3).toFixed(3)}) + uPhase * 13.0);
-  float keep = 1.0 - smoothstep(n - 0.12, n + 0.12, k * 1.3 - 0.2);
-  // Near the eye: invisible within 1.5 m, full from 4 m…
-  float dc = length(cameraPosition - C);
-  float near = smoothstep(1.5, 4.0, dc);
-  // …and no loop ever draws bigger than ~a crosshair ring on screen: fade
-  // any stretch whose projected radius passes ~12 px.
-  float rpx = r / px;
-  near *= 1.0 - smoothstep(12.0, 22.0, rpx);
-  // Dims as it spreads (alpha ∝ 1 − r / rMax).
-  float grow = 1.0 - 0.7 * spread;
-  vX = position.y;
-  vS = s;
-  vFade = pow(1.0 - k, 1.1) * dim * keep * near * grow;
-  gl_Position = projectionMatrix * viewMatrix * vec4(C + side * hw * position.y, 1.0);
-}
-`;
-
-const SPIRAL_FRAG = /* glsl */ `
-uniform vec3 uColor;
-uniform float uAge;
-uniform float uLife;
-uniform float uOwn;
-uniform float uMode;
-uniform float uPhase;
-uniform float uSeed;
-uniform float uCalm;
-${NEAR_FADE}
-${HUE}
-varying float vX;
-varying float vS;
-varying float vFade;
-float sparkHash(float n) { return fract(sin(n * 78.233) * 43758.5453); }
-void main() {
-  float a = 1.0 - vX * vX; // soft edges across the ribbon
-  vec3 base = railCol(uColor, uMode, vS, uAge, uSeed); // same hue run as the core
-  // White for the first ~50 ms, then the saturated rail colour.
-  vec3 c = mix(vec3(1.0), base, smoothstep(0.0, 0.05, uAge));
-  // Sparkle: short glints scattered along the helix, twinkling while fresh.
-  float cell = floor(vS * 2.5);
-  float h = sparkHash(cell + uPhase * 17.0);
-  float f = fract(vS * 2.5) - 0.5;
-  float spot = exp(-f * f * 45.0) * step(0.55, h);
-  float tw = 0.5 + 0.5 * sin(uAge * 36.0 + h * 50.0);
-  float spark = spot * tw * tw * (1.0 - smoothstep(0.05, 0.6, uAge / uLife)) * (1.0 - uCalm);
-  float head = smoothstep(0.3, 0.8, vS);
-  // Peak ~1.15: under the bloom threshold, so the spiral stays a crisp line.
-  vec3 col = (c * 1.15 + mix(vec3(1.0), base, 0.35) * spark * 1.6) * a * vFade * head * nearFade(vS, uAge);
-  gl_FragColor = vec4(col, 1.0);
-  #include <colorspace_fragment>
-}
-`;
-
-const FLARE_VERT = /* glsl */ `
-${COMMON}
-varying vec2 vQ;
-varying float vDim;
-void main() {
-  vec3 back = uStart - uEnd;
-  float bl = length(back);
-  vec3 P = uEnd + (bl > 1e-4 ? back / bl : vec3(0.0)) * min(0.1, bl * 0.5);
-  vec4 mv = viewMatrix * vec4(P, 1.0);
-  float px = pixelSize(-mv.z);
-  float k = clamp(uAge / ${FLARE_LIFE.toFixed(3)}, 0.0, 1.0);
-  float size = 0.16 * (0.75 + 0.6 * k);
-  float sc = clamp(size, px * 5.0, px * 28.0);
-  // Up close (a shot landing at your feet) the star fades out entirely.
-  vDim = mix(1.0, min(1.0, size / sc), 0.5) * smoothstep(1.5, 4.0, -mv.z);
-  vQ = position.xy;
-  mv.xy += position.xy * sc;
-  gl_Position = projectionMatrix * mv;
-}
-`;
-
-const FLARE_FRAG = /* glsl */ `
-uniform vec3 uCore;
-uniform vec3 uGlow;
-uniform float uAge;
-uniform float uMode;
-uniform float uSeed;
-${HUE}
-varying vec2 vQ;
-varying float vDim;
-void main() {
-  float k = uAge / ${FLARE_LIFE.toFixed(3)};
-  if (k >= 1.0) discard;
-  float fade = (1.0 - k) * (1.0 - k);
-  float c = cos(uSeed);
-  float s = sin(uSeed);
-  vec2 q = mat2(c, -s, s, c) * vQ;
-  float r = length(vQ);
-  // A four-point star, a hot disc and a coloured halo.
-  float star = exp(-abs(q.x) * 38.0) * exp(-abs(q.y) * 3.0) + exp(-abs(q.y) * 38.0) * exp(-abs(q.x) * 3.0);
-  float disc = exp(-r * r * 30.0);
-  float halo = max(0.0, 1.0 - r) * exp(-r * r * 5.0);
-  vec3 glow = railCol(uGlow, uMode, uSeed * 3.0, uAge, uSeed);
-  vec3 col = mix(glow, vec3(1.0), 0.5) * disc * 1.8 + glow * star * 1.2 + glow * halo * 0.5;
-  gl_FragColor = vec4(col * fade * vDim, 1.0);
-  #include <colorspace_fragment>
-}
-`;
+const LOOK = railShaders({ common: COMMON, hue: HUE, near: NEAR_FADE });
+const STEP = 0.055; // metres of rail per strip segment
 
 type Uniforms = {
   uStart: { value: THREE.Vector3 };
@@ -343,20 +114,22 @@ type Uniforms = {
   uAge: { value: number };
   uLife: { value: number };
   uOwn: { value: number };
+  uBold: { value: number };
   uViewH: { value: number };
   uCalm: { value: number };
+  uRim: { value: number };
   uMode: { value: number };
   uSeed: { value: number };
+  uWide: { value: number };
+  uGain: { value: number };
 };
 
 type Slot = {
   core: THREE.Mesh;
   spiral: THREE.Mesh;
-  flare: THREE.Mesh;
   spiralGeo: THREE.BufferGeometry;
   coreMat: THREE.ShaderMaterial;
   spiralMat: THREE.ShaderMaterial;
-  flareMat: THREE.ShaderMaterial;
   u: Uniforms;
   uU: { value: THREE.Vector3 };
   uV: { value: THREE.Vector3 };
@@ -367,7 +140,6 @@ type Slot = {
   age: number;
   life: number;
   active: boolean;
-  impact: boolean;
 };
 
 // Ribbon: x = warped 0…1 along the beam (dense near the muzzle for the taper +
@@ -412,7 +184,6 @@ export class RailBeams {
   readonly group = new THREE.Group();
   private readonly slots: Slot[] = [];
   private readonly coreGeo = buildCoreGeometry();
-  private readonly flareGeo = new THREE.PlaneGeometry(2, 2);
   private readonly helix = buildHelixAttributes();
   private quality = 1;
 
@@ -430,41 +201,44 @@ export class RailBeams {
       uAge: { value: 0 },
       uLife: { value: BEAM_LIFE },
       uOwn: { value: 0 },
+      uBold: { value: 0 },
       uViewH: viewH,
       uCalm: calm,
+      uRim: rim,
       uMode: { value: 0 },
       uSeed: { value: 0 },
+      uWide: { value: 1 },
+      uGain: { value: 1 },
     };
     const uCore = { value: new THREE.Color() };
     const uGlow = { value: new THREE.Color() };
     const uU = { value: new THREE.Vector3() };
     const uV = { value: new THREE.Vector3() };
-    const uStep = { value: HELIX_STEP };
+    const uStep = { value: STEP };
     const uPhase = { value: 0 };
-    const additive = {
+    // Covers what is behind it by its alpha, whatever its light.
+    const covering = {
       transparent: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       toneMapped: false,
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.ZeroFactor,
+      blendDstAlpha: THREE.OneFactor,
     } as const;
     const coreMat = new THREE.ShaderMaterial({
-      ...additive,
+      ...covering,
       uniforms: { ...u, uWidth: { value: HALO_HALF_WIDTH }, uCore, uGlow },
-      vertexShader: CORE_VERT,
-      fragmentShader: CORE_FRAG,
+      vertexShader: LOOK.coreVert,
+      fragmentShader: LOOK.coreFrag,
     });
     const spiralMat = new THREE.ShaderMaterial({
-      ...additive,
+      ...covering,
       uniforms: { ...u, uU, uV, uS0: { value: SPIRAL_START }, uStep, uPhase, uColor: uGlow },
-      vertexShader: SPIRAL_VERT,
-      fragmentShader: SPIRAL_FRAG,
-    });
-    const flareMat = new THREE.ShaderMaterial({
-      ...additive,
-      uniforms: { ...u, uCore, uGlow },
-      vertexShader: FLARE_VERT,
-      fragmentShader: FLARE_FRAG,
+      vertexShader: LOOK.spiralVert,
+      fragmentShader: LOOK.spiralFrag,
     });
     // Per-slot geometry sharing the strip template; drawRange = trail length.
     const spiralGeo = new THREE.BufferGeometry();
@@ -474,8 +248,7 @@ export class RailBeams {
 
     const core = new THREE.Mesh(this.coreGeo, coreMat);
     const spiral = new THREE.Mesh(spiralGeo, spiralMat);
-    const flare = new THREE.Mesh(this.flareGeo, flareMat);
-    for (const m of [core, spiral, flare]) {
+    for (const m of [core, spiral]) {
       m.frustumCulled = false;
       m.visible = false;
       m.matrixAutoUpdate = false;
@@ -485,8 +258,8 @@ export class RailBeams {
       this.group.add(m);
     }
     return {
-      core, spiral, flare, spiralGeo, coreMat, spiralMat, flareMat, u, uU, uV, uStep, uPhase, uCore, uGlow,
-      age: 0, life: BEAM_LIFE, active: false, impact: false,
+      core, spiral, spiralGeo, coreMat, spiralMat, u, uU, uV, uStep, uPhase, uCore, uGlow,
+      age: 0, life: BEAM_LIFE, active: false,
     };
   }
 
@@ -506,14 +279,18 @@ export class RailBeams {
     const len = origin.distanceTo(end);
     s.active = true;
     s.age = 0;
-    s.life = own ? BEAM_LIFE * OWN_LIFE_SCALE : BEAM_LIFE;
-    s.impact = !!opts.impact && len > 0.5;
+    const bold = own && calm.value === 0;
+    s.life = (bold ? OWN_LIFE : own ? OWN_LIFE_CALM : BEAM_LIFE) * (own ? fxLevels.beamTime : 1);
+    s.u.uWide.value = fxLevels.beamWidth;
+    s.u.uGain.value = fxLevels.beamGlow;
+    rim.value = behindBeams.light;
     s.u.uStart.value.copy(origin);
     s.u.uEnd.value.copy(end);
     s.u.uAge.value = 0;
     s.u.uLife.value = s.life;
     s.u.uOwn.value = own ? 1 : 0;
-    s.u.uMode.value = opts.mode === 'spectrum' ? 1 : opts.mode === 'gilded' ? 2 : 0;
+    s.u.uBold.value = bold ? 1 : 0;
+    s.u.uMode.value = cutNumber(opts.mode);
     s.u.uSeed.value = Math.random() * Math.PI * 2;
     s.uCore.value.setHex(core);
     s.uGlow.value.setHex(glow);
@@ -526,13 +303,12 @@ export class RailBeams {
     s.uV.value.crossVectors(tmpAxis, s.uU.value).normalize();
     s.uPhase.value = Math.random() * Math.PI * 2;
     const span = Math.max(0, len - SPIRAL_START);
-    const step = Math.max(HELIX_STEP / Math.max(0.35, this.quality), span / HELIX_SEGS);
+    const step = Math.max(STEP / Math.max(0.35, this.quality), span / HELIX_SEGS);
     const segs = Math.min(HELIX_SEGS, Math.ceil(span / step));
     s.uStep.value = step;
     s.spiralGeo.setDrawRange(0, segs * 6);
     s.core.visible = len > 1e-3;
     s.spiral.visible = segs > 0;
-    s.flare.visible = s.impact;
   }
 
   step(dt: number) {
@@ -543,10 +319,8 @@ export class RailBeams {
         s.active = false;
         s.core.visible = false;
         s.spiral.visible = false;
-        s.flare.visible = false;
         continue;
       }
-      if (s.flare.visible && s.age >= FLARE_LIFE) s.flare.visible = false;
       s.u.uAge.value = s.age;
     }
   }
@@ -556,7 +330,6 @@ export class RailBeams {
       s.active = false;
       s.core.visible = false;
       s.spiral.visible = false;
-      s.flare.visible = false;
     }
   }
 
@@ -565,11 +338,9 @@ export class RailBeams {
     for (const s of this.slots) {
       s.coreMat.dispose();
       s.spiralMat.dispose();
-      s.flareMat.dispose();
       s.spiralGeo.dispose();
     }
     this.coreGeo.dispose();
-    this.flareGeo.dispose();
     this.group.removeFromParent();
     this.group.clear();
     this.slots.length = 0;

@@ -1,0 +1,111 @@
+/* The machines of the casino corner. The machines themselves are pictures; here is only
+   what one presses. */
+/* A machine is always whole, however small the window is. */
+.cs { --u: min(1.6px, 100vh / 810, 100vw / 1440); position: fixed; z-index: 40; inset: 0; user-select: none; pointer-events: auto; overflow: hidden; background: radial-gradient(120% 95% at 50% 46%, rgba(var(--k-shade), 0.2), rgba(var(--k-shade), 0.6)); }
+/* Behind the machine: the sky of a film. Over its picture: the light going. */
+.cas-far { position: absolute; inset: 0; width: 100%; height: 100%; display: none; pointer-events: none; }
+.cas-cloth { position: absolute; inset: calc(-400 * var(--u)) calc(-1200 * var(--u)); opacity: 0; pointer-events: none; }
+.cas-cloth.is-cut { inset: auto; mask-size: 100% 100%; mask-repeat: no-repeat; }
+.cas-room:not(.is-there) { opacity: 0; }
+.cas-room.is-coming { animation: cas-in 0.26s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+@keyframes cas-in { from { opacity: 0; translate: 0 calc(46 * var(--u)); scale: 0.96; } }
+.cas-room { position: absolute; left: 50%; top: 50%; width: calc(1440 * var(--u)); height: calc(810 * var(--u)); margin: calc(-405 * var(--u)) 0 0 calc(-720 * var(--u)); transform-origin: 50% 55%; }
+.cas-back { position: absolute; max-width: none; user-select: none; }
+.cas-front { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+/* On the desk: purse, what can be set, the big button. */
+.cas-desk { position: absolute; left: calc(246 * var(--u)); top: calc(711 * var(--u)); width: calc(948 * var(--u)); height: calc(76 * var(--u)); display: grid; grid-template-columns: calc(168 * var(--u)) 1fr calc(214 * var(--u)); align-items: center; }
+.cas-purse { padding-top: calc(12 * var(--u)); font: var(--k-bold) calc(34 * var(--u)) / 1 var(--k-font); color: var(--k-cream); text-shadow: 0 calc(3 * var(--u)) 0 rgba(27, 12, 42, 0.55); }
+.cas-tools { display: flex; align-items: center; justify-content: center; gap: calc(24 * var(--u)); }
+.cas-part { display: grid; justify-items: center; gap: calc(3 * var(--u)); }
+.cas-word { font: var(--k-bold) calc(23 * var(--u)) / 1 var(--k-font); color: #f0dfee; }
+.cas-bet, .cas-few { display: flex; align-items: center; gap: calc(8 * var(--u)); }
+.cas-few .k-slab { min-height: calc(42 * var(--u)); padding: 0 calc(12 * var(--u)); }
+.k-slab.cas-square { width: calc(44 * var(--u)); min-height: calc(42 * var(--u)); padding: 0; justify-content: center; }
+.k-slab.cas-square .k-sym { width: calc(20 * var(--u)); height: calc(20 * var(--u)); }
+.k-slab.cas-square:disabled .k-sym .y { fill: currentColor; }
+.cas-i { font-size: calc(28 * var(--u)); }
+
+/* The bet lies there as a bottle cap: crimped edge, printed inside. */
+.cas-cap { position: relative; display: grid; place-items: center; width: calc(58 * var(--u)); height: calc(58 * var(--u)); margin: calc(-6 * var(--u)) 0 calc(-10 * var(--u)); color: var(--k-ink); font: var(--k-bold) calc(25 * var(--u)) / 1 var(--k-font); }
+.cas-cap::before { content: ''; position: absolute; inset: 0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-50 -50 100 100'%3E%3Cdefs%3E%3Cpath id='a' d='M0-46c4 0 5 4 8.600 4.600S16-44.600 19.500-41.800s2.900 5.300 5.900 7.600 7.200 1.300 9.200 4.800-1 5.800 0 9.100 5.800 5 6.200 9-3.700 5.300-4 9 3.300 6 2.300 9.900-5.200 3.700-6.800 7.100.6 6.900-1.900 10-6.200 1.300-8.900 3.900-1.200 7.200-4.700 9.100-5.700-1.500-9.300-.6-5.100 5.600-9.100 5.600-5.500-4.700-9.100-5.600-5.800 2.500-9.300.6-2-6.500-4.700-9.100-6.400-.8-8.900-3.900-.3-6.600-1.900-10-5.800-3.200-6.800-7.100 2.600-6.200 2.300-9.900-4.400-5-4-9 5.200-5.700 6.200-9-2-5.600 0-9.100 6.200-2.500 9.200-4.800 2.400-4.800 5.900-7.600 7.300 1 10.900.4S-4-46 0-46z'/%3E%3C/defs%3E%3Cuse href='%23a' y='4' fill='%23b36a00'/%3E%3Cuse href='%23a' fill='%23ffc71f'/%3E%3Ccircle r='32' fill='%23fff3d6'/%3E%3Ccircle r='32' fill='none' stroke='%23e59a00' stroke-width='2.500'/%3E%3C/svg%3E") 50% 50% / 100% 100% no-repeat; }
+.cas-cap b { position: relative; font-weight: inherit; }
+
+.cas-num { min-width: calc(44 * var(--u)); text-align: center; font: var(--k-bold) calc(30 * var(--u)) / 1 var(--k-font); color: var(--k-cream); }
+.cas-num b { font-weight: inherit; }
+.cas-go { position: relative; display: flex; justify-content: flex-end; }
+.cas-why { position: absolute; right: 0; bottom: calc(100% + 1 * var(--u)); width: calc(214 * var(--u)); text-align: center; font: var(--k-bold) calc(21 * var(--u)) / 1 var(--k-font); color: #f0dfee; white-space: nowrap; }
+.cas-go .k-slab { --k-lip: calc(9 * var(--u)); width: calc(214 * var(--u)); min-height: calc(62 * var(--u)); justify-content: center; font: var(--k-big-w) calc(42 * var(--u)) / 1 var(--k-font-big); }
+.cas-go .k-slab.is-two { width: calc(126 * var(--u)); }
+.cas-low { padding-top: calc(26 * var(--u)); }
+/* A show has the desk to itself; only the button to hurry stays. */
+.cas-purse, .cas-tools { transition: opacity 0.2s, translate 0.25s; }
+.is-calm .cas-purse, .is-calm .cas-tools { opacity: 0; translate: 0 calc(30 * var(--u)); visibility: hidden; transition: opacity 0.2s, translate 0.25s, visibility 0s 0.25s; }
+.cas-go .k-slab.cas-quick { width: calc(108 * var(--u)); }
+.cas-go .k-slab.cas-quick svg { width: calc(46 * var(--u)); height: calc(38 * var(--u)); fill: currentColor; }
+
+/* The posters are painted; these only take the press. */
+.cas-poster, .cas-pick { position: absolute; padding: 0; border: 0; background: none; outline: none; cursor: pointer; }
+.cas-pick:disabled, .cas-pick[aria-disabled='true'] { cursor: default; }
+.cas-pick:focus-visible { border-radius: calc(12 * var(--u)); outline: max(3px, calc(4 * var(--u))) solid var(--k-cream); }
+
+.cas-side { position: absolute; left: calc(1262 * var(--u)); top: calc(168 * var(--u)); display: grid; gap: calc(18 * var(--u)); }
+.cas-side .cas-square { width: calc(50 * var(--u)); min-height: calc(48 * var(--u)); }
+
+/* The program: two printed pages in ink and tomato. */
+.cas-veil { display: block; padding: 0; border: 0; position: absolute; inset: calc(-200 * var(--u)) calc(-600 * var(--u)); background: rgba(27, 12, 42, 0.62); }
+.cas-program { position: absolute; left: calc(196 * var(--u)); top: calc(66 * var(--u)); width: calc(1048 * var(--u)); height: calc(672 * var(--u)); display: grid; grid-template-columns: 1fr 1fr; color: var(--k-ink); rotate: -0.6deg; filter: drop-shadow(0 calc(9 * var(--u)) 0 #8d6f55) drop-shadow(0 calc(26 * var(--u)) calc(30 * var(--u)) rgba(20, 6, 34, 0.55)); }
+.cas-page { position: relative; padding: calc(34 * var(--u)) calc(38 * var(--u)) calc(28 * var(--u)); background: #fbf0dc; }
+.cas-left { border-radius: calc(7 * var(--u)) 0 0 calc(7 * var(--u)); background: linear-gradient(90deg, #fbf0dc 82%, #ecdcc0 97%, #d9c5a6); }
+.cas-right { border-radius: 0 calc(7 * var(--u)) calc(7 * var(--u)) 0; background: linear-gradient(270deg, #fdf4e2 84%, #f1e3c9 97%, #dfccae); display: flex; flex-direction: column; gap: calc(24 * var(--u)); padding-top: calc(42 * var(--u)); }
+.cas-page h2 { margin: 0; font: var(--k-big-w) calc(56 * var(--u)) / 1 var(--k-font-big); text-transform: uppercase; color: #d8391f; }
+.cas-page header { display: flex; align-items: baseline; justify-content: space-between; padding-bottom: calc(9 * var(--u)); border-bottom: calc(4 * var(--u)) solid var(--k-ink); }
+.cas-page header span { font-size: calc(19 * var(--u)); }
+.cas-pays { display: grid; grid-template-columns: 1fr 1fr; gap: calc(13 * var(--u)) calc(20 * var(--u)); margin-top: calc(18 * var(--u)); }
+.cas-pay { display: grid; grid-template-columns: auto 1fr; column-gap: calc(13 * var(--u)); align-content: center; }
+.cas-pay .cas-frame { grid-row: 1 / 3; }
+.cas-frame { display: block; aspect-ratio: 148.4 / 115; flex: none; }
+.cas-frame canvas { display: block; width: 100%; height: 100%; border-radius: calc(5 * var(--u)); box-shadow: 0 calc(3 * var(--u)) 0 rgba(36, 22, 48, 0.32); }
+.cas-pay b { align-self: end; font-size: calc(23 * var(--u)); line-height: 1.1; }
+.cas-pay ol { display: grid; grid-template-columns: repeat(3, calc(42 * var(--u))); gap: 0; margin: 0; padding: 0; list-style: none; font-size: calc(22 * var(--u)); color: #c9331b; font-feature-settings: 'tnum'; }
+.cas-pay ol li { display: grid; line-height: 1.05; }
+.cas-pay ol i { font-style: normal; font-size: calc(15 * var(--u)); color: #7d6063; }
+.cas-lines { position: absolute; left: calc(38 * var(--u)); right: calc(48 * var(--u)); bottom: calc(74 * var(--u)); display: grid; grid-template-columns: repeat(5, 1fr); gap: calc(14 * var(--u)) calc(16 * var(--u)); }
+.cas-lines svg { display: block; width: 100%; fill: #e6d5b8; }
+.cas-lines .is-on { fill: #d8391f; }
+.cas-rule { position: absolute; left: calc(38 * var(--u)); right: calc(48 * var(--u)); bottom: calc(30 * var(--u)); margin: 0; font-size: calc(21 * var(--u)); line-height: 1.2; }
+.cas-more { display: grid; grid-template-columns: auto 1fr; gap: calc(18 * var(--u)); align-items: center; }
+.cas-more h3 { margin: 0 0 calc(3 * var(--u)); font: var(--k-bold) calc(30 * var(--u)) / 1 var(--k-font); color: #c9331b; }
+.cas-more p { margin: 0; font-size: calc(21 * var(--u)); line-height: 1.2; }
+.cas-facts { display: grid; grid-template-columns: 1fr 1fr auto; gap: calc(10 * var(--u)); margin: auto 0 0; padding: calc(15 * var(--u)) 0 0; border-top: calc(4 * var(--u)) solid var(--k-ink); }
+.cas-facts dt { font-size: calc(17 * var(--u)); color: #6d5262; }
+.cas-facts dd { margin: 0; font-size: calc(31 * var(--u)); line-height: 1.1; white-space: nowrap; }
+.cas-check { align-self: start; padding: calc(4 * var(--u)) 0; border: 0; background: none; color: #6d5262; font: var(--k-bold) calc(17 * var(--u)) / 1 var(--k-font); text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer; }
+.cas-corn { position: absolute; right: calc(-96 * var(--u)); bottom: calc(-60 * var(--u)); width: calc(128 * var(--u)); rotate: 9deg; pointer-events: none; }
+.k-slab.cas-shut { position: absolute; right: calc(-20 * var(--u)); top: calc(-20 * var(--u)); width: calc(52 * var(--u)); min-height: calc(50 * var(--u)); }
+/* One page of it. */
+.cas-program.is-one { left: calc(420 * var(--u)); width: calc(600 * var(--u)); top: calc(96 * var(--u)); height: auto; grid-template-columns: 1fr; }
+.is-one .cas-page { display: grid; gap: calc(18 * var(--u)); border-radius: calc(7 * var(--u)); }
+.is-one .cas-page p { margin: 0; font-size: calc(23 * var(--u)); line-height: 1.25; }
+.cas-rows { display: grid; gap: 0; margin: 0; }
+.cas-rows > div { display: flex; justify-content: space-between; align-items: baseline; padding: calc(7 * var(--u)) 0; border-bottom: calc(2 * var(--u)) solid #e6d5b8; }
+.cas-rows dt { font-size: calc(25 * var(--u)); }
+.cas-rows dd { margin: 0; font: var(--k-bold) calc(28 * var(--u)) / 1 var(--k-font); color: #c9331b; font-feature-settings: 'tnum'; }
+.cas-rows > div > .cas-frame { align-self: center; width: calc(74 * var(--u)); margin-right: calc(12 * var(--u)); }
+.cas-rows > div > .cas-frame ~ * { align-self: center; }
+.cas-rows > div > .cas-frame ~ dt { margin-right: auto; }
+.cas-rows.is-wide { grid-template-columns: 1fr 1fr; column-gap: calc(34 * var(--u)); }
+.is-one .cas-facts { margin-top: 0; }
+/* Past rounds. */
+.cas-past { width: 100%; border-collapse: collapse; font-size: calc(24 * var(--u)); }
+.cas-past th { padding: 0 0 calc(4 * var(--u)); font: var(--k-bold) calc(17 * var(--u)) / 1 var(--k-font); text-align: left; color: #6d5262; }
+.cas-past td { height: calc(43 * var(--u)); padding: 0; border-bottom: calc(2 * var(--u)) solid #e6d5b8; font-feature-settings: 'tnum'; }
+.cas-past :is(th, td):is(:nth-child(2), :nth-child(3)) { text-align: right; padding-left: calc(20 * var(--u)); }
+.cas-past td:nth-child(3) { color: #c9331b; font-weight: var(--k-bold); }
+.cas-past :is(th, td):last-child { width: calc(66 * var(--u)); text-align: right; }
+.cas-mark { display: inline-flex; vertical-align: middle; width: calc(30 * var(--u)); height: calc(30 * var(--u)); align-items: center; justify-content: center; border-radius: 50%; background: #2f8f7d; color: #fff6e2; font-size: calc(19 * var(--u)); animation: cas-mark 0.34s cubic-bezier(0.2, 1.7, 0.4, 1) backwards; }
+.cas-mark.is-again { background: #a08d95; }
+.cas-mark.is-off { background: #d8391f; }
+@keyframes cas-mark { from { opacity: 0; scale: 1.9; rotate: -24deg; } }
+.cas-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.k-slab.cas-open { justify-self: start; }

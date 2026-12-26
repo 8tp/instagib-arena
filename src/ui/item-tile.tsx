@@ -251,7 +251,7 @@ export function ItemTile({
             )}
             {seasonTag && (
               <span
-                className='bg-black/35 px-[3px] font-display font-semibold leading-tight tracking-[0.06em] text-white/50'
+                className='bg-black/35 px-[3px] font-display font-semibold leading-tight text-white/50'
                 style={{ fontSize: 'max(12px, 7cqw)' }}
                 title={`Season ${seasonTag.slice(1)}`}
               >
@@ -262,7 +262,7 @@ export function ItemTile({
         )}
         {isNew && (
           <span
-            className='lk-new-badge absolute left-[5cqw] top-[5cqw] bg-[#ffe14d] px-[5px] py-[2px] font-display text-[12px] font-bold uppercase leading-none tracking-[0.06em] text-black'
+            className='lk-new-badge absolute left-[5cqw] top-[5cqw] bg-[#ffe14d] px-[5px] py-[2px] font-display text-[14px] font-bold leading-none text-black'
           >
             New
           </span>
@@ -302,7 +302,7 @@ export function ItemTile({
 // neutral. Levels double as the shared level badge.
 const ROUTE_TONE = {
   gold: '#ffd35a',
-  cyan: '#67e8f9',
+  cyan: '#ffc71f',
   plain: '#e2e8f0',
 } as const;
 
@@ -310,7 +310,7 @@ function RouteChip({ tone, children }: { tone: keyof typeof ROUTE_TONE; children
   const col = ROUTE_TONE[tone];
   return (
     <span
-      className='inline-flex items-center gap-[3px] px-[6px] py-[3px] font-display text-[12px] font-bold leading-none tabular-nums'
+      className='inline-flex items-center gap-[3px] px-[6px] py-[3px] font-display text-[14px] font-bold leading-none tabular-nums'
       style={{
         color: col,
         background: tone === 'plain' ? 'rgba(226,232,240,0.14)' : `${col}24`,
@@ -361,7 +361,7 @@ function UnlockHint({ source }: { source: CosmeticSource }) {
       const n = compactCount(source.min);
       const label =
         source.stat === 'kills'
-          ? `${n} frags`
+          ? `${n} kills`
           : source.stat === 'headshots'
             ? `${n} HS`
             : source.stat === 'wins'
@@ -422,7 +422,7 @@ function Treatment({
       <span className='absolute inset-0 flex items-center justify-center px-[8cqw] pb-[14cqw]' style={dim}>
         {text ? (
           <span
-            className='border px-[5cqw] py-[3cqw] text-center font-mono font-semibold uppercase leading-tight tracking-[0.14em]'
+            className='border px-[5cqw] py-[3cqw] text-center font-mono font-semibold leading-tight'
             style={{
               fontSize: 'max(12px, 10cqw)',
               color: 'rgba(226,234,255,0.92)',
@@ -534,6 +534,9 @@ export function DyeSwatch({ id, size, className = '' }: { id: string; size: numb
 
 // Line-art silhouettes per item slot (the no-thumbnail fallback).
 const SLOT_GLYPH: Partial<Record<ItemSlot, string>> = {
+  body: 'M-7 -13h14v9h-14zM-10 -2h20v11h-20zM-6 9v5M6 9v5M-3 -9h6',
+  trail: 'M-14 -7c9-3 15 3 26 0M-10 0c8-2 13 2 22 0M-14 7c9-3 15 3 26 0',
+  mark: 'M-15 0h30M-10 -8v16M-3.4 -8v16M3.4 -8v16M10 -8v16',
   hat: 'M-13 8h26M-8 8V-9h16V8M-8 2h16',
   face: 'M-13 -4h26v7h-9l-3-3h-2l-3 3h-9zM-13 0h-2M13 0h2',
   back: 'M-9 -11h18v20a3 3 0 0 1-3 3h-12a3 3 0 0 1-3-3zM-5 -11v-3h10v3M-9 -2h18',
@@ -542,4 +545,5 @@ const SLOT_GLYPH: Partial<Record<ItemSlot, string>> = {
   finisher: 'M0 -13v6M0 7v6M-13 0h6M7 0h6M-9 -9l4 4M5 5l4 4M9 -9l-4 4M-5 5l-4 4',
   spawn: 'M-10 12h20M-6 12V-8M6 12V-8M-6 -8a6 3 0 0 0 12 0a6 3 0 0 0-12 0',
   emote: 'M0 -11l3.2 6.8 7.4 1-5.4 5.1 1.4 7.4L0 5.7l-6.6 3.6 1.4-7.4-5.4-5.1 7.4-1z',
+  intro: 'M-14 -9h28v18h-28zM-4 -5v10l8-5z',
 };

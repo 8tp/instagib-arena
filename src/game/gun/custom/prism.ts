@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { CustomGunBuild } from './types';
 import {
-  BARREL_Y, GunRig, PAL, Parts, addGrip, cached, chamferBox, cylZ, hull, lathe, motes, mountPad, stations, strips, surfaceMaterial,
-  type Lod, type PartOpts, type TrackerMount, type V3,
+  BARREL_Y, GunRig, PAL, Parts, addGrip, chamferBox, cylZ, hull, lathe, modelBody, motes, mountPad, stations, strips,
+  surfaceMaterial, type GunBody, type Lod, type PartOpts, type V3,
 } from './kit';
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -33,7 +33,7 @@ function bipyramid(r: number, len: number, sides: number): THREE.BufferGeometry 
   return hull(pts);
 }
 
-function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount } {
+function* buildBody(lod: Lod): Generator<void, GunBody> {
   const hi = lod === 'high';
   const SEG = hi ? 18 : 8;
   const p = new Parts();
@@ -51,6 +51,7 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
   ], 0.024), CHROME);
   // Dark underframe + mag well.
   p.add(stations([[0.12, 0.09, 0.03, -0.035], [-0.2, 0.09, 0.03, -0.035]], 0.008), DARK);
+  yield;
   // Crystal spine along the top.
   p.add(hull([
     [0, 0.086, 0.12], [0.016, 0.098, 0.1], [-0.016, 0.098, 0.1], [0.016, 0.098, -0.18], [-0.016, 0.098, -0.18],
@@ -65,14 +66,18 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
       p.add(chamferBox(0.01, 0.007, 0.22, 0.002), { ...CHROME, at: [sx * 0.051, 0.004, -0.06] });
     }
   }
+  yield;
   const mount = mountPad(p, { face: MOUNT_FACE, depth: 0.022, pad: DARK, rim: CHROME, hi });
   addGrip(p, { grip: RUBBER, guard: { ...CHROME, flat: false }, hi });
+  yield;
 
   // Skeletal chrome stock around a Pink-Floyd prism.
   p.add(chamferBox(0.03, 0.026, 0.3, 0.007), { ...CHROME, at: [0, 0.046, 0.29] });
   p.add(stations([[0.15, 0.03, 0.034, -0.058], [0.42, 0.03, 0.03, -0.09]], 0.007), CHROME);
+  yield;
   p.add(chamferBox(0.046, 0.18, 0.01, 0.003), { ...CHROME, at: [0, -0.025, 0.425] });
   p.add(chamferBox(0.044, 0.17, 0.03, 0.01), { ...RUBBER, at: [0, -0.025, 0.442] });
+  yield;
   // The prism: an equilateral triangle in the side plane, 0.034 thick.
   {
     const cz = 0.285, cy = -0.012, r = 0.068;
@@ -83,10 +88,12 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
     }
     p.add(hull(tri), { ...CRYSTAL, glow: 1.2 });
   }
+  yield;
 
   // Foregrip + barrel mount collar.
   p.add(stations([[-0.19, 0.07, 0.056, -0.046], [-0.33, 0.062, 0.048, -0.043]], 0.012), DARK);
   p.add(lathe([[0.03, -0.3], [0.058, -0.3], [0.064, -0.29], [0.064, -0.246], [0.056, -0.236], [0.022, -0.236]], SEG), { ...CHROME, flat: false, at: [0, BARREL_Y, 0] });
+  yield;
 
   // Barrel: three chrome rails round a hexagonal crystal core.
   for (let i = 0; i < 3; i++) {
@@ -94,6 +101,7 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
     const a = -Math.PI / 2 + (i * Math.PI * 2) / 3;
     p.add(chamferBox(0.014, 0.02, 0.6, 0.005), { ...CHROME, at: [Math.cos(a) * 0.046, BARREL_Y + Math.sin(a) * 0.046, -0.56], rot: [0, 0, a - Math.PI / 2] });
   }
+  yield;
   p.add(cylZ(0.026, 0.026, 0.58, 6), { col: 0x05060a, rough: 0.05, metal: 0.2, glow: 1, zone: Z.CORE, at: [0, BARREL_Y, -0.55], flat: true });
   // Clamp rings with crystal studs.
   for (const z of [-0.37, -0.56, -0.75]) {
@@ -104,6 +112,7 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
         p.add(bipyramid(0.008, 0.02, 4), { ...CRYSTAL, at: [Math.cos(a) * 0.066, BARREL_Y + Math.sin(a) * 0.066, z], rot: [0, 0, a] });
       }
     }
+    yield;
   }
   // Emitter: chrome shroud, three blade prongs and a crystal tip.
   p.add(lathe([[0.024, -0.872], [0.044, -0.872], [0.056, -0.86], [0.056, -0.8], [0.046, -0.782], [0.03, -0.782]], SEG), { ...CHROME, flat: false, at: [0, BARREL_Y, 0] });
@@ -113,6 +122,7 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
       [-0.006, 0, -0.78], [0.006, 0, -0.78], [-0.006, 0.02, -0.8], [0.006, 0.02, -0.8],
       [-0.004, 0.004, -0.925], [0.004, 0.004, -0.925], [0, 0.012, -0.91],
     ]), { ...CHROME, at: [Math.cos(a) * 0.05, BARREL_Y + Math.sin(a) * 0.05, 0], rot: [0, 0, a - Math.PI / 2] });
+    yield;
   }
   p.add(bipyramid(0.026, 0.1, 6), { ...CRYSTAL, zone: Z.CORE, glow: 1.3, at: [0, BARREL_Y, -0.885] });
 
@@ -122,9 +132,11 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
     const a = (i / shards) * Math.PI * 2 + 0.3;
     const z = -0.44 - (i % 3) * 0.12;
     p.add(bipyramid(0.009, 0.056, 4), { ...CRYSTAL, zone: Z.SHARD, glow: 1.1, at: [Math.cos(a) * 0.082, BARREL_Y + Math.sin(a) * 0.082, z], rot: [0, 0, a] });
+    yield;
   }
-  return { geo: p.merge(`prism-${lod}`), mount };
+  return { geo: yield* p.merge(`prism-${lod}`), mount };
 }
+const bodyOf = modelBody('prism', buildBody);
 
 const VERT = /* glsl */ `
   if (vZone == ${Z.SHARD}) {
@@ -204,7 +216,7 @@ const FAN = /* glsl */ `
 export const buildPrism: CustomGunBuild = ({ lod, finish }) => {
   const rig = new GunRig('prism', lod, finish);
   const d = rig.drive;
-  const body = cached(`prism-body-${lod}`, () => buildBody(lod));
+  const body = bodyOf(lod);
   rig.trackerMount = body.mount;
   rig.body(body.geo, surfaceMaterial(d, { key: 'prism', vert: VERT, frag: FRAG, envIntensity: 1.3 }));
   rig.add(motes(d, { key: 'prism', count: lod === 'high' ? 72 : 24, motion: MOTES }));

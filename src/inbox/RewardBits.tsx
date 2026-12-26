@@ -1,28 +1,35 @@
-// What a reward looks like: credit / free-roll chips and item tiles. Used by the
-// inbox (a gift's attachments, a claimed gift's items, the redeem reveal) and
-// by the admin editors' previews, so staff see exactly what players will.
+// What a reward is made of, on /admin: credits, free cases and item tiles.
 import type { CSSProperties } from 'react';
 import type { ItemInstanceWire, RewardBundle } from '../game/items/types';
 import { instBaseName, instFullName, instTags, instTier, instTileSub, thumbLook } from '../economy/display';
 import { InstTile, QualityMarks } from '../economy/parts';
 import { ItemTile } from '../ui/item-tile';
-import { TicketGlyph } from '../menu/RewardTile';
 import { TIER_COLOR } from '../ui/rarity';
 import { specPreview } from './reward';
 
-export function CreditChip({ amount, big = false }: { amount: number; big?: boolean }) {
+// A free case.
+export function TicketGlyph({ size = 16 }: { size?: number }) {
   return (
-    <span className={`ib-chip ib-chip-credits ${big ? 'ib-chip-big' : ''}`} aria-label={`${amount.toLocaleString()} credits`}>
+    <svg width={size} height={size} viewBox='0 0 24 24' aria-hidden='true' className='shrink-0'>
+      <path d='M3 7h18v3.2a2 2 0 0 0 0 3.6V17H3v-3.2a2 2 0 0 0 0-3.6V7Z' fill='none' stroke='currentColor' strokeWidth='2.2' strokeLinejoin='round' />
+      <path d='M14.5 8v8' stroke='currentColor' strokeWidth='2' strokeDasharray='2 2' />
+    </svg>
+  );
+}
+
+function CreditChip({ amount, big = false }: { amount: number; big?: boolean }) {
+  return (
+    <span className={`ib-chip ib-chip-credits ${big ? 'ib-chip-big' : ''}`} aria-label={`${amount.toLocaleString()} coins`}>
       <span aria-hidden>⛁</span> {amount.toLocaleString()}
     </span>
   );
 }
 
-export function RollChip({ n, big = false }: { n: number; big?: boolean }) {
+function RollChip({ n, big = false }: { n: number; big?: boolean }) {
   return (
-    <span className={`ib-chip ib-chip-rolls ${big ? 'ib-chip-big' : ''}`} aria-label={`${n} free roll${n === 1 ? '' : 's'}`}>
+    <span className={`ib-chip ib-chip-rolls ${big ? 'ib-chip-big' : ''}`} aria-label={`${n} free case${n === 1 ? '' : 's'}`}>
       <TicketGlyph size={big ? 18 : 15} /> {n}
-      <small>{n === 1 ? 'free roll' : 'free rolls'}</small>
+      <small>{n === 1 ? 'free case' : 'free cases'}</small>
     </span>
   );
 }

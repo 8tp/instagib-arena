@@ -30,15 +30,21 @@ export class PoseSpec {
   readonly foot = [new THREE.Vector3(), new THREE.Vector3()];
   readonly knee = [new THREE.Vector3(), new THREE.Vector3()];
   // 'chest': hand targets are rest-model coords riding the chest bone.
-  // 'aim':   hand targets are offsets from the chest bone POSITION in the aim
-  //          frame (model axes pitched by `aimPitch`) — the gun hold, which
+  // 'aim':   hand targets are offsets from `anchor`, a point of the chest, in the
+  //          aim frame (model axes pitched by `aimPitch`) — the gun hold, which
   //          must track the view exactly whatever the torso is doing.
   handSpace: 'chest' | 'aim' = 'chest';
   aimPitch = 0;
+  readonly anchor = new THREE.Vector3(); // from the chest bone, in its frame
   // Optional hand orientation (overrides r[hand]); in the aim frame when
   // handSpace is 'aim', else model space.
   readonly handQ = [new THREE.Quaternion(), new THREE.Quaternion()];
   handQOn = [false, false];
+  // How much the left hand goes where the right one takes it (the gun), and its
+  // place there: from the right wrist, in the right hand's frame.
+  ride = 0;
+  readonly rideP = new THREE.Vector3();
+  readonly rideQ = new THREE.Quaternion();
   // Clip-authored hand orientation: euler (radians, YXZ) in the hand-space
   // frame (chest or aim). Wins over handQ / the local wrist bend.
   readonly handE = [new THREE.Vector3(), new THREE.Vector3()];
@@ -62,8 +68,10 @@ export class PoseSpec {
     this.knee[SIDE_R].set(0, 0, -1);
     this.handSpace = 'chest';
     this.aimPitch = 0;
+    this.anchor.set(0, 0, 0);
     this.handQOn[0] = false;
     this.handQOn[1] = false;
+    this.ride = 0;
     this.handEOn[0] = false;
     this.handEOn[1] = false;
     return this;
@@ -85,6 +93,10 @@ export class PoseSpec {
     }
     this.handSpace = o.handSpace;
     this.aimPitch = o.aimPitch;
+    this.anchor.copy(o.anchor);
+    this.ride = o.ride;
+    this.rideP.copy(o.rideP);
+    this.rideQ.copy(o.rideQ);
     return this;
   }
 
@@ -127,6 +139,8 @@ const _rootQ = new THREE.Quaternion();
 const CHEST_REST = new THREE.Vector3(...REST_ABS[B.chest]);
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 const _qAim = new THREE.Quaternion();
+const _qRide = new THREE.Quaternion();
+const _anchor = new THREE.Vector3();
 const _chestQi = new THREE.Quaternion();
 const _tgt = [new THREE.Vector3(), new THREE.Vector3()];
 
@@ -154,7 +168,7 @@ function handTarget(spec: PoseSpec, side: number, out: THREE.Vector3): THREE.Vec
   if (spec.handSpace === 'chest') {
     out.sub(CHEST_REST).applyQuaternion(_chestQ).add(_chestP);
   } else {
-    out.applyQuaternion(aimQ(spec, _qAim)).add(_chestP);
+    out.applyQuaternion(aimQ(spec, _qAim)).add(_chestP).add(_anchor.copy(spec.anchor).applyQuaternion(_chestQ));
   }
   return out;
 }
@@ -206,6 +220,14 @@ export function solvePose(rig: Rig, A: PoseSpec, Bspec: PoseSpec | null = null, 
     handTarget(A, s, _tgt[s]);
     if (Bs) _tgt[s].lerp(handTarget(Bs, s, _vb), bw);
   }
+  // The left hand along with the right: that one is on the gun in both specs.
+  const ride = Bs ? Bs.ride : 0;
+  if (Bs && ride > 0) {
+    handOrientation(rig, Bs, SIDE_R, B.foreArmR, _qRide);
+    if (A.handQOn[SIDE_R]) _qRide.slerp(handOrientation(rig, A, SIDE_R, B.foreArmR, _qb), 1 - bw);
+    _tgt[SIDE_L].lerp(_vb.copy(Bs.rideP).applyQuaternion(_qRide).add(_tgt[SIDE_R]), ride);
+    _qRide.multiply(Bs.rideQ);
+  }
   _chestQi.copy(_chestQ).invert();
   for (let s = 0; s < 2; s++) {
     const arm = ARM[s];
@@ -236,6 +258,7 @@ export function solvePose(rig: Rig, A: PoseSpec, Bspec: PoseSpec | null = null, 
     if (Bs) {
       handOrientation(rig, Bs, s, arm.lower, _qb);
       _qa.slerp(_qb, bw);
+      if (s === SIDE_L && ride > 0) _qa.slerp(_qRide, ride);
     }
     rig.setModelQuat(arm.end, _qa);
     rig.solveFK(arm.end);

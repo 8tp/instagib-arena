@@ -1,170 +1,264 @@
-# Instagib Arena — Distribution & Launch Kit
+# Portal kit
 
-Everything you need to list the game on portals and seed communities. Automation
-can't create accounts or submit on your behalf — those are identity-bound and
-need your login/ToS acceptance — so this kit makes each one ~10 min of copy-paste.
+What Wavedash, CrazyGames and Y8 ask for, what we have, what is missing, and the texts to paste.
+Their pages were read on 25 December 2026. The game is on Wavedash; the other two are only prepared.
 
-URL: **https://instagib.win** · Genre: browser instagib arena FPS · Price: free
+Sizes: **S** is one small change, **M** a few days' worth of changes across several files, **L** a
+project of its own.
 
----
+## The rules that shape a build
 
-## ⚠️ Read first: the iframe blocker (CrazyGames / Poki)
+| | Wavedash | CrazyGames | Y8 |
+| --- | --- | --- | --- |
+| Ads | None needed | None in the first stage. In the full stage through their SDK, between matches | Only through their SDK. None needed |
+| Outside links | No rule found | A community link in the menu is fine if it doesn't lead to a playable game. Invites must lead to their page | None at all. Invites must lead to their page |
+| Accounts | Ours are hidden there, their sign-in is used | Ours are hidden from the first day. In the full stage their sign-in is a must | Theirs only |
+| Their SDK | A build with it runs only there | From the full stage on | For accounts and ads |
+| Updates | When we like | There no later than anywhere else | Each one is reviewed |
 
-The server currently sends `X-Frame-Options: DENY` and CSP `frame-ancestors 'none'`
-on every response (`server/index.ts`). Portals that embed the game in an `<iframe>`
-(CrazyGames, Poki) **cannot load it** until we allowlist their origin.
-
-**Do not submit to CrazyGames/Poki until this is fixed.** When you have your
-CrazyGames dev account + their embed origin, apply the frame-ancestors allowlist
-— it is a ~15 min surgical change (allow portal origins on game routes,
-keep DENY on /admin + auth). Directories that just link to your URL (itch link,
-.io lists) are unaffected — do those now.
-
----
-
-## Portal fit — do these in this order
-
-| Portal | Fit | Effort | Embed? | Notes |
-|---|---|---|---|---|
-| **itch.io** | High | Low | No (link out) | Free, instant, no review. Backlink + devlog home. Do first. |
-| **.io directories** | Med | Low | No (link) | iogames.space, iogames.onl, iogames.wiki, etc. Pure backlinks + niche traffic. |
-| **CrazyGames** | High | Med | **Yes** | Biggest single lever. Needs iframe fix + QA review. The real prize. |
-| **Newgrounds** | Med | Low | Yes (iframe) | Arena/Quake-adjacent audience. Optional. |
-| **Product Hunt** | Med | Med | No | One-time launch event, not a portal. Good for a burst + backlink. |
-| **Poki** | Low odds | Med | Yes | Curated/selective, prefers to host the game itself. Apply, don't count on it. |
-| **GameDistribution / GameMonetize** | Skip for now | High | Hosted | Syndication networks; want their SDK + to host. Revisit later. |
-
-Why this order: itch + .io directories are free instant backlinks (help SEO and
-send the *right* niche traffic) and need no code changes. CrazyGames is the big
-win but gated behind the iframe fix + review. Poki is a long shot.
+Sources: Wavedash [documentation](https://docs.wavedash.com) and
+[developer agreement](https://wavedash.com/developer-agreement), CrazyGames
+[requirements](https://docs.crazygames.com/requirements/intro/), Y8
+[requirements](https://docs.y8.com/studio/game-requirements/).
 
 ---
 
-## Reusable copy (paste into any portal)
+## Texts
 
-**Name:** Instagib Arena
+### Description
 
-**Tagline (≤80 chars):**
-> One shot, one kill. A free browser instagib FPS — pure aim and movement.
+[`design/marketing/wavedash-description.txt`](../design/marketing/wavedash-description.txt) is the
+one text for all three. For CrazyGames and Y8 leave out the line about friends until invites work
+there. The paragraph "Good to know" stays as long as the games hall is open there: see
+[Games of chance and trades](#games-of-chance-and-trades).
 
-**Short description (1–2 sentences):**
-> Instagib Arena is a free, Quake-style instagib FPS you play instantly in your
-> browser — no download. The railgun always one-shots, so the whole game is aim
-> and movement: strafe, dash, double-jump, wall-jump.
+### Short
 
-**Long description (~150 words):**
-> Instagib Arena is a fast, free, browser-based arena FPS in the Quake instagib
-> tradition. There's one weapon — a railgun that kills in a single hit — so every
-> duel comes down to raw aim and movement. Master strafe-jumping, dashing,
-> double-jumps and wall-jumps to out-flick and out-position everyone in the server.
+- **Name:** Instagib Arena
+- **One line:** One railgun, and every hit is a kill.
+- **Two sentences:** A fast first-person shooter where every hit kills. Dash, boost and kick off
+  walls, then take the shot before somebody else does.
+
+### Controls
+
+> WASD: move. Mouse: aim. Left click: fire. Right click: boost off a floor or wall. Space: jump, and
+> again in the air. Shift: dash. Tab: scores. Esc: menu.
+
+With a controller, as it comes (Xbox names):
+
+> Left stick: move. Right stick: aim. RT: fire. LT: boost off a floor or wall. LB: jump, and again in
+> the air. RB: dash. View: scores. Menu: menu.
+
+Where a form asks for the input, it is keyboard and mouse, and controller. No touch.
+
+### Games of chance and trades
+
+What to answer when a form or a reviewer asks. All of it is plain in the description too.
+
+| Question | Answer |
+| --- | --- |
+| Simulated gambling? | **Yes.** At the Drive-in there is a hall with games of chance: three slot machines (Popcorn, The Late Show, Overcharge), Jukebox Poker, Blackjack, The Minefield and Drop. They are played with coins earned in the game |
+| Other things decided by chance? | Yes. Cases with random items, and case battles: two players open the same cases, and the more valuable haul takes everything. The chances are shown in the game |
+| Can players spend real money? | No. There is nothing to buy: no coins, no cases, no items, no pass |
+| Can players win or cash out real money? | No. Coins and items can't be sold for money or paid out, and the [terms](https://instagib.win/terms) forbid trading them for money |
+| Can players trade with each other? | Yes, items and coins: face to face, by offer and on a market. From level 5, after ten matches and a day |
+| Can they talk to each other? | Yes, in a text chat with a word filter. It can be hidden, and players can be reported |
+| Limits? | The hall opens at level 5, after ten matches and a day. At most 2,000 coins can be lost there in a day. Each player can switch it off in Settings |
+
+A yes to simulated gambling can raise the age rating, and some countries have rules of their own for
+it. If a portal wants the hall closed, the server's switch does that (`CASINO`, see
+[`casino.md`](casino.md)). Then take "Good to know" out of the description and answer again.
+
+### Tags
+
+| Portal | Tags |
+| --- | --- |
+| Wavedash | Action, Shooter, FPS, Multiplayer, Arena Shooter. Action and Shooter are missing today. If there is room: Competitive |
+| CrazyGames | Shooting, FPS, multiplayer, first person. Pick what their form offers |
+| Y8 | Shooting, multiplayer, first person shooter, WebGL |
+
+No other game's name in a text, title or tag.
+
+### Update notes for Wavedash
+
+They go in with the release. The notes come from [`src/game/whats-new.ts`](../src/game/whats-new.ts),
+which also fills "What's new" in the game and [/changelog](https://instagib.win/changelog), so change
+them there. This prints the command:
+
+```sh
+node --import tsx scripts/wavedash-notes.ts BUILD_ID
+```
+
+Nothing is listed that players already had: the lines of 2.0 were checked against the live version
+before it (`ee1085b`). Set its `date` to the day of the release, then run `scripts/page-dates.ts`.
+
+### Update notes for players
+
+For Discord. Our own page is [/changelog](https://instagib.win/changelog).
+
+> **The big update**
 >
-> No download, no install, no paywall — click and you're in. Play free-for-all and
-> team deathmatch, climb the ranked 1v1 Elo ladder, fight to be the last player
-> standing, or warm up solo against bots. Earn cosmetics, chase the weekly
-> challenge, and rewatch your best runs with the built-in replay viewer.
+> **The Drive-in.** A place to hang out between matches. Climb the roofs, race the course, trade face to
+> face, or park your own car and sell from it. There is also a hall with games for coins, and case
+> battles for two. No money in any of it, and you can switch the hall off.
 >
-> Built as a server-authoritative game for tight, low-latency netcode. If you grew
-> up on Quake instagib or just love pure aim duels, this is your arena.
-
-**Controls:**
-> WASD move · Mouse aim · Left click fire (railgun) · Space jump (double / wall) ·
-> Shift dash. Playable on desktop with mouse + keyboard.
-
-**Tags / keywords:**
-> instagib, fps, first-person-shooter, arena-shooter, shooter, multiplayer, io,
-> browser, webgl, quake, railgun, deathmatch, 1v1, duel, free, action, ranked
-
-**Category:** Action → Shooter → FPS / .io / Multiplayer
-
----
-
-## Assets you need to capture (gameplay captures need a human at the controls)
-
-- **Cover / thumbnail — 16:9, ≥1280×720.** Clean gameplay shot, minimal text,
-  readable at small size. CrazyGames leans on this hard for click-through.
-- **Screenshots — 3–5, 16:9, 1920×1080.** Show: a railgun frag, the arena/map,
-  the HUD, a ranked/scoreboard screen, cosmetics.
-- **Square icon/logo — 512×512** (itch, directories, Product Hunt).
-- **Gameplay trailer — 15–30s (optional but huge for conversion).** You already
-  have a **replay system** — use it: record a clean run, export, screen-capture
-  the first-person replay into a short montage. This doubles as TikTok/Shorts
-  content. Highest-leverage asset you can make.
-- **og-image.png** already exists (1200×630) and is now wired up correctly.
+> **King of the Hill.** Be alone on the marked spot and you get a point a second. It moves every
+> 45 seconds. You find it in the vote after a match.
+>
+> **New maps.** Deep End has a pool that fills and drains. Backrooms has doors that don't lead where
+> you think. Overdue is a library for duels. Cul-de-sac takes the place of Nuketown.
+>
+> **Ranked.** Search while you play something else, ban a map, ask for a rematch. Ten matches in a
+> season earn you a title. You now need five matches to be on the ladder, so some names are missing
+> until they have played them.
+>
+> **Friends.** See who is on, join them, or ask for a duel. It doesn't change your rating.
+>
+> **Every Monday** there is a new weekly challenge, with medals and coins.
+>
+> **Rush hour.** Every day, matches pay double coins for an hour. Every second weekend they pay double XP.
+>
+> **The Top Shelf.** Guns, hats and more that you have to earn before you can buy them. If you played a
+> match before this update, the First Wave Hat is waiting there. It's free.
+>
+> **Cases.** One free for every third match you finish. If you played before, look in your mail:
+> there may be free cases for the levels you already have.
+>
+> **Also:** four robots, six intros for your play of the game, a new training range, a faster start and fewer stutters. A match lasts five
+> minutes at most, and on a tie the next kill wins.
 
 ---
 
-## Per-portal quick steps
+## Pictures and video
 
-### itch.io (do first — 10 min)
-1. Create account → Dashboard → "Create new project".
-2. Kind of project: **HTML** but set "This game will be played in browser" OFF if
-   you can't upload a self-contained build (multiplayer needs your backend). Use
-   the **external link** approach: add a prominent link/button to https://instagib.win,
-   or upload a tiny HTML that redirects. Simplest: project page + big "Play now" link.
-3. Paste name, tagline, long description, tags. Upload cover + screenshots.
-4. Set pricing to **Free**. Publish. Post a short **devlog** (itch surfaces these).
+Covers, ready in [`design/marketing/covers/`](../design/marketing/covers). The logo is the only
+text on them, as Wavedash and CrazyGames ask.
 
-### .io directories (15 min total)
-Submit your URL + short description to: iogames.space, iogames.onl, iogames.wiki,
-iogames.fun, and any "add your game" form you find searching `"submit" io game`.
-Pure backlinks — low effort, compounding SEO + trickle of the exact audience.
+| File | For |
+| --- | --- |
+| `cover-1920x1080.jpg` | Wavedash cover, CrazyGames landscape, Y8 landscape promo |
+| `cover-800x1200.jpg` | CrazyGames portrait |
+| `cover-800x800.jpg` | CrazyGames square |
+| `cover-1080x1920.jpg` | Y8 portrait promo |
+| `cover-760x570.jpg` | Y8 game card promo |
 
-### CrazyGames (after the iframe fix)
-1. developer.crazygames.com → register as a developer.
-2. Submit a new game → provide your hosted URL (https://instagib.win) — they iframe it.
-3. **Get their embed origin**, then add it to the CSP allowlist (server/index.ts) + deploy.
-4. Integrate the CrazyGames SDK if you want ads/featuring (optional for first submit).
-5. Fill name/desc/controls/tags from this kit. Upload thumbnail + screenshots.
-6. Submit for QA. They test gameplay, loading, mobile/responsive behavior.
+The clip is ready: 20 seconds on Deep End, 60 frames a second, no cut, no sound, no mouse pointer, no
+captions, no logo. The first kill comes in the first second. At about 40 MB each, the two files are too
+big for the repository, so whoever publishes the game keeps them.
 
-### Newgrounds (optional)
-Account → Submit → Game → embed via iframe (also needs framing allowed). Use same copy.
+| File | For |
+| --- | --- |
+| `clip-1920x1080.mp4` (41 MB) | Wavedash, CrazyGames landscape, Y8 |
+| `clip-1080x1620.mp4` (36 MB) | CrazyGames portrait. The same match, drawn upright |
 
-### Product Hunt (launch event)
-Schedule a launch (Tue–Thu, 12:01am PT). Tagline + gallery + first comment telling
-the build story. Rally your X following to upvote early. One-time spike + backlink.
+How it was made: it is the game itself, a match against seven bots, but nobody sat at the mouse. A
+program played, with an aim that wobbles and misses, and the game drew the match frame by frame, not
+in real time. The names and the HUD are hidden. If a portal asks, say so. If one wants a recording of
+a person playing, record a new one.
 
----
+What the portals take:
 
-## Reddit seeding (you're doing these)
+| | Length | Size | Notes |
+| --- | --- | --- | --- |
+| Wavedash | 5 s to 5 min, the first 10 s are shown | up to 200 MB | 16:9 |
+| CrazyGames | 15 to 20 s | up to 50 MB | 16:9 **and** 2:3. They would like the cover as its first frame |
+| Y8 | at least 15 s, the first 20 are shown | up to 50 MB | 16:9, at least 1280 x 720. One continuous recording, no trailer |
 
-Best-fit subs (read each sub's self-promo rules first — most require you be a
-participant, not a drive-by):
-- **r/iogames**, **r/WebGames**, **r/playmygame**, **r/IndieGaming**, **r/IndieDev**
-- **r/arenafps** (your core audience), **r/Quake** (be respectful — purists; frame
-  it as "Quake instagib in the browser, made by a fan", not a competitor).
-
-What works on these subs:
-- Lead with a **clip/GIF**, not a wall of text. A satisfying rail frag in the first 2s.
-- Title formula: `[game] I built a free browser Quake-instagib FPS — one shot one kill, no download`.
-- Be present in comments for the first 2 hours (the engagement window).
-- Time it so a few friends are online — a multiplayer game with an empty server
-  on launch day kills the thread. Coordinate a concurrency burst (see below).
+**Missing: screenshots for Y8 (S).** Real play, not the menu: at least one of 760 x 570 and one of
+1280 x 720, better five each from different maps.
 
 ---
 
-## The concurrency problem (most important growth note)
+## Wavedash
 
-A multiplayer game is only fun with players online *at the same time*. Every
-channel here sends visitors; if they land on an empty server they bounce forever.
-Two mitigations:
+Upload, cloud IDs and accounts: [`WAVEDASH.md`](WAVEDASH.md). The text, pictures, clip and tags
+change in the Developer Portal, without a new build, and are live at once.
 
-1. **Funnel empty-server visitors straight into bots.** Make "Warm up vs bots"
-   the obvious first action when no humans are online — you already built offline
-   bot modes; surface them so nobody ever sees a dead lobby. This converts the
-   exact trickle traffic SEO/portals send.
-2. **Manufacture concurrency bursts.** Announce a play time ("8pm ET tonight, hop
-   on") on X/Discord before any big post or stream goes live. A burst > a trickle.
+- [ ] Upload the new clip first. It is the first thing a visitor sees.
+- [ ] Description, cover and tags from this kit. A cover may hold no text but the title.
+- [ ] The content rating: robots, no blood, a game about shooting each other. Simulated gambling: yes.
+      The answers are under [Games of chance and trades](#games-of-chance-and-trades).
+- [ ] Put the recorded sounds in place (`npm run sounds`), then `npm run build:wavedash`. Without
+      them the build works, but with synthesized sounds.
+- [ ] Try the build on wavedash.com, signed in and not: first visit, match, invite, menu.
+- [ ] Publish with the update notes. Leave the Creator Fund box unticked; for a first build it is
+      ticked by default.
+- [ ] The game collects data itself, so their agreement (2.11) wants a privacy notice. The first
+      visit links to `/privacy`.
+
+**Later (S to M, server):** Wavedash can now
+[tell our server when a player deletes their account there](https://docs.wavedash.com/api/webhooks).
+We don't listen yet, so our half of the account stays until they delete it in the game.
 
 ---
 
-## Launch sequence (suggested)
+## CrazyGames
 
-1. ✅ Technical SEO (done): OG cards absolute, canonical, JSON-LD, robots, sitemap, noscript.
-2. Add your X handle to `index.html` twitter:site/creator (one edit).
-3. Capture assets (cover, screenshots, 20s trailer from a replay).
-4. List on itch.io + .io directories (no code needed).
-5. Do the iframe-allowlist fix → submit to CrazyGames.
-6. Coordinate a concurrency burst, then: Reddit posts + your friend's YouTube
-   footage + your X clips, ideally clustered in the same week.
-7. Product Hunt launch as a capstone once the above is humming.
+Two stages. **Basic Launch** is the test: 7 to 21 days, at least 500 plays, no ads.
+**Full Launch** follows only if they pick the game. What they call strong: 10 minutes of play on
+average, 10 to 15 % back the next day, 80 % of visitors playing for at least a minute. A test can be
+restarted once, and only in its first 7 days.
+
+They also take games in a frame from our own server, but uploading the client, as on Wavedash, is
+better: they recommend it, and `server/index.ts` can go on forbidding frames.
+
+### Basic Launch
+
+| They ask | We have | Missing | Size |
+| --- | --- | --- | --- |
+| At most 50 MB and 1,500 files | 416 files, 9.6 MB, about 15 MB with the recorded sounds | Nothing | |
+| Playing within 20 s | Page and game are 0.8 MB packed | Nothing | |
+| Text of at least 11 px at 800 x 450 | The smallest is 12.7 px (HUD). Menu, first visit, settings and HUD measured at three of their sizes, nothing is cut off | Nothing | |
+| Same physics at any refresh rate | A fixed step of 64 a second | Nothing | |
+| English, original, fit for age 12 | Robots, no blood, a word filter in chat and names | Ask first whether games of chance for coins are fine for age 12, or close the hall there. Some internal file names and item IDs want new names | S |
+| Only relative paths: the game runs in a subfolder | Vite can do it (`--base ./`) | Tried: it starts in a frame in a subfolder, but the menu pictures, badges and sounds are missing. 18 built files still ask for them from `/` | S |
+| No sign-in but theirs | Hidden on Wavedash by one flag | The same for this build | S |
+| No fullscreen of our own | | We go fullscreen on every "Play" (`requestPlay` in `src/InstagibClient.tsx`) | S |
+| Nothing that leads to a playable version elsewhere | The front page with its links isn't in portal builds | Invite links: hide them for now. `/privacy` has a Play button; portals need it without | S |
+| A privacy notice for new players | The first visit says what we store and links to the page | Nothing | |
+| Our server lets them in | `PORTAL_ORIGINS` takes exact addresses; theirs looks like `https://<name>.game-files.crazygames.com` | One setting on release day. Guests' cookies already work in a frame | S |
+| Works in Chrome and Edge | | Try it in Edge. Try Safari, or have it switched off there | S |
+| Works on a Chromebook with 4 GB | 60 frames a second in a hidden browser with the processor slowed down 6 times, on lowest graphics | A real one. Without a good result they switch the game off there | S |
+| Three covers | Ready | Nothing | |
+| Two clips | Ready | The cover as the first frame, if we want to do them the favor | S |
+
+Together: **M**. Most of it is one new build mode beside `wavedash`.
+
+### Full Launch
+
+| They ask | We have | Missing | Size |
+| --- | --- | --- | --- |
+| Their SDK, with start and stop of play | | A script tag and two calls | S |
+| Their account signs you in, with their name and picture | The way it works for Wavedash: `server/wavedash.ts`. Their token is checked the same way | The same for them, with their keys and our game's ID | M |
+| In the game after one click at most | "Skip" on the first visit | New players straight into a match, name and case afterwards | M |
+| Tell them the room, and let friends join | Rooms with codes, links, joining mid-match | Three SDK calls, and joining from their page | M |
+| A party gets its own room at once | Private matches | Open one without the menu | S |
+| The same people stay together after a match | The room goes on to the next map | Nothing | |
+| Their switches for chat and sound | "Hide chat", volume sliders | Obey theirs before ours | S |
+| Ads through the SDK, between matches | A break of about 25 s after each match | One call, sound off meanwhile, and going on without an ad | S |
+
+Together: **L**.
+
+---
+
+## Y8
+
+The client can be uploaded, as on Wavedash. They would rather have that than a frame: a server of
+our own is no reason for one. People review every game and every update.
+
+| They ask | We have | Missing | Size |
+| --- | --- | --- | --- |
+| Guests can play | Yes | Nothing | |
+| Their account instead of ours | The way it works for Wavedash | Their SDK, and our server asks theirs who a token belongs to | M |
+| Progress is saved | On our server | Comes with the account | |
+| Silence and a pause when you look away, but an online match goes on for the others | The keys are let go | Sound goes on, and so does a match against bots | S to M |
+| No links out | | As for CrazyGames, and the privacy link too: the text has to stand in the game | S |
+| Invites lead to their page | | Hide them, or build them on their page's address | S |
+| Runs with an ad blocker | No ads | Nothing | |
+| A dropped player doesn't break the match | Yes: the place is held, then given up | Nothing | |
+| Screenshots, promo pictures, clip | The promo pictures and the clip | Screenshots | S |
+| A true answer about AI | | Say yes for the cover and the announcer's voices, and for code | |
+| A studio, approved by them | | To be opened. The name can't be changed later | |
+
+Together: **M**, most of it shared with CrazyGames. Their terms (section 10) say that a game without
+their logo or intro may not be posted; their developer pages don't ask for one.

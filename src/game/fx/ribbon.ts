@@ -21,6 +21,7 @@ attribute float aWidth;
 attribute float aSide;
 uniform vec2 uViewport; // current viewport, physical px
 uniform float uMinPx;
+uniform float uOcclude;
 varying vec3 vColor;
 varying float vSide;
 #include <fog_pars_vertex>
@@ -38,15 +39,18 @@ void main() {
   float k = 1.0;
   float minHalf = 0.5 * uMinPx;
   if (px < minHalf && aWidth > 0.0) { k = max(px / minHalf, 0.3); px = minHalf; }
-  c1.xy += n * (px * aSide) / hv * c1.w;
+  // A covering strip is a little wider: its rim is a dark edge, not light.
+  float rim = uOcclude > 0.0 ? 1.45 : 1.0;
+  c1.xy += n * (px * aSide * rim) / hv * c1.w;
   gl_Position = c1;
   vColor = aColor * k;
-  vSide = aSide;
+  vSide = aSide * rim;
   #include <fog_vertex>
 }
 `;
 
 const RIBBON_FRAG = /* glsl */ `
+uniform float uOcclude; // > 0: the strip also covers what is behind it
 varying vec3 vColor;
 varying float vSide;
 #include <fog_pars_fragment>
@@ -64,18 +68,22 @@ void main() {
     #endif
     col *= 1.0 - fogF;
   #endif
-  gl_FragColor = vec4(col, 1.0);
+  float cover = (1.0 - smoothstep(0.75, 1.45, v)) * min(peak * 1.5, 1.0) * uOcclude;
+  #ifdef USE_FOG
+    cover *= 1.0 - fogF;
+  #endif
+  gl_FragColor = vec4(col, uOcclude > 0.0 ? cover : 1.0);
   #include <colorspace_fragment>
 }
 `;
 
 const tmpVp = new THREE.Vector4();
 
-function ribbonMaterial(minPx: number): THREE.ShaderMaterial {
+function ribbonMaterial(minPx: number, occlude: number): THREE.ShaderMaterial {
   const m = new THREE.ShaderMaterial({
     uniforms: THREE.UniformsUtils.merge([
       THREE.UniformsLib.fog,
-      { uViewport: { value: new THREE.Vector2(1, 1) }, uMinPx: { value: minPx } },
+      { uViewport: { value: new THREE.Vector2(1, 1) }, uMinPx: { value: minPx }, uOcclude: { value: occlude } },
     ]),
     vertexShader: RIBBON_VERT,
     fragmentShader: RIBBON_FRAG,
@@ -86,6 +94,13 @@ function ribbonMaterial(minPx: number): THREE.ShaderMaterial {
     fog: true,
     toneMapped: false,
   });
+  // Premultiplied: light added on top of a dimmed background, so a pale strip
+  // still reads against a white wall. 0 keeps the plain additive look.
+  if (occlude > 0) {
+    m.blending = THREE.CustomBlending;
+    m.blendSrc = THREE.OneFactor;
+    m.blendDst = THREE.OneMinusSrcAlphaFactor;
+  }
   return m;
 }
 
@@ -107,7 +122,7 @@ export class RibbonBatch {
   private readonly aWid: Float32Array;
   private active = 0;
 
-  constructor(strips: number, points: number, minPx = 1.6) {
+  constructor(strips: number, points: number, minPx = 1.6, occlude = 0) {
     this.strips = strips;
     this.points = points;
     const n = strips * points;
@@ -143,7 +158,7 @@ export class RibbonBatch {
     this.geom.setAttribute('aWidth', dyn(this.aWid, 1));
     this.geom.setAttribute('aSide', new THREE.BufferAttribute(side, 1));
     this.geom.setDrawRange(0, 0);
-    this.mat = ribbonMaterial(minPx);
+    this.mat = ribbonMaterial(minPx, occlude);
     this.mesh = new THREE.Mesh(this.geom, this.mat);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 2;

@@ -6,6 +6,8 @@
 import { Router, type Request } from 'express';
 import { getRankedLeaderboard, getRankedProfile } from './db';
 import { accountId } from './auth';
+import { dressRows } from './economy';
+import { rankedSeason } from './ranked-season';
 
 export const rankedRouter = Router();
 
@@ -19,5 +21,8 @@ rankedRouter.get('/ranked/me', (req: Request, res) => {
 // show "you are #N" even when you're off the top page).
 rankedRouter.get('/ranked/leaderboard', (req: Request, res) => {
   const entries = getRankedLeaderboard(50);
-  res.json({ entries, me: getRankedProfile(accountId(req)) });
+  const id = accountId(req);
+  const me = getRankedProfile(id);
+  dressRows([...entries, me]);
+  res.json({ entries, me, season: rankedSeason(id) });
 });

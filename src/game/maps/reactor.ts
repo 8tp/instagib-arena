@@ -122,8 +122,9 @@ export const REACTOR: ArenaMap = (() => {
     C(-43, 20, 3, 3, 0, 2.2, 'pump'),
     C(-22.5, 17, 3, 3, 0, 2.2, 'pump'),
     C(-24, 4, 2, 2, 0, 1.2, 'crate'),
-    // west-wall gallery @ 10 (strafe gap at the middle)
-    slab(-47, 5, -43.5, 22, 10, 'rail', 0.6),
+    // west-wall gallery @ 10; 9 m missing at the middle, under the crane: the
+    // speed gap (17.5 m of run-up from either end, keep it low)
+    slab(-47, 4.5, -43.5, 22, 10, 'rail', 0.6),
     // divider-side catwalk @ 12 (meets the gantry window)
     slab(-20.5, 0, -16.75, 20, 12, 'rail', 0.6),
     // lube-oil tank in the corner (+ jump-steps): the boost pad to the gallery
@@ -176,9 +177,9 @@ export const REACTOR: ArenaMap = (() => {
   const spawns = symPoints(
     [
       spawnAt(-42, 27), // turbine west lane, by the oil-tank steps
-      spawnAt(-23, 9), // turbine inner lane
-      spawnAt(-33, 14, 4.5), // on a turbine casing
-      spawnAt(25, 23), // pump room floor
+      spawnAt(-23, 21), // turbine inner lane
+      spawnAt(-39, 15), // behind a turbine casing
+      spawnAt(23, 27), // pump room floor
       spawnAt(34.5, 14, 6), // pump tank tier
       spawnAt(45.2, 20), // service alley behind the tanks
       spawnAt(-10, 32), // corridor
@@ -191,7 +192,7 @@ export const REACTOR: ArenaMap = (() => {
     name: 'Reactor',
     boxes,
     spawns,
-    spawn: spawnAt(-23, 9),
+    spawn: spawnAt(-23, 21),
     bounds,
     accent: 0x7dffd0,
   };

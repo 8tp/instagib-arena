@@ -8,11 +8,14 @@ Roadmap: `docs/ROADMAP.md`.
 - `npm run dev` — vite + server (`tsx watch server/index.ts`).
 - `npm run typecheck && npm run lint` — must pass before any commit. `npm run build` for a
   production bundle check.
-- No test suite. Verification is typecheck + lint + build + a visual check.
+- `npm test` — every test, one process per file, in parallel; CI runs it too. One file:
+  `node --import tsx --test tests/<name>.test.ts`. Verification is typecheck + lint + tests +
+  build + a visual check.
 
 ## Visual test scenes
 - `/play` → Solo vs bots (offline; no server needed) for in-match visuals and HUD.
-- `/lockerlab` — cosmetic preview harness. `/podiumlab` — end-of-match podium harness.
+- `/?uilab=` lists every screen of the menu and the match with sample data; `/?juicelab=` the
+  same for motion. `/lockerlab` — character poses.
 - Screenshots for critique go in `design/shots/`. Reference images live in `design/refs/`.
 
 ## Hard rules

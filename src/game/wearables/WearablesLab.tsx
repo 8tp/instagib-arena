@@ -56,7 +56,7 @@ function entries(params: URLSearchParams): Entry[] {
   const look = (d: string): Look => ({ d, ...(festive ? { f: 1 as const } : {}), ...(tint ? { t: `#${tint.replace('#', '')}` } : {}) });
   const slotOf = (id: string): GearSlot => (id.startsWith('hat.') ? 'hat' : id.startsWith('face.') ? 'face' : 'back');
   const tris = params.get('tris') === '1';
-  const name = (id: string) => (itemDef(id)?.name ?? id) + (tris ? ` ${wearableTris(id, params.get('fx') === 'low')}` : '');
+  const name = (id: string) => (itemDef(id)?.name ?? id) + (tris ? ` ${wearableTris(id, params.get('fx') === 'low' ? 0 : params.has('far') ? 1 : 2)}` : '');
   const combo = params.get('combo');
   if (combo) {
     return combo.split(',').map((set) => {
@@ -126,7 +126,7 @@ function wearablesDriver(params: URLSearchParams): LabDriver {
         if (list[i].yaw !== undefined) slot.rotation.y = list[i].yaw!;
         const anim = new CharacterAnimator(ch, { driveYaw: moving, holdGun: moving });
         if (moving) attachRailgun(ch);
-        const gear = new WornGear(ch);
+        const gear = new WornGear(ch, { close: !params.has('far') });
         for (const [k, l] of Object.entries(list[i].looks)) gear.setLook(k as GearSlot, l ?? null);
         if (unusual) gear.setUnusual(unusual);
         s = { anim, gear, t: 0, dead: false };
@@ -147,7 +147,7 @@ export default function WearablesLab() {
     const params = new URLSearchParams(window.location.search);
     if (params.get('audit') === '1') {
       // Triangle budget audit (printed as a warning so headless captures log it).
-      const rows = wearableIds().map((id) => `${id}:${wearableTris(id)}/${wearableTris(id, true)}`);
+      const rows = wearableIds().map((id) => `${id}:${wearableTris(id, 2)}/${wearableTris(id, 1)}/${wearableTris(id, 0)}`);
       console.warn(`[wear-tris] ${rows.join(' ')}`);
       // Silhouette audit: hats → height above the crown (1.794); backs → |x| and depth behind the back (z 0.2).
       const b = wearableIds().map((id) => {

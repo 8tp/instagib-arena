@@ -1,0 +1,176 @@
+/* What lies over a running match: how you are doing, the pause menu, the board.
+   Drawn at 1440x810. Loaded with the match, not with the menu. */
+.m-page {
+  --m-edge: max(calc(36 * var(--u)), calc(50vw - 848 * var(--u)));
+  position: absolute;
+  inset: 0;
+  outline: 0 !important;
+}
+/* Over the real match. */
+.m-live { position: absolute; inset: 0; z-index: 20; pointer-events: none; }
+.m-live[data-paused] { pointer-events: auto; }
+.m-shade { position: absolute; inset: 0; background: rgba(var(--on-rgb), var(--hud-veil)); }
+.m-page.is-paused > .m-shade { background: rgba(var(--on-rgb), calc(var(--hud-veil) * 0.6 + 0.37)); }
+.m-page > :not(.m-shade) { position: absolute; }
+
+/* Big type on the game: a hard edge under it. */
+.m-kills, .m-run { text-shadow: var(--hud-hard); }
+
+/* Teams: their color on words and small parts. */
+.is-Red { --side: var(--hud-red); }
+.is-Blue { --side: var(--hud-blue); }
+
+/* ── Your place, kills and the one to catch ───────────────────────────── */
+.m-standing { left: var(--m-edge); top: calc(26 * var(--u)); display: flex; gap: calc(12 * var(--u)); width: calc(364 * var(--u)); color: var(--k-cream); }
+.m-standing > div { flex: 1; min-width: 0; }
+.m-kills { display: block; font-size: var(--k-score); height: calc(92 * var(--u)); line-height: calc(64 * var(--u)); color: var(--hud-mark); white-space: nowrap; font-feature-settings: 'tnum'; }
+.m-kills > small { margin-left: 0.12em; font-size: var(--k-score-goal); color: var(--k-cream); }
+.m-bar { position: relative; display: block; height: calc(12 * var(--u)); border-radius: var(--k-round); background: color-mix(in srgb, var(--hud-solid), var(--hud-text) 26%); box-shadow: 0 0 0 calc(2 * var(--u)) var(--hud-solid); }
+.m-bar > b { display: block; height: 100%; border-radius: var(--k-round) 0 0 var(--k-round); background: var(--side, var(--hud-mark)); transform-origin: 0 50%; transition: transform 220ms ease-out; }
+.m-bar > i { position: absolute; top: calc(-5 * var(--u)); bottom: calc(-5 * var(--u)); width: calc(6 * var(--u)); margin-left: calc(-3 * var(--u)); border-radius: 2px; background: var(--side); box-shadow: 0 0 0 calc(2 * var(--u)) var(--hud-solid); }
+.m-rival-head { position: absolute; bottom: 0; transform: translateX(-50%); transition: left 220ms ease-out; }
+.m-rival-head > .m-head { width: calc(42 * var(--u)); height: calc(36 * var(--u)); }
+.m-rival-head > .m-head > .k-head { width: 100%; height: 100%; }
+.m-rival .m-badges { display: none; } /* as the HUD's own line, which has none */
+.m-rival { position: absolute; top: calc(17 * var(--u)); display: flex; align-items: baseline; gap: 0.42em; margin: 0 calc(-21 * var(--u)); font-size: var(--k-cell-s); line-height: 1.25; font-feature-settings: 'tnum'; }
+.m-run { position: absolute; left: calc(38 * var(--u)); top: calc(124 * var(--u)); display: flex; align-items: center; gap: 0.2em; font-size: var(--k-run); color: var(--hud-gold); }
+.is-paused .m-run { display: none; } /* Resume is there */
+.m-run > .k-sym { width: 0.95em; height: 0.95em; }
+
+.m-standing.is-teams { flex-wrap: wrap; gap: calc(10 * var(--u)) calc(6 * var(--u)); width: calc(236 * var(--u)); } /* as in play */
+.m-side { flex: 1; display: grid; place-items: center; height: calc(58 * var(--u)); border-radius: var(--k-round); background: var(--hud-bg); color: var(--side); text-shadow: var(--hud-edge); font-size: var(--k-title); font-feature-settings: 'tnum'; }
+.is-teams > .m-bar { flex: 0 0 100%; }
+
+/* ── The menu's buttons ───────────────────────────────────────────────── */
+.m-menu { left: var(--m-edge); top: calc(176 * var(--u)); display: grid; gap: calc(24 * var(--u)); width: calc(364 * var(--u)); }
+.m-title { left: var(--m-edge); right: var(--m-edge); top: calc(30 * var(--u)); margin: 0; font-size: calc(96 * var(--u)); line-height: 1; text-shadow: var(--hud-hard); }
+.m-menu > .k-slab { width: 100%; min-height: max(34px, calc(56 * var(--u))); padding: 0 calc(16 * var(--u)); gap: calc(14 * var(--u)); font-size: var(--k-menu); }
+.m-menu > .k-slab > .k-sym { width: 1.22em; height: 1.22em; }
+.m-menu > .m-resume { min-height: max(56px, calc(112 * var(--u))); margin-bottom: calc(4 * var(--u)); padding: 0 calc(18 * var(--u)); font: var(--k-big-w) var(--k-resume) / 1 var(--k-font-big); letter-spacing: var(--k-track-big); }
+.m-menu > .m-resume b { position: absolute; right: calc(22 * var(--u)); font-weight: inherit; font-feature-settings: 'tnum'; }
+.m-keys { left: var(--m-edge); bottom: calc(30 * var(--u)); display: flex; gap: calc(24 * var(--u)); margin: 0; padding: 0; list-style: none; font: var(--k-bold) max(13px, calc(18 * var(--u))) / 1 var(--k-font); }
+.m-keys > li { display: flex; align-items: center; gap: calc(5 * var(--u)); white-space: nowrap; }
+.m-keys .k-cap { min-height: max(21px, calc(28 * var(--u))); min-width: max(21px, calc(28 * var(--u))); padding: 0 calc(8 * var(--u)); font-size: max(12px, calc(16 * var(--u))); }
+.m-keys .k-cap:last-of-type { margin-right: calc(6 * var(--u)); }
+
+/* What is playing: over the keys, under the chat. */
+.m-music { left: var(--m-edge); bottom: calc(82 * var(--u)); }
+
+/* Sixteen rows reach down to the keys. */
+.m-page:has(> .is-many:not(.is-teams)) .m-keys { display: none; }
+
+/* ── The board ────────────────────────────────────────────────────────── */
+.b-board {
+  --row: 60;
+  --row-gap: 6;
+  left: calc(var(--m-edge) + 388 * var(--u));
+  top: calc(36 * var(--u));
+  width: calc(980 * var(--u));
+  padding-bottom: calc(14 * var(--u));
+  border-radius: var(--k-round);
+  background: linear-gradient(var(--hud-bg), var(--hud-bg)), var(--hud-bg); /* twice: there is a lot to read here */
+  color: var(--hud-text);
+  text-shadow: var(--hud-edge);
+  font: var(--k-bold) var(--k-cell) / 1 var(--k-font);
+  font-feature-settings: 'tnum';
+}
+.b-board > header { position: relative; display: flex; align-items: center; gap: calc(18 * var(--u)); height: calc(88 * var(--u)); padding-right: calc(18 * var(--u)); border-radius: var(--k-round) var(--k-round) 0 0; overflow: hidden; }
+.b-board > header > img { flex: none; width: calc(160 * var(--u)); height: 100%; object-fit: cover; object-position: 50% 60%; }
+.b-board > header > div { flex: 1; min-width: 0; padding-left: 0; }
+.b-board > header > div:first-child { padding-left: calc(18 * var(--u)); }
+.b-board h2 { margin: 0; font-size: var(--k-map); line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.b-board header p { display: flex; align-items: center; gap: calc(7 * var(--u)); margin: calc(5 * var(--u)) 0 0; font-size: max(13px, calc(18 * var(--u))); }
+.b-board header p > .k-sym { width: 1.05em; height: 1.05em; }
+.b-clock { flex: none; font-size: var(--k-clock); font-feature-settings: 'tnum'; }
+
+.b-board [role='table'] { padding: calc(10 * var(--u)) calc(8 * var(--u)) 0; display: grid; gap: calc(var(--row-gap) * var(--u)); }
+.b-heads, .b-row { display: grid; align-items: center; padding-right: calc(12 * var(--u)); }
+/* Kills, deaths, accuracy, best streak, ping */
+.b-heads, .b-row { grid-template-columns: 68fr 400fr 96fr 86fr 100fr 110fr 92fr; }
+.no-ping :is(.b-heads, .b-row) { grid-template-columns: 68fr 440fr 100fr 96fr 112fr 136fr; }
+.is-teams :is(.b-heads, .b-row) { grid-template-columns: 226fr 58fr 72fr 88fr; }
+.b-heads { height: calc(18 * var(--u)); font-size: var(--k-cell-head); color: var(--hud-dim); }
+.b-heads > span, .b-row > span { min-width: 0; text-align: right; white-space: nowrap; }
+.b-row { position: relative; height: calc(var(--row) * var(--u)); border-radius: calc(4 * var(--u)); background: color-mix(in srgb, var(--hud-text) 9%, transparent); }
+/* You: the bar your kills have too, and a brighter row. */
+.b-row.is-me { background: color-mix(in srgb, var(--hud-text) 20%, transparent); }
+.b-row.is-me::before { content: ''; position: absolute; z-index: 1; left: 0; top: 0; bottom: 0; width: max(4px, calc(5 * var(--u))); border-radius: calc(4 * var(--u)) 0 0 calc(4 * var(--u)); background: var(--hud-mark); }
+.b-row > .b-place { display: grid; place-items: center; height: 100%; font-size: calc(var(--k-kills) * 0.92); text-align: center; }
+.b-place > .m-place { width: calc(58 * var(--u)); height: calc(58 * var(--u)); }
+.b-row > .b-who { position: relative; align-self: stretch; display: flex; align-items: center; gap: calc(10 * var(--u)); padding-left: calc(94 * var(--u)); text-align: left; }
+.b-card { position: absolute; inset: 0; overflow: hidden; }
+.b-card > * { width: 100%; height: 100%; }
+.b-card > img { object-fit: cover; }
+.b-card::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(var(--hud-rgb), 0.8), rgba(var(--hud-rgb), 0.5) 55%, rgba(var(--hud-rgb), 0) 80%); }
+.b-card:empty::after { display: none; }
+.b-who > .m-head { position: absolute; left: calc(6 * var(--u)); bottom: 0; width: calc(78 * var(--u)); height: calc((var(--row) + 15) * var(--u)); }
+.b-who > :is(.m-name, small) { position: relative; }
+.b-who > .m-name { flex: 1; padding-right: 4px; font-size: calc(var(--k-player) * var(--fit, 1)); line-height: 1.35; }
+.b-who:has(> small) > .m-name { flex: 0 1 auto; }
+.b-who > small { flex: none; padding-right: calc(10 * var(--u)); font: var(--k-medium) var(--k-text) / 1 var(--k-font); opacity: 0.8; }
+/* On the row you point at. */
+.b-row .b-report { position: absolute; right: calc(10 * var(--u)); top: 50%; min-height: max(28px, calc(36 * var(--u))); margin-top: calc(-3 * var(--u)); padding: 0 calc(12 * var(--u)); font-size: var(--k-control); translate: 0 -50%; opacity: 0; }
+.b-row:is(:hover, :focus-within) .b-report { opacity: 1; }
+.is-teams .b-report > .k-name { display: none; }
+@media (hover: none) { .b-row .b-report { opacity: 1; } .b-report > .k-name { display: none; } }
+.b-row > .b-kills { font-size: var(--k-kills); }
+.b-row > .b-small { font-size: var(--k-cell-s); }
+.b-ping { display: inline-flex; align-items: flex-end; gap: calc(2 * var(--u)); margin-right: calc(7 * var(--u)); }
+.b-ping > i { width: max(2px, calc(4 * var(--u))); height: calc((1 + 4 * var(--i)) * var(--u)); background: currentColor; opacity: 0.3; }
+.b-ping > i.on { opacity: 1; }
+.b-ping > :nth-child(1) { --i: 1; }
+.b-ping > :nth-child(2) { --i: 2; }
+.b-ping > :nth-child(3) { --i: 3; }
+.b-ping > :nth-child(4) { --i: 4; }
+
+.b-teams { display: grid; grid-template-columns: 1fr 1fr; gap: calc(12 * var(--u)); }
+.b-teams > [role='table'] { align-content: start; padding: 0 0 0 calc(8 * var(--u)); }
+.b-teams > [role='table'] + [role='table'] { padding: 0 calc(8 * var(--u)) 0 0; }
+.b-teams h3 { display: flex; align-items: center; justify-content: space-between; height: calc(68 * var(--u)); margin: calc(8 * var(--u)) 0 calc(4 * var(--u)); padding: 0 calc(12 * var(--u)) 0 calc(14 * var(--u)); box-shadow: inset 0 calc(-3 * var(--u)) var(--side); color: var(--side); font: var(--k-bold) var(--k-group) / 1 var(--k-font); }
+.b-teams h3 > b { font-size: var(--k-clock); }
+
+/* More than eight: lower rows, and lower still when sixteen have to fit. */
+.b-board.is-many { --row-gap: 4; --row: min(40, calc((640 - 4 * var(--n)) / var(--n))); }
+.is-many .b-place > .m-place { width: calc(40 * var(--u)); height: calc(40 * var(--u)); }
+.is-many .b-row > .b-kills { font-size: calc(var(--k-kills) * 0.82); }
+.is-many .b-row > .b-place { font-size: calc(var(--k-kills) * 0.7); }
+.is-many .b-who > .m-name { font-size: calc(var(--k-player) * 0.88 * var(--fit, 1)); }
+.is-many .b-who > .m-head { height: calc((var(--row) + 10) * var(--u)); width: calc(56 * var(--u)); left: calc(16 * var(--u)); }
+
+/* Two teams side by side: less of the card, so accuracy fits. */
+.is-teams .b-row > .b-who { gap: calc(6 * var(--u)); padding-left: calc(64 * var(--u)); }
+.is-teams .b-who > .m-head { left: calc(2 * var(--u)); width: calc(60 * var(--u)); }
+.is-teams .b-who > small { padding-right: 0; }
+
+/* ── Small windows ────────────────────────────────────────────────────── */
+@media (max-width: 700px) and (orientation: portrait) {
+  .m-page { --m-edge: 16px; overflow: hidden auto; padding: calc(26 * var(--u)) var(--m-edge) 24px; }
+  .m-page > :not(.m-shade) { position: relative; left: 0; top: 0; bottom: auto; width: 100%; }
+  .m-shade { position: fixed; }
+  .m-menu { margin-top: 26px; grid-template-columns: 1fr 1fr; gap: 18px 12px; }
+  .m-menu > .k-slab:is(:first-child, :last-child) { grid-column: 1 / -1; }
+  .m-menu > .k-slab { min-height: 44px; }
+  .m-menu > .m-resume { min-height: 72px; font-size: 50px; }
+  .b-board > header > img { display: none; }
+  .b-board > header { padding-left: calc(18 * var(--u)); }
+  .m-keys, .m-run { display: none; }
+  .b-board { margin-top: 30px; }
+  .b-board .b-more { display: none; }
+  .b-heads, .b-row, .no-ping :is(.b-heads, .b-row) { grid-template-columns: 36px minmax(0, 1fr) 36px 46px 60px; padding-right: 7px; }
+  .b-board .b-who > small { position: absolute; left: 48px; bottom: 5px; font-size: 13px; }
+  .b-who:has(> small) > .m-name { translate: 0 -7px; }
+  .b-teams { grid-template-columns: 1fr; }
+  .b-teams > [role='table'] { padding: 0 calc(8 * var(--u)) !important; }
+  .is-teams :is(.b-heads, .b-row) { grid-template-columns: minmax(0, 1fr) 40px 56px 68px; }
+  .b-place > .m-place { width: 34px; height: 34px; }
+  .b-row > .b-who > .m-head { width: 48px; left: 0; }
+  .b-row > .b-who, .is-teams .b-row > .b-who { padding-left: 48px; gap: 4px; }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .m-page { overflow: hidden auto; }
+  .m-shade { position: fixed; }
+  .m-keys { display: none; }
+  .m-menu { gap: calc(20 * var(--u)); }
+  .b-board:not(.is-many) { --row: 48; }
+  .b-place > .m-place { width: calc(48 * var(--u)); height: calc(48 * var(--u)); }
+}

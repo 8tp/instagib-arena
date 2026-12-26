@@ -26,22 +26,6 @@ export const isIridescent = (t: Tier): boolean => t === 'unobtainable';
 // rewards). Cosmetics.ts stays 4-tier; the item catalog re-tiers them.
 const LEGACY_TIER: Record<Rarity, Tier> = { common: 'common', rare: 'rare', epic: 'epic', legendary: 'legendary' };
 export const tierOfRarity = (r: Rarity): Tier => LEGACY_TIER[r];
-export const RARITY_COLOR: Record<Rarity, TierColor> = {
-  common: TIER_COLOR.common,
-  rare: TIER_COLOR.rare,
-  epic: TIER_COLOR.epic,
-  legendary: TIER_COLOR.legendary,
-};
-
-export const RARITY_LABEL: Record<Rarity, string> = {
-  common: 'Common',
-  rare: 'Rare',
-  epic: 'Epic',
-  legendary: 'Legendary',
-};
-
-// Sort key: higher = rarer.
-export const RARITY_RANK: Record<Rarity, number> = { common: 0, rare: 1, epic: 2, legendary: 3 };
 
 export function useThumbnail(id: string): string | null {
   const [url, setUrl] = useState<string | null>(() => peekThumbnail(id));

@@ -1,0 +1,21 @@
+.k-ask.i-sheet > div { width: min(100%, calc(440 * var(--u) + 40px)); }
+.i-sheet h2 { font-size: var(--k-resume); }
+.i-form { display: grid; gap: calc(20 * var(--u)); }
+/* What is wrong stands at the right of the label, so nothing moves when it comes. */
+.i-form .k-label { position: relative; }
+.i-form .k-wrong { position: absolute; right: 0; bottom: calc(100% - 1.1 * var(--k-label)); font: var(--k-bold) var(--k-label) / var(--k-lead) var(--k-font); white-space: nowrap; }
+.i-form .k-field:first-child + .k-wrong { bottom: calc(100% + 12 * var(--u)); } /* no label */
+.i-form .k-field { min-height: max(42px, calc(54 * var(--u))); }
+.i-eye { display: grid; place-items: center; width: 2.4em; height: 2.4em; padding: 0; border: 0; border-radius: var(--k-round); background: none; color: var(--k-cream); opacity: 0.75; cursor: pointer; }
+.i-eye[aria-pressed='true'] { opacity: 1; background: rgba(251, 240, 220, 0.16); }
+.i-form .k-acts { margin-top: calc(6 * var(--u)); flex-wrap: nowrap; }
+.i-form .k-acts .k-slab { min-height: max(48px, calc(62 * var(--u))); }
+.i-main { flex: 1; font-size: var(--k-label-l) !important; }
+.i-other { min-width: calc(140 * var(--u)); }
+.i-guest { display: grid; justify-items: start; gap: calc(18 * var(--u)); margin-top: calc(8 * var(--u)); }
+.i-note { margin: 0; font: var(--k-medium) var(--k-text) / 1.35 var(--k-font); text-wrap: pretty; }
+.i-note a { position: relative; color: inherit; text-decoration: underline; text-underline-offset: 0.15em; }
+.i-note a::after { content: ''; position: absolute; inset: min(0px, calc(50% - 18px)) -6px; }
+.k-slab.i-close { position: absolute; right: var(--k-edge); top: calc(32 * var(--u)); min-width: max(40px, calc(46 * var(--u))); justify-content: center; }
+.i-close > .k-sym { width: 0.95em; height: 0.95em; }
+@media (max-height: 480px) and (orientation: landscape) { .k-ask.i-sheet { place-items: start center; } }

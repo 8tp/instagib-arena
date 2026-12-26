@@ -1,9 +1,21 @@
-One railgun. One shot. One kill.
+You get one railgun. So does everybody else. Any hit is a kill.
 
-Instagib Arena is a free multiplayer browser FPS inspired by Quake-style arena shooters. Every railgun hit is lethal, so the fight comes down to precision aim, movement, and timing. Strafe-jump, dash, double-jump, wall-jump, and rail-boost your way through the arena. No download required.
+Instagib Arena is a fast first-person shooter about aim and movement. Dash off a ledge, kick off a wall, turn in the air and take the shot. If you miss, you have to stay alive for just over a second before you can fire again.
 
-Play free-for-all, 1v1 duels, and team deathmatch on our authoritative multiplayer server. Climb ranked duels, practice against adjustable bots, sharpen your aim in the training range, or take on the weekly speedrun challenge.
+Ways to play
+• Everyone for themselves, up to 8 players
+• Red against Blue
+• Hold the hill, and move when it moves
+• One on one, for fun or for your rank
+• Against bots, as good as you want them
+• Nine drills for your aim and your feet, and a new challenge every Monday
 
-Your Wavedash account saves XP, levels, credits, and cosmetic unlocks. Compete on career frag, win, and kill-streak leaderboards and unlock multiplayer achievements. Cosmetics never grant a combat advantage.
+Between matches, meet at the Drive-in. Climb the roofs, trade with other players face to face, or park your own car and sell from it.
 
-Play instantly with keyboard and mouse. Guests are welcome; sign in to save your progress.
+Play to earn coins, robots, hats, guns, rail colors and emotes. They change how you look, never how you play. Every day there is an hour with double coins.
+
+Good to know: the Drive-in has a hall with games of chance, like slot machines and blackjack, and players can battle for the contents of cases. All of it is played with coins you earn in the game. Nothing can be bought, and nothing is ever paid out. You can switch the hall off in Settings.
+
+Playing with friends? Create a match and send them the link.
+
+Play with a mouse and a keyboard, or with a controller. Nothing to install.

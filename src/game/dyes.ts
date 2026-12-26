@@ -16,6 +16,7 @@
 //     a dye (identification beats cosmetics).
 //
 // The renderer (character/body.ts) keys the animated looks by `pattern`.
+import { FREE_COLORS } from './free-colors';
 import type { Tier } from './items/types';
 
 export type DyePattern =
@@ -32,7 +33,9 @@ export type DyePattern =
   | 'spectre' // animated: pale glowing ghost, wisps rising (`a`)
   | 'void' // near-black body outlined in light `b`
   | 'nebula' // animated: deep space `a` with `b`/`c` clouds and twinkling stars
-  | 'horizon'; // animated: void body with a swirling prismatic accretion band
+  | 'horizon' // animated: void body with a swirling prismatic accretion band
+  | 'kintsugi' // white glaze `a`, broken and mended with gold `b`
+  | 'koi'; // white lacquer `a` with patches of red `b`, where they are is the robot's own
 
 export type DyeFinish = 'gloss' | 'matte' | 'metal';
 
@@ -67,6 +70,8 @@ export const PATTERN_ANIMATED: Record<DyePattern, boolean> = {
   void: false,
   nebula: true,
   horizon: true,
+  kintsugi: false,
+  koi: false,
 };
 
 export const DYES: readonly DyeDef[] = [
@@ -81,7 +86,7 @@ export const DYES: readonly DyeDef[] = [
   { id: 'dye.bubblegum', name: 'Bubblegum', blurb: 'Pop it.', tier: 'common', pattern: 'solid', a: '#ff7cc4' },
   { id: 'dye.bone', name: 'Bone', blurb: 'Off-white, clean, clinical.', tier: 'common', pattern: 'solid', a: '#e8e1cf' },
   // ── Uncommon: finishes (matte / metal) ─────────────────────────────────────
-  { id: 'dye.slate', name: 'Gunship Grey', blurb: 'Matte naval grey.', tier: 'uncommon', pattern: 'solid', a: '#9aa3b2', finish: 'matte' },
+  { id: 'dye.slate', name: 'Gunship Gray', blurb: 'Matte naval gray.', tier: 'uncommon', pattern: 'solid', a: '#b1bbcd', finish: 'matte' },
   { id: 'dye.sand', name: 'Desert Tan', blurb: 'Matte field tan.', tier: 'uncommon', pattern: 'solid', a: '#d9b98a', finish: 'matte' },
   { id: 'dye.mint', name: 'Mint Chip', blurb: 'Soft matte mint.', tier: 'uncommon', pattern: 'solid', a: '#8ff0c4', finish: 'matte' },
   { id: 'dye.lavender', name: 'Lavender Haze', blurb: 'Matte and dreamy.', tier: 'uncommon', pattern: 'solid', a: '#c2a8ff', finish: 'matte' },
@@ -94,28 +99,32 @@ export const DYES: readonly DyeDef[] = [
   { id: 'dye.toxic', name: 'Toxic Runoff', blurb: 'Radioactive green rising to acid yellow.', tier: 'rare', pattern: 'gradient', a: '#3ddc5a', b: '#e8f23a' },
   { id: 'dye.frostbite', name: 'Frostbite', blurb: 'Ice-white plates, glacier-blue feet.', tier: 'rare', pattern: 'gradient', a: '#4fb6ff', b: '#eef8ff' },
   { id: 'dye.dusk', name: 'Afterglow', blurb: 'Violet dusk into a peach horizon.', tier: 'rare', pattern: 'gradient', a: '#b586ff', b: '#ffb38a' },
-  { id: 'dye.hazard', name: 'Hazard Tape', blurb: 'Diagonal yellow-and-grey warning bands.', tier: 'rare', pattern: 'stripes', a: '#ffd23a', b: '#959dae', scale: 7 },
+  { id: 'dye.hazard', name: 'Hazard Tape', blurb: 'Diagonal yellow-and-gray warning bands.', tier: 'rare', pattern: 'stripes', a: '#ffd23a', b: '#959dae', scale: 7 },
   { id: 'dye.candy', name: 'Candy Cane', blurb: 'Red-and-white barber stripes.', tier: 'rare', pattern: 'stripes', a: '#ff6c7c', b: '#f4f1ec', scale: 8 },
   // ── Epic: special finishes ─────────────────────────────────────────────────
-  { id: 'dye.chrome', name: 'Liquid Chrome', blurb: 'A mirror you can frag in.', tier: 'epic', pattern: 'chrome', a: '#dfe6ee' },
+  { id: 'dye.chrome', name: 'Liquid Chrome', blurb: 'A mirror you can fight in.', tier: 'epic', pattern: 'chrome', a: '#dfe6ee' },
   { id: 'dye.gold', name: '24 Karat', blurb: 'Solid gold plate. Tasteful? No.', tier: 'epic', pattern: 'chrome', a: '#ffc94a' },
   { id: 'dye.pearl', name: 'Oil Slick Pearl', blurb: 'Pearl-white with a shifting rainbow sheen.', tier: 'epic', pattern: 'pearl', a: '#eef0f6' },
   { id: 'dye.neontiger', name: 'Neon Tiger', blurb: 'Hot-pink bands on electric orange.', tier: 'epic', pattern: 'stripes', a: '#ff8a1f', b: '#ff5acf', scale: 11 },
   // ── Legendary: animated ────────────────────────────────────────────────────
-  { id: 'dye.chroma', name: 'Chroma Cycle', blurb: 'Full-spectrum RGB bands sweeping up the armour.', tier: 'legendary', pattern: 'chroma', a: '#ff4fd8' },
+  { id: 'dye.chroma', name: 'Chroma Cycle', blurb: 'Full-spectrum RGB bands sweeping up the armor.', tier: 'legendary', pattern: 'chroma', a: '#ff4fd8' },
   { id: 'dye.hologram', name: 'Hardlight', blurb: 'A projected soldier: scanlines and a cyan glow.', tier: 'legendary', pattern: 'hologram', a: '#5ff4ff' },
   { id: 'dye.aurora', name: 'Aurora', blurb: 'Northern-light curtains drifting over the plates.', tier: 'legendary', pattern: 'aurora', a: '#3dffa8', b: '#6b7bff', c: '#ff6be0' },
   { id: 'dye.circuit', name: 'Mainframe', blurb: 'Dark plates, circuit traces pulsing with data.', tier: 'legendary', pattern: 'circuit', a: '#1c2640', b: '#4dfcff' },
   // ── Relic ──────────────────────────────────────────────────────────────────
   { id: 'dye.magma', name: 'Magma Core', blurb: 'Cooling crust over rivers of lava.', tier: 'relic', pattern: 'magma', a: '#ff5a1a', b: '#ffd23a' },
   { id: 'dye.spectre', name: 'Spectre', blurb: 'A pale, glowing ghost of a soldier.', tier: 'relic', pattern: 'spectre', a: '#b8f0ff' },
-  { id: 'dye.void', name: 'Vantablack', blurb: 'Blacker than black — outlined in light so everyone still sees you coming.', tier: 'relic', pattern: 'void', a: '#e8f0ff', b: '#e8f0ff' },
+  { id: 'dye.void', name: 'Ink Outline', blurb: 'Blacker than black. A line of light keeps you easy to see.', tier: 'relic', pattern: 'void', a: '#e8f0ff', b: '#e8f0ff' },
   { id: 'dye.nebula', name: 'Nebula', blurb: 'Deep space, drifting clouds, twinkling stars.', tier: 'relic', pattern: 'nebula', a: '#1a1440', b: '#ff4fc8', c: '#39c8ff' },
-  // ── Unobtainable (Vault 0.02%) ─────────────────────────────────────────────
+  { id: 'dye.kintsugi', name: 'Kintsugi', blurb: 'Broken twice. Better for it.', tier: 'relic', pattern: 'kintsugi', a: '#f1ede2', b: '#e8a92c', c: '#7fb2b8', scale: 5.2 },
+  { id: 'dye.kohaku', name: 'Kohaku', blurb: 'No two have the same spots.', tier: 'epic', pattern: 'koi', a: '#f6f1e8', b: '#e5371b', c: '#f3a58c', scale: 3.1 },
+  // ── Unobtainable (not in cases) ─────────────────────────────────────────────
   { id: 'dye.horizon', name: 'Event Horizon', blurb: 'A void swallowed by its own prismatic accretion ring.', tier: 'unobtainable', pattern: 'horizon', a: '#ffffff', b: '#ff4fd8', speed: 1 },
 ];
 
-const BY_ID = new Map(DYES.map((d) => [d.id, d]));
+// A free color is worn like a dye: plain paint, exactly the look a name gives.
+const PLAIN = FREE_COLORS.map((c): DyeDef => ({ id: c.id, name: c.name, blurb: '', tier: 'common', pattern: 'solid', a: c.hex }));
+const BY_ID = new Map([...DYES, ...PLAIN].map((d) => [d.id, d]));
 export function dyeById(id: string | undefined | null): DyeDef | null {
   return (id && BY_ID.get(id)) || null;
 }
@@ -154,6 +163,10 @@ export function dyeSwatchCss(d: DyeDef | null): string {
       return `radial-gradient(circle at 30% 35%, ${b}cc 0 18%, transparent 40%), radial-gradient(circle at 70% 65%, ${d.c ?? b}cc 0 16%, transparent 38%), ${d.a}`;
     case 'horizon':
       return 'radial-gradient(circle, #000 0 40%, #ff4fd8 50%, #ffd84d 56%, #4dd8ff 62%, #000 74%)';
+    case 'kintsugi':
+      return `linear-gradient(63deg, transparent 46%, ${b} 47% 50%, transparent 51%), linear-gradient(142deg, transparent 58%, ${b} 59% 61.5%, transparent 62.5%), linear-gradient(8deg, transparent 30%, ${b} 31% 33%, transparent 34%), ${d.a}`;
+    case 'koi':
+      return `radial-gradient(ellipse 34% 26% at 30% 30%, ${b} 96%, transparent), radial-gradient(ellipse 30% 40% at 78% 62%, ${b} 96%, transparent), radial-gradient(ellipse 22% 16% at 38% 84%, ${b} 94%, transparent), ${d.a}`;
     default:
       return d.a;
   }

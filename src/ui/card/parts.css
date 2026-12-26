@@ -1,0 +1,128 @@
+/* Borders and moving effects of the player card (borders.ts, fx.ts). */
+.pcb-strip { overflow: hidden; }
+.pcb-run.pcb-x { animation: pcb-x 1s linear infinite; }
+.pcb-run.pcb-y { animation: pcb-y 1s linear infinite; }
+.pcb-run.pcb-back { animation-direction: reverse; }
+/* One repeat, as a share of the strip's own length (borders.ts says how much). */
+@keyframes pcb-x { to { transform: translateX(var(--px)); } }
+@keyframes pcb-y { to { transform: translateY(var(--py)); } }
+.pcb-film { animation-duration: 0.9s !important; animation-timing-function: steps(2) !important; }
+.pcb-hazard { animation-duration: 1.6s !important; }
+.pcb-chain { animation-duration: 4.5s !important; animation-timing-function: cubic-bezier(0.7, 0, 0.2, 1.35) !important; }
+
+.pcb-spark { animation: pcb-round 14s linear infinite; }
+.pcb-spark-a { animation: pcb-crackle 0.24s steps(1) infinite; }
+@keyframes pcb-round {
+  0% { transform: translate(0, 0); }
+  35.2% { transform: translate(var(--x), 0); }
+  50% { transform: translate(var(--x), var(--y)); }
+  85.2% { transform: translate(0, var(--y)); }
+  100% { transform: translate(0, 0); }
+}
+@keyframes pcb-crackle {
+  0% { transform: scale(1); }
+  33% { transform: scale(0.7) rotate(30deg); }
+  66% { transform: scale(1.15) rotate(75deg); }
+}
+.pcb-cursor { animation: pcb-cursor 12s cubic-bezier(0.5, 0, 0.3, 1) infinite; }
+@keyframes pcb-cursor {
+  0%, 8% { transform: translateX(0); }
+  25%, 38% { transform: translateX(1900%); }
+  55%, 70% { transform: translateX(900%); }
+  88%, 100% { transform: translateX(0); }
+}
+.pcb-sheen {
+  width: 40%;
+  background: linear-gradient(100deg, transparent, rgba(255, 236, 214, 0.5) 45%, rgba(255, 255, 255, 0.75) 50%, rgba(255, 236, 214, 0.5) 55%, transparent);
+  transform: translateX(60%);
+  animation: pcb-sheen 7s ease-in-out infinite;
+}
+@keyframes pcb-sheen {
+  0%, 30% { transform: translateX(-110%); }
+  75%, 100% { transform: translateX(260%); }
+}
+.pcb-bulb { opacity: 0.55; animation: pcb-bulb 1.2s steps(1) infinite; }
+.pcb-b0 { opacity: 1; }
+.pcb-b1 { animation-delay: 0.4s; }
+.pcb-b2 { animation-delay: 0.8s; }
+@keyframes pcb-bulb {
+  0% { opacity: 1; }
+  34%, 100% { opacity: 0.25; }
+}
+.pcb-dying { animation: pcb-dying 5s steps(1) infinite; }
+@keyframes pcb-dying {
+  0%, 100% { opacity: 1; }
+  40% { opacity: 0.1; }
+  43% { opacity: 0.9; }
+  46% { opacity: 0.2; }
+  60% { opacity: 1; }
+  63% { opacity: 0; }
+  88% { opacity: 0.6; }
+}
+.pcb-orbit {
+  background: conic-gradient(from 0deg, transparent 0 62%, rgba(55, 166, 255, 0.2) 70%, #37a6ff 88%, #d6f4ff 97%, #fff 99%, transparent 99.6%);
+  transform: rotate(80deg);
+  animation: pcb-orbit 3.6s linear infinite;
+}
+@keyframes pcb-orbit {
+  from { transform: rotate(0); }
+  to { transform: rotate(360deg); }
+}
+.pcb-frost { opacity: 0.5; animation: pcb-frost 9s ease-in-out infinite alternate; }
+@keyframes pcb-frost {
+  0%, 15% { opacity: 0; }
+  80%, 100% { opacity: 1; }
+}
+.pcb-leaf { transform-origin: 0 6%; animation: pcb-leaf 4.4s ease-in-out infinite alternate; }
+.pcb-l2 { transform-origin: 100% 6%; animation-duration: 5.3s; animation-delay: -2s; }
+.pcb-l3 { animation-duration: 3.9s; animation-delay: -1s; }
+@keyframes pcb-leaf {
+  from { transform: rotate(-7deg); }
+  to { transform: rotate(9deg); }
+}
+
+/* Effects */
+.fx-up { animation: fx-up 12s linear infinite; }
+.fx-down { animation: fx-down 12s linear infinite; }
+.fx-fall { animation: fx-fall 14s linear infinite; }
+.fx-left { animation: fx-left 1s linear infinite; }
+.fx-slower { animation-duration: 32s; }
+.fx-slow { animation-duration: 19s; }
+.fx-mid { animation-duration: 10s; }
+.fx-fast { animation-duration: 6s; }
+.fx-quick { animation-duration: 0.9s; }
+.fx-brisk { animation-duration: 0.55s; }
+@keyframes fx-up {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(1.5%, -12.5%); }
+  75% { transform: translate(-1.5%, -37.5%); }
+  100% { transform: translate(0, -50%); }
+}
+@keyframes fx-down {
+  0% { transform: translate(0, -50%); }
+  25% { transform: translate(1.6%, -37.5%); }
+  75% { transform: translate(-1.6%, -12.5%); }
+  100% { transform: translate(0, 0); }
+}
+@keyframes fx-fall {
+  0% { transform: translate(-4%, -50%); }
+  30% { transform: translate(3%, -35%); }
+  60% { transform: translate(-2%, -20%); }
+  100% { transform: translate(-4%, 0); }
+}
+@keyframes fx-left {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.fx-noise { opacity: 0.7; animation: fx-noise 0.32s steps(1) infinite; }
+.fx-n2 { opacity: 0; animation-delay: -0.16s; }
+@keyframes fx-noise {
+  0% { opacity: 0.8; transform: none; }
+  25% { opacity: 0.8; transform: translate(3%, 2%) scaleX(-1); }
+  50%, 100% { opacity: 0; }
+}
+.fx-roll { opacity: 0; animation: fx-roll 5s linear infinite; }
+@keyframes fx-roll {
+  0% { transform: translateY(0); opacity: 1; }
+  70%, 100% { transform: translateY(620%); opacity: 1; }
+}

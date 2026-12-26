@@ -1,5 +1,6 @@
 import { B } from './character/rig';
 import { PoseSpec, SIDE_L, SIDE_R } from './character/pose';
+import { holdsFractions } from './fractions';
 
 // ── Procedural, velocity-driven locomotion for the arena combatant ───────────
 //
@@ -101,6 +102,10 @@ export class Locomotion {
   private launch = false;
   private vySmooth = 0;
   private speedS = 0;
+
+  constructor() {
+    holdsFractions(this, ['phase', 'legYaw', 'move', 'air', 'airT', 'land', 'dash', 'kick', 'strideX', 'strideZ', 'backpedal', 'landT', 'landAmp', 'kickT', 'kickX', 'kickZ', 'stepping', 'vySmooth', 'speedS']);
+  }
 
   reset(): void {
     this.phase = 0;

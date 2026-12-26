@@ -10,7 +10,9 @@ import { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { VignetteShader } from 'three/examples/jsm/shaders/VignetteShader.js';
 import { FOV_DEG } from './constants';
 import type { ArenaMap } from './map';
+import { compiled, distinctDrawables, fullScreen, inSlices, programsReady } from './warm';
 import { applySky, createSkyMesh, setSkyDetail, type SkyParams, type SkyUniforms } from './world/sky';
+import { holdsFractions } from './fractions';
 
 // ─────────────────────────────────────────────────────────────────────────
 // Tuning. All bloom numbers are in LINEAR scene radiance (the composer's
@@ -62,15 +64,25 @@ export const SUN_DIRECTION = new THREE.Vector3(20, 40, 12).normalize();
 const UP = new THREE.Vector3(0, 1, 0);
 const ORIGIN = new THREE.Vector3();
 
-export function createRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
+// The post chain smooths edges itself (SMAA) and only draws flat pictures to
+// the canvas, so a multisampled canvas would be paid for and never seen.
+// `antialias` is for callers that draw a scene straight to it.
+export function createRenderer(canvas: HTMLCanvasElement, antialias = false, alpha = false): THREE.WebGLRenderer {
   // powerPreference asks hybrid-graphics laptops for the discrete GPU instead of
   // the integrated one — a free win for a GPU-bound game on the machines a lot of
   // players are on.
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: true,
+    antialias,
+    alpha,
     powerPreference: 'high-performance',
   });
+  // Reading a program's link log stalls until the driver has finished with it,
+  // so only dev builds ask.
+  renderer.debug.checkShaderErrors = !!import.meta.env?.DEV;
+  // three asks for this at the first texture with it and remembers it. By then the answer
+  // waits for everything the GPU still has to do, in the middle of the first frame.
+  renderer.capabilities.getMaxAnisotropy();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   // Filmic tone mapping + a touch of exposure so the arena reads bright and
   // punchy instead of the old flat, murky look. With the post chain active the
@@ -86,8 +98,7 @@ export function createRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
 export function createCamera(canvas: HTMLCanvasElement): THREE.PerspectiveCamera {
   const w = canvas.clientWidth || window.innerWidth;
   const h = canvas.clientHeight || window.innerHeight;
-  const cam = new THREE.PerspectiveCamera(FOV_DEG, w / h, 0.1, 1000);
-  return cam;
+  return holdsFractions(new THREE.PerspectiveCamera(FOV_DEG, w / h, 0.1, 1000), ['fov', 'zoom']); // (a shot pushes the view)
 }
 
 export type ArenaLighting = {
@@ -408,18 +419,36 @@ export class ViewmodelLayer {
   }
 }
 
+// Something else drawn over the finished world, with the depth cleared, before
+// bloom: the replays' portrait stage (replay-stage.ts).
+export type WorldOverlay = {
+  readonly active: boolean;
+  readonly scene: THREE.Scene;
+  readonly bloom: number; // how much of the usual bloom while it is up
+  readonly exposure: number; // the whole picture's, whatever the map's is
+  render(renderer: THREE.WebGLRenderer): void;
+  // Asked first, every frame. True = it drew this frame by itself (or left the
+  // last one standing) and the world isn't drawn. `composed`: the post chain runs.
+  takeFrame(renderer: THREE.WebGLRenderer, composed: boolean): boolean;
+};
+
 // Composer pass: the viewmodel over the world render, in the same HDR buffer
 // (no swap), before bloom.
 class ViewmodelPass extends Pass {
-  constructor(private readonly layer: ViewmodelLayer) {
+  constructor(
+    private readonly layer: ViewmodelLayer,
+    private readonly overlay: () => WorldOverlay | null,
+  ) {
     super();
     this.needsSwap = false;
   }
 
   render(renderer: THREE.WebGLRenderer, _write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget) {
-    if (!this.layer.active) return;
+    const over = this.overlay();
+    if (!this.layer.active && !over?.active) return;
     renderer.setRenderTarget(this.renderToScreen ? null : read);
-    this.layer.render(renderer);
+    if (over?.active) over.render(renderer);
+    if (this.layer.active) this.layer.render(renderer);
   }
 }
 
@@ -428,7 +457,7 @@ class ViewmodelPass extends Pass {
 // linear 2.4 has luminance ~0.6 and would never glow while a cyan one does);
 // the peak channel makes the glow colour-neutral. The knee is widened so the
 // transition is a ramp rather than a hard switch.
-class ArenaBloomPass extends UnrealBloomPass {
+export class ArenaBloomPass extends UnrealBloomPass {
   constructor(
     resolution: THREE.Vector2,
     strength: number,
@@ -451,6 +480,26 @@ class ArenaBloomPass extends UnrealBloomPass {
   }
 }
 
+// OutputPass chooses its tone curve on its first draw, which would build its
+// program in the middle of a frame. Ours never changes, so set it up front.
+class ArenaOutputPass extends OutputPass {
+  constructor(renderer: THREE.WebGLRenderer) {
+    super();
+    const { outputColorSpace, toneMapping } = renderer;
+    if (outputColorSpace !== THREE.SRGBColorSpace || toneMapping !== THREE.ACESFilmicToneMapping) return;
+    this.material.defines = { SRGB_TRANSFER: '', ACES_FILMIC_TONE_MAPPING: '' };
+    Object.assign(this, { _outputColorSpace: outputColorSpace, _toneMapping: toneMapping });
+  }
+}
+
+// The full-screen materials a pass draws with, in the order it draws them
+// (three keeps them in its fields).
+function passMaterials(pass: Pass): THREE.Material[] {
+  return Object.values(pass)
+    .flat()
+    .filter((v): v is THREE.ShaderMaterial => (v as THREE.ShaderMaterial | null)?.isShaderMaterial === true);
+}
+
 // Post chain + shadow rig for the arena renderer.
 //
 //   RenderPass (HalfFloat, linear HDR) → bloom → OutputPass (ACES 1.15 + sRGB)
@@ -462,10 +511,21 @@ class ArenaBloomPass extends UnrealBloomPass {
 // independent of the composer: shadowMap is armed once, and on/off is the sun's
 // castShadow (which re-keys the lights hash, so materials recompile on their
 // own — no needsUpdate sweep).
+// How many samples a picture this high (in pixels) gets: big ones have small pixels.
+export const smoothSamples = (height: number): number => (height > 1300 ? 2 : 4);
+
+// Whose lights a thing is prepared with. A whole scene (the results row, before it is
+// up) brings its own: together with another scene's they'd be counted twice, and what
+// was prepared would fit nothing that is drawn.
+export const lightsFor = (o: THREE.Object3D, drawnIn: THREE.Scene): THREE.Scene | null => ((o as THREE.Scene).isScene ? null : drawnIn);
+
+type WarmJob = { o: THREE.Object3D; camera: THREE.Camera; scene: THREE.Scene; target: THREE.WebGLRenderTarget | null };
+
 export class PostFxPipeline {
   // The first-person gun's own layer (see ViewmodelLayer): parent the gun to
   // `viewmodel.camera`; it draws after the world with the depth cleared.
   readonly viewmodel: ViewmodelLayer;
+  overlay: WorldOverlay | null = null;
   private composer: EffectComposer | null = null;
   private bloomPass: ArenaBloomPass | null = null;
   // Multiplier on BLOOM_TUNING.strength (the "Bloom intensity" setting; the
@@ -504,11 +564,22 @@ export class PostFxPipeline {
     this.width = Math.max(1, size.x);
     this.height = Math.max(1, size.y);
     this.pixelRatio = renderer.getPixelRatio();
-    try {
-      this.buildComposer();
-    } catch (err) {
-      console.warn('[postfx] composer init failed — rendering direct', err);
+  }
+
+  // The chain's full-size float buffers cost memory and time even when nothing
+  // draws into them, so it exists only while an effect is on.
+  private composerFailed = false;
+  private syncComposer() {
+    if (!this.wantsComposer) {
       this.disposeComposer();
+    } else if (!this.composer && !this.composerFailed) {
+      try {
+        this.buildComposer();
+      } catch (err) {
+        console.warn('[postfx] composer init failed — rendering direct', err);
+        this.composerFailed = true;
+        this.disposeComposer();
+      }
     }
   }
 
@@ -520,6 +591,22 @@ export class PostFxPipeline {
     if (this.bloomPass) this.bloomPass.threshold = t ?? BLOOM_TUNING.threshold;
   }
 
+  // Samples per pixel, for a menu with a robot in front (0 = one). A face seen almost
+  // edge-on is thinner than a pixel and at its brightest: with one sample it is a row
+  // of white dots. In a match it stays one.
+  private samples = 0;
+  setSamples(n: number) {
+    if (n === this.samples) return;
+    this.samples = n;
+    if (this.composer) this.sample(this.composer);
+  }
+  private sample(c: EffectComposer) {
+    for (const t of [c.renderTarget1, c.renderTarget2]) {
+      t.samples = this.samples;
+      t.dispose(); // made anew at its next use
+    }
+  }
+
   setBloomScale(k: number) {
     this.bloomScale = Math.max(0, Math.min(1.5, k));
     if (this.bloomPass) this.bloomPass.strength = BLOOM_TUNING.strength * this.bloomScale;
@@ -527,8 +614,9 @@ export class PostFxPipeline {
 
   private buildComposer() {
     const composer = new EffectComposer(this.renderer);
+    if (this.samples) this.sample(composer);
     composer.addPass(new RenderPass(this.scene, this.camera));
-    composer.addPass(new ViewmodelPass(this.viewmodel));
+    composer.addPass(new ViewmodelPass(this.viewmodel, () => this.overlay));
     const bloom = new ArenaBloomPass(
       new THREE.Vector2(this.width * this.pixelRatio, this.height * this.pixelRatio),
       BLOOM_TUNING.strength * this.bloomScale,
@@ -537,7 +625,7 @@ export class PostFxPipeline {
       BLOOM_TUNING.knee,
     );
     composer.addPass(bloom);
-    composer.addPass(new OutputPass());
+    composer.addPass(new ArenaOutputPass(this.renderer));
     const vignette = new ShaderPass(VignetteShader);
     vignette.uniforms.offset.value = VIGNETTE_TUNING.offset;
     vignette.uniforms.darkness.value = VIGNETTE_TUNING.darkness;
@@ -548,7 +636,6 @@ export class PostFxPipeline {
     this.bloomPass = bloom;
     this.vignettePass = vignette;
     this.smaaPass = smaa;
-    this.applyPassFlags();
   }
 
   get options(): Readonly<PostFxOptions> {
@@ -616,14 +703,27 @@ export class PostFxPipeline {
     this.composer?.setPixelRatio(pr);
   }
 
+  private get wantsComposer(): boolean {
+    return this.opts.bloom || this.opts.aa || (this.opts.vignette && !this.vignetteMuted);
+  }
+
+  get composed(): boolean {
+    return this.usingComposer;
+  }
+
   private get usingComposer(): boolean {
-    return (
-      this.composer !== null &&
-      (this.opts.bloom || this.opts.aa || (this.opts.vignette && !this.vignetteMuted))
-    );
+    return this.composer !== null && this.wantsComposer;
   }
 
   render() {
+    const over = this.overlay?.active ? this.overlay : null;
+    const exposure = this.renderer.toneMappingExposure;
+    if (over) this.renderer.toneMappingExposure = over.exposure;
+    if (!this.overlay?.takeFrame(this.renderer, this.usingComposer)) this.draw(over?.bloom ?? 1);
+    this.renderer.toneMappingExposure = exposure;
+  }
+
+  private draw(bloom: number) {
     this.updateShadowFollow();
     const sky = this.lighting?.sky;
     const composed = this.usingComposer;
@@ -635,28 +735,79 @@ export class PostFxPipeline {
     const vm = this.viewmodel;
     const drawVm = vm.active;
     if (drawVm) vm.sync();
-    if (composed && this.composer) this.composer.render();
-    else {
+    if (composed && this.composer) {
+      if (this.bloomPass) this.bloomPass.strength = BLOOM_TUNING.strength * this.bloomScale * bloom;
+      this.composer.render();
+    } else {
       this.renderer.render(this.scene, this.camera);
+      if (this.overlay?.active) this.overlay.render(this.renderer);
       if (drawVm) vm.render(this.renderer);
     }
+  }
+
+  // Start compiling everything the scene, the gun layer and the post chain
+  // draw with, hidden objects included, a few at a time.
+  async warm(alive: () => boolean): Promise<void> {
+    const vm = this.viewmodel;
+    vm.sync();
+    const buffer = this.usingComposer && this.composer ? this.composer.readBuffer : null;
+    const jobs: WarmJob[] = [];
+    for (const o of distinctDrawables(this.scene)) jobs.push({ o, camera: this.camera, scene: this.scene, target: buffer });
+    for (const o of distinctDrawables(vm.scene)) jobs.push({ o, camera: vm.camera, scene: vm.scene, target: buffer });
+    await this.compileJobs(jobs.concat(this.passJobs()), alive);
+  }
+
+  // The post chain alone, and waits until it can be drawn: for a stage that
+  // prepares its scene by itself.
+  async warmPasses(alive: () => boolean = () => true): Promise<void> {
+    await this.compileJobs(this.passJobs(), alive);
+    await programsReady(this.renderer, alive);
+  }
+
+  private passJobs(): WarmJob[] {
+    const buffer = this.usingComposer && this.composer ? this.composer.readBuffer : null;
+    if (!buffer) return [];
+    const jobs: WarmJob[] = [];
+    const quads = new THREE.Scene();
+    const quad = fullScreen();
+    const on = this.composer?.passes.filter((p) => p.enabled) ?? [];
+    const last = passMaterials(on[on.length - 1]).pop();
+    for (const pass of on) {
+      for (const m of passMaterials(pass)) {
+        jobs.push({ o: new THREE.Mesh(quad, m), camera: this.camera, scene: quads, target: m === last ? null : buffer });
+      }
+    }
+    return jobs;
+  }
+
+  private compileJobs(jobs: readonly WarmJob[], alive: () => boolean): Promise<void> {
+    return inSlices(
+      jobs,
+      ({ o, camera, scene, target }) => {
+        const prev = this.renderer.getRenderTarget();
+        this.renderer.setRenderTarget(target); // the target picks the tone-mapping variant
+        this.renderer.compile(o, camera, scene);
+        this.renderer.setRenderTarget(prev);
+      },
+      alive,
+    );
   }
 
   // Compile `objects`' materials ahead of their first draw, for the world or
   // the viewmodel layer — with that layer's lights + IBL AND the render target
   // the frame will actually use (composer buffer vs canvas changes the tone-
   // mapping key), so the programs match and nothing compiles mid-match.
-  async prewarm(objects: THREE.Object3D, layer: 'world' | 'viewmodel'): Promise<void> {
+  async prewarm(objects: THREE.Object3D, layer: 'world' | 'viewmodel' | 'overlay', alive?: () => boolean): Promise<void> {
     const r = this.renderer;
     const prev = r.getRenderTarget();
     r.setRenderTarget(this.usingComposer && this.composer ? this.composer.readBuffer : null);
-    let pending: Promise<unknown>;
+    let pending: Promise<void>;
     try {
       if (layer === 'viewmodel') {
         this.viewmodel.sync();
-        pending = r.compileAsync(objects, this.viewmodel.camera, this.viewmodel.scene);
+        pending = compiled(r, objects, this.viewmodel.camera, this.viewmodel.scene, alive);
       } else {
-        pending = r.compileAsync(objects, this.camera, this.scene);
+        pending = compiled(r, objects, this.camera, lightsFor(objects, layer === 'overlay' && this.overlay ? this.overlay.scene : this.scene), alive);
       }
     } finally {
       r.setRenderTarget(prev); // compile itself is synchronous; only the wait is async
@@ -675,6 +826,7 @@ export class PostFxPipeline {
   }
 
   private disposeComposer() {
+    for (const p of this.composer?.passes ?? []) p.dispose();
     this.composer?.dispose();
     this.composer = null;
     this.bloomPass = null;
@@ -683,6 +835,7 @@ export class PostFxPipeline {
   }
 
   private applyPassFlags() {
+    this.syncComposer();
     if (this.bloomPass) this.bloomPass.enabled = this.opts.bloom;
     if (this.smaaPass) this.smaaPass.enabled = this.opts.aa;
     if (this.vignettePass) this.vignettePass.enabled = this.opts.vignette && !this.vignetteMuted;

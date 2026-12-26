@@ -7,7 +7,8 @@ import type { CustomGunBuild } from './types';
 // customGun() and fall back to the standard railgun when it is unknown.
 //
 // The keys match RailgunFinish.model: 'prism' | 'dragon' | 'tesla' | 'reaper' |
-// 'seraph' | 'oblivion' | 'celestial' | 'sovereign'.
+// 'seraph' | 'oblivion' | 'celestial' | 'sovereign' | 'popgun' | 'fork' | 'valve' |
+// 'pencil' | 'rosewindow' | 'shipinabottle' | 'repeater' (the Top Shelf's, top-shelf.ts).
 
 const builds = new Map<string, CustomGunBuild>();
 

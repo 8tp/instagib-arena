@@ -4,7 +4,14 @@ import { apiFetch } from '../backend';
 // (sticky for the tab) every call is answered by an in-memory mock (./mock.ts)
 // that mirrors the same shapes, so the screens can be developed and
 // screenshotted without a server.
-import type { CaseDef, CaseId, InboxMessageWire, ItemAttrs, ItemInstanceWire, ItemSlot, Loadout, Quality, RedeemCodeWire, RewardBundle, Tier } from '../game/items/types';
+import type { AchievementsResp } from '../game/achievements';
+import type { ShelfResp } from '../game/top-shelf';
+import type { CardNumbers } from '../game/card-stats';
+import type { MeterView } from '../game/case-meter';
+import type { MailCount } from '../game/letters';
+import type { CardPayload } from '../game/types';
+import { announceFeats } from '../profile/feat-bus';
+import type { CaseDef, CaseId, CaseLuck, InboxMessageWire, ItemAttrs, ItemInstanceWire, ItemSlot, Loadout, Quality, RedeemCodeWire, RewardBundle, Tier } from '../game/items/types';
 
 // slot → token: an instance uid, or `def:<id>` for a default / entitlement.
 export type Equipped = Partial<Record<ItemSlot, string>>;
@@ -16,6 +23,9 @@ export type InventoryResp = {
   credits: number;
   freeRolls: number;
   entitlements: string[]; // def ids equippable without an instance (cards, titles, defaults…)
+  ranks?: Record<string, number>; // a look that grows → the rank reached (earned-looks.ts)
+  shelf?: number; // things on the Top Shelf they have earned: how many they haven't looked at. Absent: none yet
+  hallShut?: true; // the games hall is closed for them: nothing it gives is shown
 };
 export type EquipResp = { equipped: Equipped; looks: Loadout };
 export type SalvageResp = { credits: number; gained: number; removed: string[] };
@@ -35,10 +45,16 @@ export type CasesResp = {
   dailyAvailable?: boolean; // the daily free standard-case open is ready (logged in only)
   nextDailyAt?: number; // ms — when it next is (0 = now)
   season?: { id: number; name: string };
+  meter?: MeterView; // finished matches towards the next free case
+  luck?: CaseLuck; // your opens so far, and since the last of each promised tier
 };
+export type BuyItemResp = { item: ItemInstanceWire; credits: number; price: number };
+// Your own card: what you picked (`saved` = ever), the numbers to pick from,
+// what can be pinned, and the card as others see it.
+export type CardSheet = { prefs: { stats: string[]; pins: string[] }; saved: boolean; numbers: CardNumbers; feats: AchievementsResp; card: CardPayload | null };
 // How an open is paid for: credits, a banked free roll, or today's daily free case.
 export type CasePay = 'credits' | 'roll' | 'daily';
-export type OpenCaseResp = { item: ItemInstanceWire; tier: Tier; credits: number; freeRolls: number; usedRoll: boolean; pay?: CasePay; nextDailyAt?: number };
+export type OpenCaseResp = { item: ItemInstanceWire; tier: Tier; credits: number; freeRolls: number; usedRoll: boolean; pay?: CasePay; nextDailyAt?: number; luck?: CaseLuck };
 
 export type Listing = {
   id: number;
@@ -71,6 +87,8 @@ export type ListResp = { listing: Listing; credits: number; fee: number };
 export type BuyResp = { item: ItemInstanceWire; price: number; credits: number };
 export type MineResp = { listings: Listing[]; recentSales: { id: number; price: number; def: string; soldAt: number; buyer: string }[] };
 
+// GET /api/hub/item/:uid: one thing in a trade, how often it changed hands and what it sold for.
+export type HubItemResp = { made: number; trades: number; sales: number; last: { price: number; at: number } | null; usual: number | null };
 export type TradeState = 'pending' | 'accepted' | 'declined' | 'cancelled' | 'expired';
 // `give` = what the SENDER gives (the recipient receives it); `get` = what the
 // sender asks for in return.
@@ -116,12 +134,11 @@ export type ItemHistoryResp = { item: ItemInstanceWire; owner: string; events: I
 
 // Redeem codes + inbox (docs/economy.md §7b).
 export type Granted = { credits: number; rolls: number; items: ItemInstanceWire[] };
-export type InboxSummary = { unread: number; unclaimed: number };
+export type InboxSummary = { unread: number; unclaimed: number } & MailCount;
 export type InboxResp = InboxSummary & { messages: InboxMessageWire[] };
 export type ClaimResp = { message: InboxMessageWire; granted: Granted; credits: number; freeRolls: number };
 export type RedeemResp = { code: string; granted: Granted; credits: number; freeRolls: number; messageId: number };
 export type CreateCodeBody = { code?: string; reward: RewardBundle; maxUses?: number; expiresAt?: number; minLevel?: number; note?: string };
-export type GiftBody = { player?: string; all?: boolean; title: string; body?: string; reward?: RewardBundle; expiresAt?: number };
 export type Redemption = { player: string; at: number };
 // Admin player lookup (the metrics players endpoint, trimmed to what a picker needs).
 export type PlayerHit = { id: string; userName: string; level: number; lastSeen: number; admin?: boolean };
@@ -150,6 +167,7 @@ async function real<T>(method: 'GET' | 'POST', url: string, body?: unknown): Pro
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
     const d = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+    announceFeats(d.feats); // equipping or opening something can earn one
     if (r.ok && d.ok !== false) return { ...d, ok: true } as unknown as Res<T>;
     const code = typeof d.error === 'string' ? d.error : typeof d.reason === 'string' ? d.reason : undefined;
     return { ok: false, status: r.status, reason: code, error: code, need: typeof d.need === 'number' ? d.need : undefined };
@@ -193,6 +211,14 @@ export const econ = {
   salvage: (uids: string[]) => call<SalvageResp>('POST', '/api/inventory/salvage', { uids }, (m) => m.salvage(uids)),
   cases: () => call<CasesResp>('GET', '/api/cases', undefined, (m) => m.cases()),
   openCase: (caseId: CaseId, pay: CasePay) => call<OpenCaseResp>('POST', '/api/cases/open', { caseId, pay }, (m) => m.openCase(caseId, pay)),
+  buyItem: (def: string) => call<BuyItemResp>('POST', '/api/items/buy', { def }, (m) => m.buyItem(def)),
+  shelf: () => call<ShelfResp>('GET', '/api/shelf', undefined, (m) => m.shelf()),
+  shelfSeen: () => call<object>('POST', '/api/shelf/seen', {}, (m) => m.shelfSeen()),
+  shelfBuy: (id: string) => call<BuyItemResp>('POST', '/api/shelf/buy', { id }, (m) => m.shelfBuy(id)),
+  card: () => call<CardSheet>('GET', '/api/card', undefined, (m) => m.card()),
+  saveCard: (prefs: Partial<CardSheet['prefs']>) => call<{ prefs: CardSheet['prefs'] }>('POST', '/api/card', prefs, (m) => m.saveCard(prefs)),
+  achievements: () => call<AchievementsResp>('GET', '/api/achievements', undefined, (m) => m.achievements()),
+  playerCard: (name: string) => call<{ card: CardPayload }>('GET', `/api/players/${encodeURIComponent(name)}/card`, undefined, (m) => m.playerCard(name)),
   market: (q: MarketQuery) =>
     call<MarketResp>('GET', `/api/market${qs({ slot: q.slot, tier: q.tier, quality: q.quality, effect: q.effect, q: q.q, sort: q.sort, page: q.page })}`, undefined, (m) => m.market(q)),
   history: (def: string) => call<HistoryResp>('GET', `/api/market/history/${encodeURIComponent(def)}`, undefined, (m) => m.history(def)),
@@ -203,6 +229,7 @@ export const econ = {
   trades: () => call<TradesResp>('GET', '/api/trades', undefined, (m) => m.trades()),
   offer: (b: OfferBody) => call<{ trade?: Trade }>('POST', '/api/trades/offer', b, (m) => m.offer(b)),
   tradeAct: (id: Trade['id'], act: 'accept' | 'decline' | 'cancel') => call<{ trade?: Trade }>('POST', `/api/trades/${id}/${act}`, {}, (m) => m.tradeAct(id, act)),
+  hubItem: (uid: string) => call<HubItemResp>('GET', `/api/hub/item/${encodeURIComponent(uid)}`, undefined, () => ({ ok: false, status: 404 })),
   playerInventory: (name: string) => call<PlayerInvResp>('GET', `/api/players/${encodeURIComponent(name)}/inventory`, undefined, (m) => m.playerInventory(name)),
   // Inbox + redeem codes (logged-in players)
   inbox: () => call<InboxResp>('GET', '/api/inbox', undefined, (m) => m.inbox()),
@@ -224,12 +251,9 @@ export const econ = {
     call<{ code: RedeemCodeWire }>('POST', `/api/admin/codes/${encodeURIComponent(code)}/active`, { active }, (m) => m.adminCodeActive(code, active)),
   adminCodeRedemptions: (code: string) =>
     call<{ redemptions: Redemption[] }>('GET', `/api/admin/codes/${encodeURIComponent(code)}/redemptions`, undefined, (m) => m.adminCodeRedemptions(code)),
-  adminGift: (b: GiftBody) => call<{ sent: number }>('POST', '/api/admin/gifts', b, (m) => m.adminGift(b)),
   adminValidateReward: (reward: RewardBundle) => call<object>('POST', '/api/admin/rewards/validate', { reward }, (m) => m.adminValidateReward(reward)),
   adminFindPlayers: (q: string) =>
     call<{ players: PlayerHit[] }>('GET', `/api/admin/metrics/players${qs({ sort: 'recent', limit: 8, q })}`, undefined, (m) => m.adminFindPlayers(q)),
-  adminAccountCount: () =>
-    call<{ overview: { totalAccounts: number } }>('GET', '/api/admin/metrics/overview', undefined, (m) => m.adminAccountCount()),
 };
 
 // Where an error came from, for the codes that mean different things in
@@ -241,25 +265,25 @@ export type ReasonCtx = 'code' | 'inbox' | 'admin';
 function itemSpecText(code: string): string | null {
   switch (code) {
     case 'unknown_def':
-      return 'Unknown item — pick one from the catalog.';
+      return 'Unknown item. Pick one from the catalog.';
     case 'not_an_item':
-      return 'That item is a default or an unlock (card / title) — it can’t be minted.';
+      return 'Default items and unlocks (cards, titles) can’t be given.';
     case 'bad_effect':
-      return 'Unknown unusual effect.';
+      return 'Unknown Anomalous effect.';
     case 'bad_sheen':
-      return 'Unknown killstreak sheen.';
+      return 'Unknown Hot Streak sheen.';
     case 'bad_ksEffect':
-      return 'Unknown professional killstreak effect.';
+      return 'Unknown Blazing Streak effect.';
     case 'bad_tint':
-      return 'Tint must be a #rrggbb colour.';
+      return 'Tint must be a #rrggbb color.';
     case 'bad_tier':
       return 'Unknown tier.';
     case 'profanity_customName':
-      return 'The custom name was flagged — keep it clean.';
+      return 'The custom name isn’t allowed. Keep it clean.';
     case 'profanity_customDesc':
-      return 'The custom description was flagged — keep it clean.';
+      return 'The custom description isn’t allowed. Keep it clean.';
     case 'profanity_nameTag':
-      return 'The name tag was flagged — keep it clean.';
+      return 'The name tag isn’t allowed. Keep it clean.';
     default:
       return null;
   }
@@ -271,15 +295,15 @@ export function reasonText(r: { status: number; reason?: string; error?: string;
   const code = r.reason ?? r.error ?? '';
   // Codes whose meaning depends on the screen.
   if (ctx === 'code') {
-    if (code === 'not_found') return 'That code doesn’t exist — check the spelling.';
-    if (code === 'level') return `This code unlocks at Level ${r.need ?? '?'} — keep playing!`;
-    if (code === 'expired') return 'This code has expired.';
+    if (code === 'not_found') return 'No such code';
+    if (code === 'level') return `From level ${r.need ?? '?'}`;
+    if (code === 'expired') return 'This code ran out';
   }
   if (ctx === 'inbox') {
-    if (code === 'not_found') return 'That message is gone.';
-    if (code === 'expired') return 'This gift has expired.';
+    if (code === 'not_found') return 'It’s gone';
+    if (code === 'expired') return 'This gift ran out';
   }
-  if (ctx === 'admin' && code === 'profanity') return 'That text was flagged by the filter — reword it.';
+  if (ctx === 'admin' && code === 'profanity') return 'The filter flagged that text. Reword it.';
   if (code.startsWith('item_')) {
     const t = itemSpecText(code.slice(5));
     if (t) return `Item: ${t}`;
@@ -289,33 +313,33 @@ export function reasonText(r: { status: number; reason?: string; error?: string;
   switch (code) {
     // Redeem codes + inbox
     case 'already_redeemed':
-      return 'You’ve already redeemed this code.';
+      return 'You used this code already';
     case 'used_up':
-      return 'This code has been fully claimed — too slow this time.';
+      return 'This code is used up';
     case 'expired':
-      return 'That has expired.';
+      return 'It ran out';
     case 'inactive':
-      return 'This code is no longer active.';
+      return 'This code is off';
     case 'bad_code':
-      return 'Codes are 3–32 letters, numbers and dashes.';
+      return 'Codes have 3 to 32 letters, numbers and dashes';
     case 'too_many_attempts':
-      return 'Too many tries — wait a few minutes, then try again.';
+      return 'Too many tries. Wait a few minutes';
     case 'claimed':
-      return 'Already claimed — check your Locker.';
+      return 'You have it already';
     case 'nothing':
-      return 'Nothing to claim on this message.';
+      return 'Nothing in it';
     case 'stale_reward':
-      return 'This reward is out of date and couldn’t be granted — contact staff.';
+      return 'This gift can’t be given any more';
     case 'empty_reward':
-      return 'A reward needs credits, free rolls or at least one item.';
+      return 'A reward needs coins, free cases or at least one item.';
     case 'bad_credits':
-      return 'Credits must be a whole number from 0 to 1,000,000.';
+      return 'Coins must be a whole number from 0 to 1,000,000.';
     case 'bad_rolls':
-      return 'Free rolls must be a whole number from 0 to 1,000.';
+      return 'Free cases must be a whole number from 0 to 1,000.';
     case 'bad_items':
       return 'Up to 10 items per reward.';
     case 'code_taken':
-      return 'That code already exists — pick another.';
+      return 'That code already exists. Pick another.';
     case 'bad_max_uses':
       return 'Max uses must be 0 (unlimited) or a whole number.';
     case 'bad_expiry':
@@ -328,73 +352,82 @@ export function reasonText(r: { status: number; reason?: string; error?: string;
       return 'That request was malformed.';
     case 'insufficient':
     case 'insufficient_fee':
-      return r.need != null ? `Not enough credits (need ⛁ ${n}).` : 'Not enough credits.';
+      return 'Not enough coins';
     case 'daily_used':
-      return 'You’ve already opened today’s free case — it resets at 00:00 UTC.';
+      return 'The next free one is tomorrow';
     case 'empty_pool':
-      return 'This case is being restocked — try again shortly.';
+      return 'This case is empty right now';
+    case 'daily_credits': // what comes in with trades, things too
+      return `Over your ${n || '5,000'} a day. Things count, too`;
+    case 'partner_daily_credits':
+      return `Over their ${n || '5,000'} a day. Things count, too`;
     case 'partner_inbox_full':
-      return 'That player has too many pending offers — try again later.';
+      return 'They have too many offers waiting';
+    case 'not_for_sale':
+      return 'Only in cases';
     case 'no_rolls':
-      return 'No free rolls left.';
+      return 'No free cases left';
     case 'roll_not_allowed':
-      return 'Free rolls only open standard cases — the Vault needs credits.';
+      return 'The Vault costs coins';
     case 'not_active':
     case 'not_owned':
     case 'item_unavailable':
     case 'offer_stale':
-      return 'That item is no longer available.';
+      return 'It’s gone';
     case 'own_listing':
-      return 'You can’t buy your own listing.';
+    case 'already_owned':
+      return 'It’s yours';
+    case 'not_earned':
+      return 'Not earned yet';
     case 'below_floor':
-      return `Price is below the floor (⛁ ${n}).`;
+      return `At least ${n} coins`;
     case 'above_max':
-      return `Price is above the maximum (⛁ ${n}).`;
+      return `At most ${n} coins`;
     case 'too_many_listings':
-      return `Listing limit reached (${n}).`;
+      return `At most ${n} on sale`;
     case 'bound':
     case 'item_bound':
-      return 'Bound items can’t be traded or listed.';
+      return 'This one stays with you';
     case 'not_salvageable':
-      return 'That item can’t be salvaged.';
+      return 'This one stays with you';
     case 'too_many_items':
-      return `Up to ${n} items per side.`;
+      return `At most ${n} on each side`;
     case 'empty_offer':
-      return 'An offer needs something in it.';
+      return 'Nothing in it';
     case 'profanity':
-      return 'Keep the note clean.';
+      return 'Pick another message';
     case 'no_player':
     case 'not_found':
-      return 'Player not found.';
+      return 'Nobody has that name';
     case 'same_network':
-      return 'You can’t trade with an account on your own network.';
+      return 'You two share a network';
     case 'seller_daily_cap':
-      return 'This seller has hit today’s sales limit — try again later.';
+      return 'Not today: they sold too much';
     case 'self_trade':
-      return 'You can’t trade with yourself.';
+      return 'That’s you';
     case 'too_many_pending':
-      return 'Too many pending offers — cancel one first.';
+      return 'Too many offers waiting';
     case 'level':
     case 'gate_level':
-      return `Trading and the market unlock at Level ${r.need ?? 5}.`;
+      return `From level ${r.need ?? 5}`;
     case 'matches':
     case 'gate_matches':
-      return `Trading and the market need ${r.need ?? 10} recorded matches.`;
+      return `After ${r.need ?? 10} matches`;
     case 'age':
     case 'gate_age':
-      return 'Trading and the market unlock 24 h after account creation.';
+      return 'One day after you signed up';
     case 'gate_guest':
-      return 'Log in to trade.';
+      return 'Sign in to trade';
     case 'guest':
-      return 'Log in first.';
+      return 'Sign in first';
     case 'rate_limited':
-      return 'Slow down a moment.';
+      return 'Slow down';
     case 'network':
-      return 'Network error.';
+      return 'No connection';
     default:
   }
-  if ((r.reason ?? '').startsWith('partner_')) return 'The other player can’t trade yet (level / matches / account age).';
-  if (r.status === 429) return 'Slow down a moment.';
-  if (r.status === 401) return 'Log in first.';
-  return 'That didn’t work.';
+  if ((r.reason ?? '').startsWith('partner_')) return 'They can’t trade yet';
+  if (r.status === 429) return 'Slow down';
+  if (r.status === 401) return 'Sign in first';
+  return 'That didn’t work';
 }

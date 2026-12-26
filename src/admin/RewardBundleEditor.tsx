@@ -7,8 +7,7 @@ import { REWARD_LIMITS } from '../game/items/types';
 import { instFullName, instTags } from '../economy/display';
 import { TagPills } from '../economy/parts';
 import { specPreview } from '../inbox/reward';
-import { SpecTile } from '../inbox/RewardBits';
-import { TicketGlyph } from '../menu/RewardTile';
+import { SpecTile, TicketGlyph } from '../inbox/RewardBits';
 import { ItemSpecEditor } from './ItemSpecEditor';
 import type { BundleCheck } from './useBundleCheck';
 import { draftToSpec, newDraft, type BundleDraft, type SpecDraft } from './spec-draft';
@@ -18,7 +17,7 @@ export function CheckLine({ check, emptyText }: { check: BundleCheck; emptyText:
   const text = check.state === 'ok' ? 'Server accepts this reward.' : check.state === 'err' ? check.text : check.state === 'checking' ? 'Checking with the server…' : emptyText;
   const glyph = check.state === 'ok' ? '✓' : check.state === 'err' ? '✕' : '·';
   return (
-    <div className='flex items-center gap-2 text-[12px]' style={{ color }} role='status' data-bundle-check={check.state}>
+    <div className='flex items-center gap-2 text-[14px]' style={{ color }} role='status' data-bundle-check={check.state}>
       <span aria-hidden className='font-mono'>
         {glyph}
       </span>
@@ -68,7 +67,7 @@ function Amount({
           data-field={field}
         />
         {value && (
-          <button type='button' className='text-[12px] text-[var(--adm-ink-3)] hover:text-[var(--adm-ink)]' onClick={() => onChange('')} aria-label={`Clear ${label}`}>
+          <button type='button' className='text-[14px] text-[var(--adm-ink-3)] hover:text-[var(--adm-ink)]' onClick={() => onChange('')} aria-label={`Clear ${label}`}>
             ✕
           </button>
         )}
@@ -102,8 +101,8 @@ export function RewardBundleEditor({ value, onChange }: { value: BundleDraft; on
   return (
     <div className='flex flex-col gap-4' data-bundle-editor>
       <div className='grid gap-4 sm:grid-cols-2'>
-        <Amount label='Credits' glyph='⛁' color='var(--adm-credit)' value={b.credits} onChange={(v) => onChange({ ...b, credits: v })} max={REWARD_LIMITS.credits} presets={[100, 500, 1000, 5000]} field='bundle-credits' />
-        <Amount label='Free rolls' glyph={<TicketGlyph size={14} />} color='var(--adm-rail)' value={b.rolls} onChange={(v) => onChange({ ...b, rolls: v })} max={REWARD_LIMITS.rolls} presets={[1, 3, 5, 10]} field='bundle-rolls' />
+        <Amount label='Coins' glyph='⛁' color='var(--adm-credit)' value={b.credits} onChange={(v) => onChange({ ...b, credits: v })} max={REWARD_LIMITS.credits} presets={[100, 500, 1000, 5000]} field='bundle-credits' />
+        <Amount label='Free cases' glyph={<TicketGlyph size={14} />} color='var(--adm-rail)' value={b.rolls} onChange={(v) => onChange({ ...b, rolls: v })} max={REWARD_LIMITS.rolls} presets={[1, 3, 5, 10]} field='bundle-rolls' />
       </div>
 
       <div className='flex flex-col gap-2'>
@@ -111,7 +110,7 @@ export function RewardBundleEditor({ value, onChange }: { value: BundleDraft; on
           <span className='adm-label'>
             Items
             <span className='hint'>
-              {b.items.length} of {REWARD_LIMITS.items} · minted fresh when claimed
+              {b.items.length} of {REWARD_LIMITS.items}
             </span>
           </span>
           <button type='button' className='adm-btn' onClick={add} disabled={b.items.length >= REWARD_LIMITS.items} data-action='bundle-add-item'>
@@ -119,21 +118,21 @@ export function RewardBundleEditor({ value, onChange }: { value: BundleDraft; on
           </button>
         </div>
         {b.items.length === 0 ? (
-          <button type='button' onClick={add} className='border border-dashed border-[var(--adm-line-2)] px-4 py-5 text-center text-[13px] text-[var(--adm-ink-3)] transition hover:border-[var(--adm-rail)] hover:text-[var(--adm-ink)]'>
-            No items attached. Add one to build it with the item generator.
+          <button type='button' onClick={add} className='border border-dashed border-[var(--adm-line-2)] px-4 py-5 text-center text-[14px] text-[var(--adm-ink-3)] transition hover:border-[var(--adm-rail)] hover:text-[var(--adm-ink)]'>
+            No items yet. Add one and choose how it looks.
           </button>
         ) : (
-          <ul className='flex flex-col border border-[var(--adm-line)]'>
+          <ul className='flex flex-col rounded-[5px] bg-[var(--adm-void)]'>
             {b.items.map((d, i) => {
               const inst = specPreview(draftToSpec(d), d.key);
               const on = editing === d.key;
               return (
-                <li key={d.key} className={`border-b border-[var(--adm-line)] last:border-b-0 ${on ? 'bg-[rgba(91,227,255,0.04)]' : ''}`}>
+                <li key={d.key} className={`border-b border-[var(--adm-line)] last:border-b-0 ${on ? 'bg-[var(--adm-plate)]' : ''}`}>
                   <div className='flex items-center gap-3 px-2.5 py-2'>
-                    <span className='w-5 text-center font-mono text-[11px] text-[var(--adm-ink-3)]'>{i + 1}</span>
+                    <span className='w-5 text-center font-mono text-[14px] text-[var(--adm-ink-3)]'>{i + 1}</span>
                     <SpecTile inst={inst} size={44} />
                     <span className='flex min-w-0 flex-1 flex-col gap-1'>
-                      <span className='truncate text-[13px] font-medium text-[var(--adm-ink)]'>{instFullName(inst)}</span>
+                      <span className='truncate text-[14px] font-medium text-[var(--adm-ink)]'>{instFullName(inst)}</span>
                       <TagPills tags={instTags(inst)} />
                     </span>
                     <button type='button' className='adm-btn sm' onClick={() => setEditing(on ? null : d.key)} aria-expanded={on} data-action='bundle-edit-item'>

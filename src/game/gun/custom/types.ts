@@ -4,7 +4,9 @@ import type { RailgunFinish } from '../../cosmetics';
 // Contract for CUSTOM gun models (high-tier finishes carry `finish.model`).
 // Built in src/game/gun/custom/<key>.ts; registered via registry.ts (owned by
 // the weapon track) and used by buildRailgun (viewmodel, lod 'high') and
-// AttachedRailgun (third person, lod 'low').
+// AttachedRailgun (third person: 'low', or 'far' on the players of a match —
+// the low model in one material all custom guns share, without its particles,
+// so somebody joining with one never compiles anything).
 //
 // Model space matches the standard gun (see weapon-model.ts header): the grip
 // point at the origin, barrel along −Z, the muzzle Object3D at the barrel tip.
@@ -35,4 +37,4 @@ export type CustomGunInstance = {
   dispose(): void;
 };
 
-export type CustomGunBuild = (opts: { lod: 'high' | 'low'; finish: RailgunFinish }) => CustomGunInstance;
+export type CustomGunBuild = (opts: { lod: 'high' | 'low' | 'far'; finish: RailgunFinish }) => CustomGunInstance;

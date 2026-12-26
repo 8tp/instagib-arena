@@ -2,15 +2,19 @@
 // prepared statements. The table is created on first import (CREATE TABLE IF
 // NOT EXISTS), so there are no migrations to run.
 
-import zlib from 'node:zlib';
+import { guardTimer } from './guard-timer';
 import { createHash } from 'node:crypto';
 import { sqlite } from './sqlite';
+import './ranked-pairs'; // makes its table, for whoever deletes a player
+import { writeLater } from './write-buffer';
 import {
   ACCURACY_MIN_SHOTS,
   creditsForXp,
   levelForXp,
   levelProgress,
+  botFragLine,
   matchXpLines,
+  type MatchXpInput,
   OFFLINE_DAILY_XP_CAP,
   roadStepsBetween,
   type ChallengeCompletion,
@@ -18,8 +22,13 @@ import {
   type RoadStep,
   type XpLine,
 } from '../src/game/progression';
-import type { ItemInstanceWire, ItemSlot, Loadout } from '../src/game/items/types';
+import type { MeterView } from '../src/game/case-meter';
+import type { Twice } from '../src/game/events';
+import { CURRENT_SEASON, type ItemInstanceWire, type ItemSlot, type Loadout } from '../src/game/items/types';
+import { PLACEMENT_GAMES } from '../src/game/ranked';
+import { BOARD_FLOOR } from '../src/game/card-stats';
 import {
+  addStrangeKills,
   ensureEconomySchema,
   ensureOnboarded,
   ensureStaffItems,
@@ -31,6 +40,14 @@ import {
   revokeStaffItems,
   type EquippedMap,
 } from './economy';
+import { catchUpAchievements, ensureAchievementSchema, recordAchievements, settleDueItems, type MatchDeeds } from './achievements';
+import { ensureFirstStepsSchema, firstStepsOf, payFirstSteps } from './first-steps';
+import { achievementById } from '../src/game/achievements';
+import { ensureMeterSchema, fillMeter, meterOf, practiceToday } from './case-meter';
+import { movesGoal, practice, withBots } from './bot-worth';
+import { sendReleaseLetter } from './letters';
+import { catchUpShelf, ensureShelfSchema, reachShelf, firstWave } from './top-shelf';
+import { settleMovedRoad } from './road-move';
 import {
   activeChallenges,
   challengeById,
@@ -42,6 +59,8 @@ import {
   WEEKLY_COUNT,
   weeklyPeriod,
   weeklyResetsAt,
+  podiumPoints,
+  SET_CASES,
   type ChallengeDef,
   type ChallengeMetric,
 } from '../src/game/challenges';
@@ -135,6 +154,10 @@ function ensureColumns() {
 }
 ensureColumns();
 ensureEconomySchema();
+ensureFirstStepsSchema();
+ensureMeterSchema();
+ensureAchievementSchema();
+ensureShelfSchema();
 
 // The stored `level` column is a denormalized cache of levelForXp(total_xp)
 // (the admin players table sorts on it) — never an input to grants. Re-derive
@@ -156,6 +179,7 @@ syncStoredLevels();
 // Additive account-moderation columns on instagib_users (same no-migration
 // pattern): is_admin gates the /api/admin actions + grants all cosmetics;
 // is_verified drives the blue "verified player" check. Both default off.
+export const UNLISTED = 'is_guest = 1 OR off_boards = 1'; // word for word as in its index
 function ensureUserColumns() {
   const cols = new Set(
     (sqlite.prepare(`PRAGMA table_info(instagib_users)`).all() as { name: string }[]).map(
@@ -166,6 +190,14 @@ function ensureUserColumns() {
     sqlite.exec(`ALTER TABLE instagib_users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0`);
   if (!cols.has('is_verified'))
     sqlite.exec(`ALTER TABLE instagib_users ADD COLUMN is_verified INTEGER NOT NULL DEFAULT 0`);
+  // Not signed up yet, but owns something (see guests.ts).
+  if (!cols.has('is_guest'))
+    sqlite.exec(`ALTER TABLE instagib_users ADD COLUMN is_guest INTEGER NOT NULL DEFAULT 0`);
+  sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_users_guest ON instagib_users(id) WHERE is_guest = 1`);
+  // Taken off every leaderboard by staff (see moderation.ts).
+  if (!cols.has('off_boards'))
+    sqlite.exec(`ALTER TABLE instagib_users ADD COLUMN off_boards INTEGER NOT NULL DEFAULT 0`);
+  sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_users_unlisted ON instagib_users(id) WHERE ${UNLISTED}`);
 }
 ensureUserColumns();
 
@@ -185,6 +217,8 @@ CREATE TABLE IF NOT EXISTS instagib_audit (
 );
 CREATE INDEX IF NOT EXISTS idx_audit_ts ON instagib_audit(ts);
 CREATE INDEX IF NOT EXISTS idx_audit_event ON instagib_audit(event, ts);
+CREATE INDEX IF NOT EXISTS idx_audit_actor ON instagib_audit(actor_id) WHERE actor_id <> '';
+CREATE INDEX IF NOT EXISTS idx_audit_target ON instagib_audit(target_id) WHERE target_id <> '';
 `);
 
 const insertAuditStmt = sqlite.prepare(`
@@ -201,27 +235,36 @@ export type AuditInput = {
   now?: number;
 };
 
+const auditRow = (e: AuditInput) => ({
+  ts: e.now ?? Date.now(),
+  event: e.event,
+  actorId: e.actorId ?? '',
+  actorName: e.actorName ?? '',
+  targetId: e.targetId ?? '',
+  detail:
+    e.detail == null
+      ? ''
+      : typeof e.detail === 'string'
+        ? e.detail.slice(0, 2000)
+        : JSON.stringify(e.detail).slice(0, 2000),
+  ip: (e.ip ?? '').slice(0, 64),
+});
+
 // Record an audit event. Never throws into the request path — a logging failure
 // must not break a match submission or a login.
 export function logEvent(e: AuditInput): void {
   try {
-    insertAuditStmt.run({
-      ts: e.now ?? Date.now(),
-      event: e.event,
-      actorId: e.actorId ?? '',
-      actorName: e.actorName ?? '',
-      targetId: e.targetId ?? '',
-      detail:
-        e.detail == null
-          ? ''
-          : typeof e.detail === 'string'
-            ? e.detail.slice(0, 2000)
-            : JSON.stringify(e.detail).slice(0, 2000),
-      ip: (e.ip ?? '').slice(0, 64),
-    });
+    insertAuditStmt.run(auditRow(e));
   } catch (err) {
     console.error('[audit] log failed', err);
   }
+}
+
+// The same for telemetry nobody waits for: stamped now, written when no match is
+// being played (see write-buffer.ts). Not for anything about accounts or items.
+export function logEventLater(e: AuditInput): void {
+  const row = auditRow(e);
+  writeLater(() => insertAuditStmt.run(row));
 }
 
 export type AuditRow = {
@@ -353,7 +396,7 @@ function mapFeedbackRow(r: FeedbackDbRow): FeedbackRow {
   return {
     id: r.id,
     ts: r.ts,
-    playerId: r.player_id,
+    playerId: findUserById(r.player_id)?.isGuest ? '' : r.player_id, // '' = no account, for the admin page
     playerName: r.player_name || 'Guest',
     type: r.type as FeedbackType,
     title: r.title,
@@ -507,7 +550,7 @@ INSERT INTO instagib_stats (
   best_kill_streak, headshots, shots_fired, shots_hit, best_accuracy,
   created_at, updated_at
 ) VALUES (
-  @playerId, @userName, @kills, @deaths, 1, @wins,
+  @playerId, @userName, @kills, @deaths, @games, @wins,
   @bestStreak, @headshots, @shotsFired, @shotsHit, @bestAccuracy,
   @now, @now
 )
@@ -515,7 +558,7 @@ ON CONFLICT(player_id) DO UPDATE SET
   user_name        = excluded.user_name,
   total_kills      = total_kills + excluded.total_kills,
   total_deaths     = total_deaths + excluded.total_deaths,
-  total_games      = total_games + 1,
+  total_games      = total_games + excluded.total_games,
   total_wins       = total_wins + excluded.total_wins,
   best_kill_streak = max(best_kill_streak, excluded.best_kill_streak),
   headshots        = headshots + excluded.headshots,
@@ -533,14 +576,14 @@ INSERT INTO instagib_period_stats (
   player_id, period_key, user_name, total_kills, total_deaths, total_games,
   total_wins, best_kill_streak, headshots, best_accuracy, updated_at
 ) VALUES (
-  @playerId, @periodKey, @userName, @kills, @deaths, 1,
+  @playerId, @periodKey, @userName, @kills, @deaths, @games,
   @wins, @bestStreak, @headshots, @bestAccuracy, @now
 )
 ON CONFLICT(player_id, period_key) DO UPDATE SET
   user_name        = excluded.user_name,
   total_kills      = total_kills + excluded.total_kills,
   total_deaths     = total_deaths + excluded.total_deaths,
-  total_games      = total_games + 1,
+  total_games      = total_games + excluded.total_games,
   total_wins       = total_wins + excluded.total_wins,
   best_kill_streak = max(best_kill_streak, excluded.best_kill_streak),
   headshots        = headshots + excluded.headshots,
@@ -561,17 +604,6 @@ function weekKey(now: number): string {
   return `w:${ymd(monday.getTime())}`;
 }
 
-// Week key for the WEEKLY CHALLENGE (board + replays). The challenge changed
-// format (1v1-vs-hard-bot → 8p-FFA speedrun), so it gets its own key namespace:
-// the new board starts clean instead of mixing with the old-format rows already
-// stored for the current week (those `w:` rows are simply never queried again).
-// Bump CHALLENGE_FORMAT whenever the challenge rules change enough to invalidate
-// comparisons across the change.
-const CHALLENGE_FORMAT = 's2';
-function challengeWeekKey(now: number): string {
-  return `${CHALLENGE_FORMAT}:${weekKey(now)}`;
-}
-
 export type MatchDelta = {
   playerId: string;
   userName: string;
@@ -583,14 +615,68 @@ export type MatchDelta = {
   shotsFired: number;
   shotsHit: number;
   accuracy: number;
-  offline: boolean; // bot/practice match (the POST): scaled + daily-capped, no first win, no challenges
+  offline: boolean; // bot/practice match (the POST): scaled + daily-capped, no first win, only `bots` challenges
   now: number;
   // 0..1 share of the flat base XP (online: time present in the match / a full
   // match). Omitted = 1.
   presence?: number;
-  // 0..1 repeat-victim decay on kill/headshot/streak XP (online FFA/TDM). Omitted = 1.
-  killWeight?: number;
+  earned?: MatchXpInput['earned']; // online: what each kill paid as it happened (kill-xp.ts)
+  hill?: number; // seconds on the hill that were fought for (hill/worth.ts)
+  // What happened against server bots (online). `only` = nobody real to play
+  // against: the match is practice and stays off the career record.
+  // `mixed` = they shot at bots as well as people, and `accuracy` is only the latter.
+  // `fired` and `streak` are the whole match's, people and bots together.
+  bots?: { only: boolean; kills: number; headshots: number; won: boolean; mixed?: boolean; fired?: number; streak?: number };
+  // Final placing (1 = first) on the scoreboard of `players`, bots included; set
+  // only when the match was played to its end. Drives the podium daily.
+  place?: number;
+  players?: number;
+  finished?: boolean; // played to the final whistle (not a mid-match leave)
+  called?: boolean; // left for a ranked match: everything is kept, but it isn't a match lost
+  boosts?: number; // boost jumps made (First Steps)
+  presentMs?: number; // online: time in the match, and how long it ran (case meter)
+  matchMs?: number;
+  deeds?: MatchDeeds; // what achievements count (online matches)
+  twice?: Twice; // online: the events that were on (events.ts)
+  rush?: string; // online: the Rush hour among them
 };
+
+// The itemized XP of one match. Bots pay the practice rate, out of the daily
+// practice allowance: `practiceLeft` is what remains of it, `practiceXp` what
+// this match used.
+function matchXp(d: MatchDelta, firstWin: boolean, practiceLeft: number | undefined) {
+  const alone = practice(d);
+  const { xp, lines } = matchXpLines(
+    {
+      kills: d.bots?.only ? d.bots.kills : d.kills,
+      headshots: d.bots?.only ? d.bots.headshots : d.headshots,
+      bestStreak: d.bestStreak,
+      won: d.bots?.only ? d.bots.won : d.wins > 0,
+      accuracy: d.accuracy,
+      shotsFired: d.shotsFired,
+      presence: d.presence,
+      earned: d.bots?.only ? undefined : d.earned,
+      hill: d.hill,
+    },
+    { offline: alone, firstWin, offlineXpLeft: alone ? practiceLeft : undefined },
+  );
+  if (alone || !d.bots) return { xp, lines, practiceXp: alone ? xp : 0 };
+  // The scoreboard's accuracy has the bots in it, so say what this one is about.
+  if (d.bots.mixed) for (const l of lines) if (l.key === 'accuracy') l.detail += ' on players';
+  const line = botFragLine(d.bots.kills, d.bots.headshots, practiceLeft ?? OFFLINE_DAILY_XP_CAP);
+  if (line) lines.push(line);
+  return { xp: xp + (line?.xp ?? 0), lines, practiceXp: line?.xp ?? 0 };
+}
+
+// The match itself, and once more what an event doubles of it: goals, levels and
+// achievements pay what they always do. Double XP is no double coins.
+function pay(l: Ledger, d: MatchDelta, xp: number, lines: XpLine[]): RewardExtras['twice'] {
+  const more = { xp: d.twice?.xp ? xp : 0, coins: d.twice?.coins ? creditsForXp(xp) : 0 };
+  if (more.xp > 0) lines.push({ key: 'event', label: 'Double XP', xp });
+  l.totalXp += xp + more.xp;
+  l.credits += creditsForXp(xp) + more.coins;
+  return more.xp || more.coins ? more : undefined;
+}
 
 export function getStats(playerId: string): PublicStats {
   return toPublic(selectStmt.get(playerId) as Row | undefined);
@@ -685,6 +771,15 @@ const LEGACY_SLOT_KEY: Record<ItemSlot, string> = {
   card: 'card',
   nameColor: 'nameColor',
   title: 'title',
+  cardBorder: 'cardBorder',
+  cardFx: 'cardFx',
+  emblem: 'emblem',
+  nameFont: 'nameFont',
+  body: 'body',
+  trail: 'trail',
+  mark: 'mark',
+  intro: 'intro',
+  car: 'car',
 };
 function legacyEquipped(looks: Loadout): Record<string, string> {
   const out: Record<string, string> = {};
@@ -778,6 +873,7 @@ function grantRoad(l: Ledger): RoadStep[] {
   return steps;
 }
 
+type ExtraCase = { label: string; n: number };
 type Before = { totalXp: number; credits: number; ents: Set<string> };
 
 function buildReply(
@@ -820,18 +916,39 @@ function buildReply(
 // nothing can interleave. Guests (no account) get the same computation as a
 // preview (saved: false) with nothing written. Achievement titles are
 // entitlements computed live from the career stats (economy.ts), not granted.
-export function recordMatch(delta: MatchDelta): MatchRecordResult {
-  if (!delta.playerId) return previewMatch(delta);
-  return recordMatchTx(delta);
+type MatchLog = { detail: object; strangeKills: number; strangeUids: string[] };
+export function recordMatch(delta: MatchDelta, log?: MatchLog): MatchRecordResult {
+  if (!delta.playerId) {
+    const reply = previewMatch(delta);
+    if (log) logMatch(delta, log, reply);
+    return reply;
+  }
+  return recordMatchTx(delta, log);
 }
 
-const recordMatchTx = sqlite.transaction((delta: MatchDelta): MatchRecordResult => {
+// The log and Strange counters go through the same savepoint as the rewards.
+function logMatch(delta: MatchDelta, log: MatchLog, reply: MatchRecordResult): void {
+  insertAuditStmt.run(auditRow({
+    event: 'match', actorId: delta.playerId, actorName: delta.userName, now: delta.now,
+    detail: { ...log.detail, xp: reply.xpGained, credits: delta.playerId ? reply.creditsGained : 0 },
+  }));
+  if (!delta.playerId || log.strangeKills <= 0 || log.strangeUids.length === 0) return;
+  try {
+    addStrangeKills(delta.playerId, log.strangeUids, log.strangeKills); // has a savepoint of its own
+  } catch (err) {
+    if (!sqlite.inTransaction) throw err; // the disk: all of it again, later
+    console.error('[instagib] addStrangeKills failed', err); // a counter is not worth the rewards
+  }
+}
+
+const recordMatchTx = sqlite.transaction((delta: MatchDelta, log?: MatchLog): MatchRecordResult => {
   ensureOnboarded(delta.playerId);
   const entsBefore = entitlementsFor(delta.playerId);
   let stats: PublicStats;
-  if (delta.offline) {
+  if (delta.offline || delta.bots?.only) {
     // Offline (client-reported) matches are XP-only: they never feed career
     // totals, leaderboards or achievement titles — a forged POST can't pump them.
+    // Nor does an online match with nobody but bots in it.
     ensureRowStmt.run(delta.playerId, delta.now, delta.now);
     touchRowStmt.run({ playerId: delta.playerId, userName: delta.userName, now: delta.now });
     stats = getStats(delta.playerId);
@@ -839,7 +956,7 @@ const recordMatchTx = sqlite.transaction((delta: MatchDelta): MatchRecordResult 
     // Best-accuracy (career + period, and the Sharpshooter title) only counts a
     // match with enough shots — a 1-shot/1-hit "100%" is noise.
     const bestAccuracy = delta.shotsFired >= ACCURACY_MIN_SHOTS ? delta.accuracy : 0;
-    const row = { ...delta, bestAccuracy };
+    const row = { ...delta, bestAccuracy, games: delta.called ? 0 : 1 };
     stats = toPublic(upsertStmt.get(row) as Row | undefined); // also creates the row
     // Daily/weekly leaderboard buckets.
     periodUpsertStmt.run({ ...row, periodKey: dayKey(delta.now) });
@@ -853,42 +970,33 @@ const recordMatchTx = sqlite.transaction((delta: MatchDelta): MatchRecordResult 
   const today = ymd(delta.now);
   const firstWin = won && !delta.offline && l.firstWinDay !== today;
   const offlineUsed = l.offlineDay === today ? l.offlineXp : 0;
-  const { xp: matchXp, lines } = matchXpLines(
-    {
-      kills: delta.kills,
-      headshots: delta.headshots,
-      bestStreak: delta.bestStreak,
-      won,
-      accuracy: delta.accuracy,
-      shotsFired: delta.shotsFired,
-      presence: delta.presence,
-      killWeight: delta.killWeight,
-    },
-    {
-      offline: delta.offline,
-      firstWin,
-      offlineXpLeft: delta.offline ? OFFLINE_DAILY_XP_CAP - offlineUsed : undefined,
-    },
-  );
-  l.totalXp += matchXp;
-  l.credits += creditsForXp(matchXp);
+  const { xp, lines, practiceXp } = matchXp(delta, firstWin, OFFLINE_DAILY_XP_CAP - offlineUsed);
+  const twice = pay(l, delta, xp, lines);
   if (firstWin) l.firstWinDay = today;
-  if (delta.offline) {
+  if (practiceXp > 0) {
     l.offlineDay = today;
-    l.offlineXp = offlineUsed + matchXp;
+    l.offlineXp = offlineUsed + practiceXp;
   }
 
-  // Challenges: online matches advance them; any completed-but-unpaid row is
-  // then paid out right here (incl. legacy rows from before auto-payout).
-  if (!delta.offline) trackChallenges(delta.playerId, delta);
-  const challenges = payoutCompletedChallenges(l, lines, delta.now);
+  // Challenges: the match advances them; any completed-but-unpaid row is then
+  // paid out right here (incl. legacy rows from before auto-payout).
+  trackChallenges(delta.playerId, delta);
+  const extraCases: ExtraCase[] = [];
+  const challenges = payoutCompletedChallenges(l, lines, delta.now, extraCases);
+  const steps = payFirstSteps(l, lines, withBots(delta));
+  const achievements = recordAchievements(l, delta, withBots(delta));
+  for (const a of achievements) if (a.cases) extraCases.push({ label: achievementById(a.id)!.name, n: a.cases });
+  const meter = fillMeter(l, { ...withBots(delta), metres: delta.deeds?.m.metres });
 
   const roadRewards = grantRoad(l);
   saveLedger(l);
-  return {
+  const shelf = reachShelf(delta.playerId, delta.now, l.totalXp);
+  const reply = {
     stats,
-    ...buildReply(l, before, { saved: true, offline: delta.offline, xpLines: lines, roadRewards, challenges }),
+    ...buildReply(l, before, { saved: true, offline: delta.offline, xpLines: lines, roadRewards, challenges, steps, achievements, meter, extraCases, twice, ...(shelf.length ? { shelf } : {}) }),
   };
+  if (log) logMatch(delta, log, reply);
+  return reply;
 });
 
 // A guest's would-be rewards: the same math from a fresh account (0 XP), never
@@ -897,25 +1005,14 @@ function previewMatch(delta: MatchDelta): MatchRecordResult {
   const l = loadLedger('', undefined);
   const before: Before = { totalXp: 0, credits: 0, ents: entitlementsFor('') };
   const won = delta.wins > 0;
-  const { xp, lines } = matchXpLines(
-    {
-      kills: delta.kills,
-      headshots: delta.headshots,
-      bestStreak: delta.bestStreak,
-      won,
-      accuracy: delta.accuracy,
-      shotsFired: delta.shotsFired,
-      presence: delta.presence,
-      killWeight: delta.killWeight,
-    },
-    { offline: delta.offline, firstWin: won && !delta.offline },
-  );
-  l.totalXp += xp;
-  l.credits += creditsForXp(xp);
+  const { xp, lines } = matchXp(delta, won && !delta.offline, undefined);
+  const twice = pay(l, delta, xp, lines);
+  const steps = payFirstSteps(l, lines, withBots(delta));
+  const achievements = recordAchievements(l, delta, withBots(delta));
   const roadRewards = grantRoad(l);
   return {
     // Would-be career stats after this one match (offline never feeds them).
-    stats: delta.offline
+    stats: delta.offline || delta.bots?.only
       ? { ...ZERO_STATS }
       : {
           totalKills: delta.kills,
@@ -926,7 +1023,7 @@ function previewMatch(delta: MatchDelta): MatchRecordResult {
           headshots: delta.headshots,
           bestAccuracy: delta.shotsFired >= ACCURACY_MIN_SHOTS ? delta.accuracy : 0,
         },
-    ...buildReply(l, before, { saved: false, offline: delta.offline, xpLines: lines, roadRewards, challenges: [] }),
+    ...buildReply(l, before, { saved: false, offline: delta.offline, xpLines: lines, roadRewards, challenges: [], steps, achievements, twice }),
   };
 }
 
@@ -947,6 +1044,7 @@ export type Profile = {
   freeRolls: number; // unspent free case rolls
   caseKeys: number; // == freeRolls (back-compat alias)
   roadLevel: number; // highest Career Road level paid out (== level after catch-up)
+  meter?: MeterView; // the case meter (accounts only)
   // Road steps this request just paid out as a catch-up (road_level had fallen
   // behind the XP level — e.g. the first visit after the curve change). Usually [].
   catchUp: RoadStep[];
@@ -988,6 +1086,7 @@ export function getProfile(playerId: string): Profile {
     freeRolls: prog?.free_rolls ?? 0,
     caseKeys: prog?.free_rolls ?? 0,
     roadLevel: Math.max(1, prog?.road_level ?? 1),
+    meter: meterOf(playerId),
     catchUp,
   };
 }
@@ -995,15 +1094,17 @@ export function getProfile(playerId: string): Profile {
 // --- Challenges -------------------------------------------------------------
 
 // Progress upserts. 'add' accumulates, 'max' keeps the best single match; both
-// clamp at the goal. SQLite's 2-arg MIN/MAX are scalar.
+// clamp at the goal. The stored goal follows the manifest, so a row started
+// before a goal was lowered finishes at the new number. SQLite's 2-arg MIN/MAX
+// are scalar.
 const chAddStmt = sqlite.prepare(`
   INSERT INTO instagib_challenges (player_id, challenge, period, progress, goal, claimed)
   VALUES (@playerId, @challenge, @period, MIN(@goal, @value), @goal, 0)
-  ON CONFLICT(player_id, challenge, period) DO UPDATE SET progress = MIN(goal, progress + @value)`);
+  ON CONFLICT(player_id, challenge, period) DO UPDATE SET goal = @goal, progress = MIN(@goal, progress + @value)`);
 const chMaxStmt = sqlite.prepare(`
   INSERT INTO instagib_challenges (player_id, challenge, period, progress, goal, claimed)
   VALUES (@playerId, @challenge, @period, MIN(@goal, @value), @goal, 0)
-  ON CONFLICT(player_id, challenge, period) DO UPDATE SET progress = MIN(goal, MAX(progress, @value))`);
+  ON CONFLICT(player_id, challenge, period) DO UPDATE SET goal = @goal, progress = MIN(@goal, MAX(progress, @value))`);
 const chRowStmt = sqlite.prepare(
   `SELECT progress, claimed FROM instagib_challenges
     WHERE player_id = ? AND challenge = ? AND period = ?`,
@@ -1041,7 +1142,9 @@ function metricValue(metric: ChallengeMetric, d: MatchDelta): number {
     case 'headshots': return d.headshots;
     case 'wins': return d.wins; // 0 or 1
     case 'streak': return d.bestStreak;
-    case 'games': return 1;
+    // A look at the bots and out again is not a match played.
+    case 'games': return d.bots?.only && (d.presence ?? 1) < 0.25 ? 0 : 1;
+    case 'podium': return podiumPoints(d.wins > 0, d.place, d.players);
   }
 }
 
@@ -1055,15 +1158,17 @@ function activeFor(playerId: string, def: ChallengeDef, now: number): boolean {
   return activeChallenges(playerId, pool, periodFor(def, now), count).some((c) => c.id === def.id);
 }
 
-// Advance the player's active challenges from an ONLINE match (recorded by the
-// game server). Offline/practice matches never earn challenge credit.
+// Advance the player's active challenges from a match, frags on bots included
+// (bot-worth.ts).
 function trackChallenges(playerId: string, delta: MatchDelta): void {
-  if (delta.offline) return;
+  const all = withBots(delta);
   const now = delta.now;
+  const today = practiceToday(playerId, now);
   const daily = activeChallenges(playerId, DAILY_CHALLENGES, dailyPeriod(now), DAILY_COUNT);
   const weekly = activeChallenges(playerId, WEEKLY_CHALLENGES, weeklyPeriod(now), WEEKLY_COUNT);
   for (const c of [...daily, ...weekly]) {
-    const value = metricValue(c.metric, delta);
+    if (!movesGoal(delta, c, today)) continue;
+    const value = metricValue(c.metric, all);
     if (value <= 0) continue; // nothing to record this match
     const stmt = c.track === 'max' ? chMaxStmt : chAddStmt;
     stmt.run({ playerId, challenge: c.id, period: periodFor(c, now), goal: c.goal, value });
@@ -1073,10 +1178,35 @@ function trackChallenges(playerId: string, delta: MatchDelta): void {
 const challengeLabel = (def: ChallengeDef): string =>
   `${def.period === 'daily' ? 'Daily' : 'Weekly'}: ${def.title}`;
 
+// The whole daily or weekly set done: free cases, once per period. Checked for
+// the periods a goal was just paid in, so it lands with the last goal of it.
+sqlite.exec(`
+CREATE TABLE IF NOT EXISTS instagib_goal_sets (
+  player_id TEXT NOT NULL,
+  period    TEXT NOT NULL, -- the daily or weekly period key
+  at        INTEGER NOT NULL,
+  PRIMARY KEY (player_id, period)
+)`);
+const setPaidStmt = sqlite.prepare(`INSERT OR IGNORE INTO instagib_goal_sets (player_id, period, at) VALUES (?, ?, ?)`);
+function payGoalSets(l: Ledger, done: readonly { def: ChallengeDef; period: string }[], now: number): ExtraCase[] {
+  const out: ExtraCase[] = [];
+  for (const kind of ['daily', 'weekly'] as const) {
+    const [pool, count] = kind === 'daily' ? [DAILY_CHALLENGES, DAILY_COUNT] : [WEEKLY_CHALLENGES, WEEKLY_COUNT];
+    for (const period of new Set(done.filter((d) => d.def.period === kind).map((d) => d.period))) {
+      const all = activeChallenges(l.playerId, pool, period, count).every((c) => (chRowStmt.get(l.playerId, c.id, period) as { claimed: number } | undefined)?.claimed);
+      if (!all || setPaidStmt.run(l.playerId, period, now).changes === 0) continue;
+      l.freeRolls += SET_CASES[kind];
+      out.push({ label: kind === 'daily' ? 'All daily goals' : 'All weekly goals', n: SET_CASES[kind] });
+    }
+  }
+  return out;
+}
+
 // Auto-payout: claim (atomically — `AND claimed = 0`) every completed row and
 // add its XP + credits to the ledger, appending a 'challenge' XP line each.
-function payoutCompletedChallenges(l: Ledger, lines: XpLine[], now: number): ChallengeCompletion[] {
+function payoutCompletedChallenges(l: Ledger, lines: XpLine[], now: number, extra: ExtraCase[]): ChallengeCompletion[] {
   const out: ChallengeCompletion[] = [];
+  const done: { def: ChallengeDef; period: string }[] = [];
   const rows = chUnpaidStmt.all({ playerId: l.playerId, ...payablePeriods(now) }) as {
     challenge: string;
     period: string;
@@ -1091,9 +1221,13 @@ function payoutCompletedChallenges(l: Ledger, lines: XpLine[], now: number): Cha
     const label = challengeLabel(def);
     lines.push({ key: 'challenge', label, xp: def.rewardXp, detail: `+${def.rewardCredits} credits` });
     out.push({ id: def.id, label, xp: def.rewardXp, credits: def.rewardCredits });
+    done.push({ def, period: r.period });
   }
+  extra.push(...payGoalSets(l, done, now));
   return out;
 }
+
+export { firstStepsOf };
 
 export type ChallengeView = {
   id: string;
@@ -1116,7 +1250,7 @@ export function getChallenges(
     const row = chRowStmt.get(playerId, def.id, periodFor(def, now)) as
       | { progress: number; claimed: number }
       | undefined;
-    const progress = row?.progress ?? 0;
+    const progress = Math.min(def.goal, row?.progress ?? 0);
     return {
       id: def.id,
       title: def.title,
@@ -1171,6 +1305,7 @@ const claimTx = sqlite.transaction((playerId: string, def: ChallengeDef, now: nu
   l.totalXp += def.rewardXp;
   l.credits += def.rewardCredits;
   const label = challengeLabel(def);
+  const extraCases = payGoalSets(l, [{ def, period }], now);
   const roadRewards = grantRoad(l);
   saveLedger(l);
   return {
@@ -1180,6 +1315,7 @@ const claimTx = sqlite.transaction((playerId: string, def: ChallengeDef, now: nu
       offline: false,
       xpLines: [{ key: 'challenge', label, xp: def.rewardXp, detail: `+${def.rewardCredits} credits` }],
       roadRewards,
+      extraCases,
       challenges: [{ id: def.id, label, xp: def.rewardXp, credits: def.rewardCredits }],
     }),
   };
@@ -1207,10 +1343,16 @@ export type LeaderboardEntry = {
 // kills uses the existing idx_instagib_stats_kills index; all tiebreak on
 // total_kills DESC. We only surface players who have actually played a match
 // (total_games > 0). `limit` is bound as a parameter (and clamped by callers).
-// Minimum games before a player appears on / is ranked by the accuracy board —
-// stops a single lucky 1-shot 100% match from topping the standings.
-const MIN_ACC_GAMES = 5;
+// Accuracy and K/D have a floor below which nobody is listed or ranked.
+export type BoardSort = 'kills' | 'wins' | 'accuracy' | 'kd';
+const MIN_ACC_GAMES = BOARD_FLOOR.accuracy.least;
+const MIN_KD_KILLS = BOARD_FLOOR.kd.least;
+const KD = 'CAST(total_kills AS REAL) / MAX(total_deaths, 1)';
 
+// Boards list registered players only. A guest's rows are kept, so they show up once they sign up.
+// Whoever staff took off is still counted by themselves, but has no place.
+const LISTED = `player_id NOT IN (SELECT id FROM instagib_users WHERE ${UNLISTED})`;
+const offBoards = sqlite.prepare('SELECT 1 FROM instagib_users WHERE id = ? AND off_boards = 1');
 const LEADERBOARD_COLS = `player_id, user_name, total_kills, total_deaths, total_games,
           total_wins, best_kill_streak, headshots, best_accuracy`;
 
@@ -1218,28 +1360,35 @@ const leaderboardStmts = {
   kills: sqlite.prepare(`
     SELECT ${LEADERBOARD_COLS}
       FROM instagib_stats
-     WHERE total_games > 0
+     WHERE ${LISTED} AND total_games > 0
      ORDER BY total_kills DESC
      LIMIT ?`),
   wins: sqlite.prepare(`
     SELECT ${LEADERBOARD_COLS}
       FROM instagib_stats
-     WHERE total_games > 0
+     WHERE ${LISTED} AND total_games > 0
      ORDER BY total_wins DESC, total_kills DESC
      LIMIT ?`),
   accuracy: sqlite.prepare(`
     SELECT ${LEADERBOARD_COLS}
       FROM instagib_stats
-     WHERE total_games >= ${MIN_ACC_GAMES}
+     WHERE ${LISTED} AND total_games >= ${MIN_ACC_GAMES}
      ORDER BY best_accuracy DESC, total_kills DESC
+     LIMIT ?`),
+  kd: sqlite.prepare(`
+    SELECT ${LEADERBOARD_COLS}
+      FROM instagib_stats
+     WHERE ${LISTED} AND total_kills >= ${MIN_KD_KILLS}
+     ORDER BY ${KD} DESC, total_kills DESC
      LIMIT ?`),
 } as const;
 
 // Rank = 1 + (players strictly ahead on the primary metric). Ties share a rank.
 const rankStmts = {
-  kills: sqlite.prepare(`SELECT COUNT(*) AS n FROM instagib_stats WHERE total_games > 0 AND total_kills > ?`),
-  wins: sqlite.prepare(`SELECT COUNT(*) AS n FROM instagib_stats WHERE total_games > 0 AND total_wins > ?`),
-  accuracy: sqlite.prepare(`SELECT COUNT(*) AS n FROM instagib_stats WHERE total_games >= ${MIN_ACC_GAMES} AND best_accuracy > ?`),
+  kills: sqlite.prepare(`SELECT COUNT(*) AS n FROM instagib_stats WHERE ${LISTED} AND total_games > 0 AND total_kills > ?`),
+  wins: sqlite.prepare(`SELECT COUNT(*) AS n FROM instagib_stats WHERE ${LISTED} AND total_games > 0 AND total_wins > ?`),
+  accuracy: sqlite.prepare(`SELECT COUNT(*) AS n FROM instagib_stats WHERE ${LISTED} AND total_games >= ${MIN_ACC_GAMES} AND best_accuracy > ?`),
+  kd: sqlite.prepare(`SELECT COUNT(*) AS n FROM instagib_stats WHERE ${LISTED} AND total_kills >= ${MIN_KD_KILLS} AND ${KD} > ?`),
 } as const;
 
 const playerStatsRowStmt = sqlite.prepare(
@@ -1251,22 +1400,27 @@ const playerStatsRowStmt = sqlite.prepare(
 const periodLeaderboardStmts = {
   kills: sqlite.prepare(`
     SELECT ${LEADERBOARD_COLS} FROM instagib_period_stats
-     WHERE period_key = ? AND total_games > 0
+     WHERE period_key = ? AND ${LISTED} AND total_games > 0
      ORDER BY total_kills DESC LIMIT ?`),
   wins: sqlite.prepare(`
     SELECT ${LEADERBOARD_COLS} FROM instagib_period_stats
-     WHERE period_key = ? AND total_games > 0
+     WHERE period_key = ? AND ${LISTED} AND total_games > 0
      ORDER BY total_wins DESC, total_kills DESC LIMIT ?`),
   accuracy: sqlite.prepare(`
     SELECT ${LEADERBOARD_COLS} FROM instagib_period_stats
-     WHERE period_key = ? AND total_games >= ${MIN_ACC_GAMES}
+     WHERE period_key = ? AND ${LISTED} AND total_games >= ${MIN_ACC_GAMES}
      ORDER BY best_accuracy DESC, total_kills DESC LIMIT ?`),
+  kd: sqlite.prepare(`
+    SELECT ${LEADERBOARD_COLS} FROM instagib_period_stats
+     WHERE period_key = ? AND ${LISTED} AND total_kills >= ${MIN_KD_KILLS}
+     ORDER BY ${KD} DESC, total_kills DESC LIMIT ?`),
 } as const;
 
 const periodRankStmts = {
-  kills: sqlite.prepare(`SELECT COUNT(*) AS n FROM instagib_period_stats WHERE period_key = ? AND total_games > 0 AND total_kills > ?`),
-  wins: sqlite.prepare(`SELECT COUNT(*) AS n FROM instagib_period_stats WHERE period_key = ? AND total_games > 0 AND total_wins > ?`),
-  accuracy: sqlite.prepare(`SELECT COUNT(*) AS n FROM instagib_period_stats WHERE period_key = ? AND total_games >= ${MIN_ACC_GAMES} AND best_accuracy > ?`),
+  kills: sqlite.prepare(`SELECT COUNT(*) AS n FROM instagib_period_stats WHERE period_key = ? AND ${LISTED} AND total_games > 0 AND total_kills > ?`),
+  wins: sqlite.prepare(`SELECT COUNT(*) AS n FROM instagib_period_stats WHERE period_key = ? AND ${LISTED} AND total_games > 0 AND total_wins > ?`),
+  accuracy: sqlite.prepare(`SELECT COUNT(*) AS n FROM instagib_period_stats WHERE period_key = ? AND ${LISTED} AND total_games >= ${MIN_ACC_GAMES} AND best_accuracy > ?`),
+  kd: sqlite.prepare(`SELECT COUNT(*) AS n FROM instagib_period_stats WHERE period_key = ? AND ${LISTED} AND total_kills >= ${MIN_KD_KILLS} AND ${KD} > ?`),
 } as const;
 
 const periodRowStmt = sqlite.prepare(
@@ -1321,7 +1475,7 @@ function attachUserFlags(entries: LeaderboardEntry[]): LeaderboardEntry[] {
 }
 
 export function getLeaderboard(opts: {
-  sort: 'kills' | 'wins' | 'accuracy';
+  sort: BoardSort;
   limit: number;
   window?: LeaderWindow;
 }): LeaderboardEntry[] {
@@ -1336,11 +1490,10 @@ export function getLeaderboard(opts: {
 }
 
 // The requesting player's rank + their own entry within the window, for the "you
-// are #N" pin. `rank: 0` = unranked (no games this window, or below the accuracy
-// floor). Returns null if the player has no row in the window at all.
+// are #N" pin. `rank: 0` = unranked (below the floor of accuracy or K/D). Returns null if the player has no row in the window at all.
 export function getPlayerRank(
   playerId: string,
-  sort: 'kills' | 'wins' | 'accuracy',
+  sort: BoardSort,
   window: LeaderWindow = 'all',
 ): { rank: number; entry: LeaderboardEntry } | null {
   if (!playerId) return null;
@@ -1350,9 +1503,13 @@ export function getPlayerRank(
   ) as LeaderboardRow | undefined;
   if (!row || row.total_games <= 0) return null;
   const [entry] = attachUserFlags([toLeaderboardEntry(row)]);
+  if (offBoards.get(playerId)) return { rank: 0, entry };
   if (sort === 'accuracy' && row.total_games < MIN_ACC_GAMES) return { rank: 0, entry };
-  const metric =
-    sort === 'kills' ? row.total_kills : sort === 'wins' ? row.total_wins : row.best_accuracy;
+  if (sort === 'kd' && row.total_kills < MIN_KD_KILLS) return { rank: 0, entry };
+  const metric = {
+    kills: row.total_kills, wins: row.total_wins, accuracy: row.best_accuracy,
+    kd: row.total_kills / Math.max(row.total_deaths, 1), // KD
+  }[sort];
   const above = (
     key
       ? (periodRankStmts[sort].get(key, metric) as { n: number })
@@ -1366,17 +1523,17 @@ export function getPlayerRank(
 // server/auth.ts (scrypt); this layer only stores/reads. The account id is the
 // progression player_id, so logging in carries your XP/cosmetics across devices.
 const insertUserStmt = sqlite.prepare(
-  `INSERT INTO instagib_users (id, username, username_lower, pw_hash, pw_salt, email, created_at)
-   VALUES (@id, @username, @usernameLower, @pwHash, @pwSalt, @email, @createdAt)`,
+  `INSERT INTO instagib_users (id, username, username_lower, pw_hash, pw_salt, email, created_at, is_guest)
+   VALUES (@id, @username, @usernameLower, @pwHash, @pwSalt, @email, @createdAt, @guest)`,
 );
 const userByLowerStmt = sqlite.prepare(
   `SELECT id, username, pw_hash, pw_salt FROM instagib_users WHERE username_lower = ?`,
 );
 const userByIdStmt = sqlite.prepare(
-  `SELECT id, username, is_admin, is_verified FROM instagib_users WHERE id = ?`,
+  `SELECT id, username, is_admin, is_verified, is_guest FROM instagib_users WHERE id = ?`,
 );
 const accountByLowerStmt = sqlite.prepare(
-  `SELECT id, username, is_admin, is_verified FROM instagib_users WHERE username_lower = ?`,
+  `SELECT id, username, is_admin, is_verified, is_guest FROM instagib_users WHERE username_lower = ?`,
 );
 export const SESSION_MAX_AGE = 30 * 24 * 60 * 60_000;
 const sessionHash = (token: string): string => createHash('sha256').update(token).digest('hex');
@@ -1392,20 +1549,37 @@ if (!sessionCols.some((c) => c.name === 'token_hashed')) {
 const insertSessionStmt = sqlite.prepare(
   `INSERT INTO instagib_sessions (token, user_id, created_at, token_hashed) VALUES (?, ?, ?, 1)`,
 );
-const sessionStmt = sqlite.prepare(`SELECT user_id FROM instagib_sessions WHERE token = ? AND created_at > ?`);
+const sessionStmt = sqlite.prepare(
+  `SELECT s.user_id AS id, s.created_at, u.is_guest AS guest
+     FROM instagib_sessions s JOIN instagib_users u ON u.id = s.user_id
+    WHERE s.token = ? AND s.created_at > ?`,
+);
+const renewSessionStmt = sqlite.prepare('UPDATE instagib_sessions SET created_at = ? WHERE token = ?');
 const deleteSessionStmt = sqlite.prepare(`DELETE FROM instagib_sessions WHERE token = ?`);
-const pruneSessions = sqlite.prepare('DELETE FROM instagib_sessions WHERE created_at <= ?');
-pruneSessions.run(Date.now() - SESSION_MAX_AGE);
-setInterval(() => pruneSessions.run(Date.now() - SESSION_MAX_AGE), 60 * 60_000).unref();
+const pruneSessions = sqlite.prepare('DELETE FROM instagib_sessions WHERE created_at <= ? RETURNING token').pluck();
+pruneSessions.all(Date.now() - SESSION_MAX_AGE);
+setInterval(guardTimer('prune sessions', () => over(pruneSessions.all(Date.now() - SESSION_MAX_AGE) as string[])), 60 * 60_000).unref();
+
+// A connection of the game outlasts the request it came with, so it has to hear when its
+// session ends. It knows it by this key, which is what the table holds, never the cookie.
+export const sessionKey = (token: string): string => sessionHash(token);
+const livesStmt = sqlite.prepare('SELECT 1 FROM instagib_sessions WHERE token = ?');
+export const sessionLives = (key: string): boolean => !!livesStmt.get(key);
+const listening = new Set<(key: string, now?: string) => void>();
+// `now`: it goes on under this key (a guest has signed up).
+export const onSessionOver = (fn: (key: string, now?: string) => void): void => { listening.add(fn); };
+function over(keys: readonly string[], now?: string): void {
+  for (const key of keys) for (const fn of listening) fn(key, now);
+}
 const setVerifiedStmt = sqlite.prepare(`UPDATE instagib_users SET is_verified = @v WHERE id = @id`);
 const setAdminStmt = sqlite.prepare(`UPDATE instagib_users SET is_admin = @v WHERE id = @id`);
 
 export type UserRow = { id: string; username: string; pw_hash: string; pw_salt: string };
 // Public account info (no secrets) — id, name, and moderation flags.
-export type AccountInfo = { id: string; username: string; isAdmin: boolean; isVerified: boolean };
-type FlagsRow = { id: string; username: string; is_admin: number; is_verified: number };
+export type AccountInfo = { id: string; username: string; isAdmin: boolean; isVerified: boolean; isGuest: boolean };
+type FlagsRow = { id: string; username: string; is_admin: number; is_verified: number; is_guest: number };
 const toAccountInfo = (r: FlagsRow | undefined): AccountInfo | undefined =>
-  r ? { id: r.id, username: r.username, isAdmin: !!r.is_admin, isVerified: !!r.is_verified } : undefined;
+  r ? { id: r.id, username: r.username, isAdmin: !!r.is_admin, isVerified: !!r.is_verified, isGuest: !!r.is_guest } : undefined;
 
 export function createUser(u: {
   id: string;
@@ -1415,8 +1589,10 @@ export function createUser(u: {
   pwSalt: string;
   email: string | null;
   createdAt: number;
+  isGuest?: boolean;
 }): void {
-  insertUserStmt.run(u);
+  const { isGuest, ...row } = u;
+  insertUserStmt.run({ ...row, guest: isGuest ? 1 : 0 });
   // Starter bundle (credits + free rolls by level 1) — the same one-time
   // onboarding existing accounts got at the v3 reset. Never blocks registration.
   try {
@@ -1428,6 +1604,10 @@ export function createUser(u: {
 export function findUserByName(usernameLower: string): UserRow | undefined {
   return userByLowerStmt.get(usernameLower) as UserRow | undefined;
 }
+// '' = none: signed up through Wavedash.
+const passwordStmt = sqlite.prepare(`SELECT pw_hash, pw_salt FROM instagib_users WHERE id = ? AND pw_hash <> ''`);
+export const passwordOf = (id: string): Pick<UserRow, 'pw_hash' | 'pw_salt'> | undefined => passwordStmt.get(id) as UserRow | undefined;
+export const hasPassword = (id: string): boolean => !!passwordOf(id);
 export function findUserById(id: string): AccountInfo | undefined {
   return toAccountInfo(userByIdStmt.get(id) as FlagsRow | undefined);
 }
@@ -1474,21 +1654,44 @@ export function syncAdminsFromEnv(usernamesLower: string[]): number {
   return changes;
 }
 export function createSession(token: string, userId: string, now: number): void {
-  sqlite.transaction(() => {
+  over(sqlite.transaction(() => {
     insertSessionStmt.run(sessionHash(token), userId, now);
-    sqlite.prepare(`DELETE FROM instagib_sessions WHERE user_id = ? AND token NOT IN
-      (SELECT token FROM instagib_sessions WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 8)`).run(userId, userId);
-  })();
+    return sqlite.prepare(`DELETE FROM instagib_sessions WHERE user_id = ? AND token NOT IN
+      (SELECT token FROM instagib_sessions WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 8) RETURNING token`).pluck().all(userId, userId) as string[];
+  })());
 }
-// Resolve a session token to its account id ('' if missing/unknown). This is the
-// progression identity used by the stats API and the game WS.
+// The same person in the same browser, with a new cookie.
+export function renameSession(from: string, token: string, userId: string, now: number): void {
+  const had = deleteSessionStmt.run(sessionHash(from)).changes > 0; // first, or it might be the oldest of too many
+  createSession(token, userId, now);
+  if (had) over([sessionHash(from)], sessionHash(token));
+}
+// Who a session belongs to: a registered account, a guest who owns something
+// (see guests.ts), or nobody (id '', which counts as a guest).
+export type Owner = { id: string; guest: boolean };
+// Being deleted at this moment (server/account-delete.ts): already nobody's.
+const leaving = new Set<string>();
+export function lockOut(id: string, on: boolean): void {
+  if (on) leaving.add(id);
+  else leaving.delete(id);
+}
+export function ownerFromSession(token: string): Owner {
+  const row = /^[A-Za-z0-9_-]{43}$/.test(token)
+    ? (sessionStmt.get(sessionHash(token), Date.now() - SESSION_MAX_AGE) as { id: string; guest: number } | undefined)
+    : undefined;
+  return row && !leaving.has(row.id) ? { id: row.id, guest: !!row.guest } : { id: '', guest: true };
+}
+// The registered account behind a session, '' for anybody else.
 export function userIdFromSession(token: string): string {
-  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return '';
-  const row = sessionStmt.get(sessionHash(token), Date.now() - SESSION_MAX_AGE) as { user_id: string } | undefined;
-  return row?.user_id ?? '';
+  const owner = ownerFromSession(token);
+  return owner.guest ? '' : owner.id;
+}
+// A guest's session is all they have: every visit starts its 30 days again.
+export function renewSession(token: string, now: number): void {
+  renewSessionStmt.run(now, sessionHash(token));
 }
 export function deleteSession(token: string): void {
-  deleteSessionStmt.run(sessionHash(token));
+  if (deleteSessionStmt.run(sessionHash(token)).changes > 0) over([sessionHash(token)]);
 }
 
 // ── Admin metrics (dashboard) ────────────────────────────────────────────────
@@ -1509,7 +1712,7 @@ function dayIndexToISO(d: number): string {
   return new Date(d * DAY_MS).toISOString().slice(0, 10);
 }
 
-const mAccountsTotal = sqlite.prepare(`SELECT COUNT(*) AS n FROM instagib_users`);
+const mAccountsTotal = sqlite.prepare(`SELECT COUNT(*) AS n FROM instagib_users WHERE is_guest = 0`);
 const mPlayersWithGames = sqlite.prepare(`SELECT COUNT(*) AS n FROM instagib_stats WHERE total_games > 0`);
 const mMatchesTotal = sqlite.prepare(`SELECT COUNT(*) AS n FROM instagib_audit WHERE event = 'match'`);
 // Offline/practice matches serialize "offline":true into the detail JSON; the
@@ -1535,7 +1738,7 @@ const mWinActive = sqlite.prepare(
   `SELECT COUNT(DISTINCT actor_id) AS n FROM instagib_audit
      WHERE event IN ('match','login') AND actor_id <> '' AND ts >= ?`,
 );
-const mWinNewAccounts = sqlite.prepare(`SELECT COUNT(*) AS n FROM instagib_users WHERE created_at >= ?`);
+const mWinNewAccounts = sqlite.prepare(`SELECT COUNT(*) AS n FROM instagib_users WHERE is_guest = 0 AND created_at >= ?`);
 const mWinLogins = sqlite.prepare(`SELECT COUNT(*) AS n FROM instagib_audit WHERE event = 'login' AND ts >= ?`);
 
 export type MetricsWindow = {
@@ -1603,7 +1806,7 @@ const mTsActive = sqlite.prepare(
 );
 const mTsRegs = sqlite.prepare(
   `SELECT CAST(created_at/${DAY_MS} AS INTEGER) AS d, COUNT(*) AS n
-     FROM instagib_users WHERE created_at >= ? GROUP BY d`,
+     FROM instagib_users WHERE is_guest = 0 AND created_at >= ? GROUP BY d`,
 );
 
 export type DayPoint = {
@@ -1658,7 +1861,7 @@ const mRetention = sqlite.prepare(`
               AND a.ts >= u.created_at + ${DAY_MS} AND a.ts < u.created_at + 8*${DAY_MS}
          ) THEN 1 ELSE 0 END) AS d7
     FROM instagib_users u
-   WHERE u.created_at >= ?
+   WHERE u.is_guest = 0 AND u.created_at >= ?
    GROUP BY d ORDER BY d`);
 
 export type RetentionCohort = { date: string; size: number; d1: number; d7: number };
@@ -1830,39 +2033,67 @@ CREATE TABLE IF NOT EXISTS instagib_ranked (
   updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_ranked_rating ON instagib_ranked(rating);
+-- What came of the seasons that are over (server/ranked-season.ts).
+CREATE TABLE IF NOT EXISTS instagib_ranked_seasons (
+  player_id TEXT NOT NULL,
+  season    INTEGER NOT NULL,
+  rating    INTEGER NOT NULL, -- at the end
+  best      INTEGER NOT NULL,
+  games     INTEGER NOT NULL,
+  ended_at  INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ranked_seasons ON instagib_ranked_seasons(player_id, season);
 `);
+const rankedCols = new Set((sqlite.prepare('PRAGMA table_info(instagib_ranked)').all() as { name: string }[]).map((r) => r.name));
+// Whoever is on the ladder already is in the season of this very start, so it moves nobody
+// (tests/ranked-first-start.test.ts). Their matches count for its title from here on.
+for (const [name, start] of [['season', CURRENT_SEASON], ['season_games', 0], ['back_games', 0]] as const) {
+  if (!rankedCols.has(name)) sqlite.exec(`ALTER TABLE instagib_ranked ADD COLUMN ${name} INTEGER NOT NULL DEFAULT ${start}`);
+}
 
 export const RANKED_BASE_RATING = 1000;
-export const RANKED_PLACEMENT_GAMES = 5; // below this, rating shows as "provisional"
+export const RANKED_PLACEMENT_GAMES = PLACEMENT_GAMES; // below this, the rating is "provisional" and nobody sees it
 
-// Classic Elo K-factor: volatile while provisional, calmer once established, and
-// smallest at the top so elite ratings don't swing on a single game.
-function kFactor(games: number, rating: number): number {
-  if (games < 10) return 40;
-  if (rating >= 2100) return 16;
-  return 24;
+// Elo's K, the most one match can move somebody: big steps in placement, calmer once
+// established, and smallest at the top so elite ratings don't swing on a single game.
+// Against somebody still in placement it is half: their rating says little yet. After a
+// month away the first three matches move more too, because so may the player have.
+const PLACEMENT_STEPS = [160, 120, 90, 70, 50];
+const BACK_STEPS = [80, 65, 50];
+const AWAY_MS = 30 * 86_400_000;
+const backGames = (r: RankedRow, now: number): number =>
+  r.games >= RANKED_PLACEMENT_GAMES && now - r.updated_at > AWAY_MS ? BACK_STEPS.length : r.back_games;
+function kFactor(me: RankedRow, other: RankedRow, now: number): number {
+  if (me.games < RANKED_PLACEMENT_GAMES) return PLACEMENT_STEPS[me.games];
+  const back = backGames(me, now);
+  const k = back > 0 ? BACK_STEPS[BACK_STEPS.length - back] : me.games < 10 ? 40 : me.rating >= 2100 ? 16 : 24;
+  return other.games < RANKED_PLACEMENT_GAMES ? k / 2 : k;
 }
 
 const rankedRowStmt = sqlite.prepare(`SELECT * FROM instagib_ranked WHERE player_id = ?`);
 const rankedEnsureStmt = sqlite.prepare(`
-  INSERT OR IGNORE INTO instagib_ranked (player_id, user_name, rating, peak, created_at, updated_at)
-  VALUES (@playerId, @userName, ${RANKED_BASE_RATING}, ${RANKED_BASE_RATING}, @now, @now)`);
+  INSERT OR IGNORE INTO instagib_ranked (player_id, user_name, rating, peak, season, created_at, updated_at)
+  VALUES (@playerId, @userName, ${RANKED_BASE_RATING}, ${RANKED_BASE_RATING}, ${CURRENT_SEASON}, @now, @now)`);
 const rankedUpdateStmt = sqlite.prepare(`
   UPDATE instagib_ranked
-     SET user_name = @userName, rating = @rating, peak = max(peak, @rating),
-         games = games + 1, wins = wins + @win, losses = losses + @loss,
-         streak = @streak, updated_at = @now
+     SET user_name = @userName, rating = @rating,
+         peak = CASE WHEN games < ${RANKED_PLACEMENT_GAMES} THEN @rating ELSE max(peak, @rating) END,
+         games = games + 1, season_games = season_games + 1, wins = wins + @win, losses = losses + @loss,
+         streak = @streak, back_games = @back, updated_at = @now
    WHERE player_id = @playerId`);
 const rankedRankStmt = sqlite.prepare(
-  `SELECT COUNT(*) AS n FROM instagib_ranked WHERE games > 0 AND rating > ?`,
+  `SELECT COUNT(*) AS n FROM instagib_ranked WHERE games >= ${RANKED_PLACEMENT_GAMES} AND rating > ? AND ${LISTED}`,
 );
+const rankAt = (rating: number): number => num(rankedRankStmt.get(rating)) + 1;
 
 type RankedRow = {
   player_id: string;
   user_name: string;
   rating: number;
-  peak: number;
+  peak: number; // the best of this season, once placed
   games: number;
+  season_games: number;
+  back_games: number; // of the first three after a month away: how many are left
   wins: number;
   losses: number;
   streak: number;
@@ -1879,7 +2110,7 @@ export type RankedProfile = {
   wins: number;
   losses: number;
   streak: number;
-  rank: number; // ladder position (1 = top); 0 if unranked (no games)
+  rank: number; // ladder position (1 = top); 0 until placed
   provisional: boolean;
 };
 
@@ -1893,7 +2124,7 @@ function toRankedProfile(r: RankedRow): RankedProfile {
     wins: r.wins,
     losses: r.losses,
     streak: r.streak,
-    rank: r.games > 0 ? num(rankedRankStmt.get(r.rating)) + 1 : 0,
+    rank: r.games >= RANKED_PLACEMENT_GAMES && !offBoards.get(r.player_id) ? rankAt(r.rating) : 0,
     provisional: r.games < RANKED_PLACEMENT_GAMES,
   };
 }
@@ -1912,13 +2143,18 @@ export function getRankedRating(playerId: string): number {
   return r?.rating ?? RANKED_BASE_RATING;
 }
 
-export type RankedResult = {
-  winner: { id: string; userName: string; rating: number; delta: number; rank: number };
-  loser: { id: string; userName: string; rating: number; delta: number; rank: number };
+type RankedSide = {
+  id: string; userName: string; rating: number; delta: number; rank: number;
+  placement?: { n: number; of: number }; // this was a placement match, the n-th
 };
+export type RankedResult = { winner: RankedSide; loser: RankedSide };
+const placementOf = (before: RankedRow): Pick<RankedSide, 'placement'> =>
+  before.games < RANKED_PLACEMENT_GAMES ? { placement: { n: before.games + 1, of: RANKED_PLACEMENT_GAMES } } : {};
 
-// Apply a ranked 1v1 result (server-authoritative). Symmetric Elo: the winner
-// gains what the loser sheds, scaled by the upset. `weight` (0..1) damps the
+const rankAfter = (before: RankedRow, rating: number): number => (before.games + 1 >= RANKED_PLACEMENT_GAMES && !offBoards.get(before.player_id) ? rankAt(rating) : 0);
+
+// Apply a ranked 1v1 result (server-authoritative). Elo: each moves by their own
+// step, scaled by the upset. `weight` (0..1) damps the
 // rating change for a repeat opponent (anti match-fixing — see endRankedMatch);
 // at weight 1 it's a normal full-value game. Both rows are created on demand,
 // floored at 100 so a rating can't go negative. Synchronous + single-threaded,
@@ -1938,8 +2174,8 @@ export function recordRankedResult(
   const w = rankedRowStmt.get(winnerId) as RankedRow;
   const l = rankedRowStmt.get(loserId) as RankedRow;
   const expectedW = 1 / (1 + 10 ** ((l.rating - w.rating) / 400));
-  const dW = Math.round(kFactor(w.games, w.rating) * (1 - expectedW) * w8);
-  const dL = Math.round(kFactor(l.games, l.rating) * (0 - (1 - expectedW)) * w8);
+  const dW = Math.round(kFactor(w, l, now) * (1 - expectedW) * w8);
+  const dL = Math.round(kFactor(l, w, now) * (0 - (1 - expectedW)) * w8);
   const newW = Math.max(100, w.rating + dW);
   const newL = Math.max(100, l.rating + dL);
   rankedUpdateStmt.run({
@@ -1949,6 +2185,7 @@ export function recordRankedResult(
     win: 1,
     loss: 0,
     streak: w.streak >= 0 ? w.streak + 1 : 1,
+    back: Math.max(0, backGames(w, now) - 1),
     now,
   });
   rankedUpdateStmt.run({
@@ -1958,6 +2195,7 @@ export function recordRankedResult(
     win: 0,
     loss: 1,
     streak: l.streak <= 0 ? l.streak - 1 : -1,
+    back: Math.max(0, backGames(l, now) - 1),
     now,
   });
   logEvent({
@@ -1969,13 +2207,13 @@ export function recordRankedResult(
     now,
   });
   return {
-    winner: { id: winnerId, userName: winnerName, rating: newW, delta: newW - w.rating, rank: num(rankedRankStmt.get(newW)) + 1 },
-    loser: { id: loserId, userName: loserName, rating: newL, delta: newL - l.rating, rank: num(rankedRankStmt.get(newL)) + 1 },
+    winner: { id: winnerId, userName: winnerName, rating: newW, delta: newW - w.rating, rank: rankAfter(w, newW), ...placementOf(w) },
+    loser: { id: loserId, userName: loserName, rating: newL, delta: newL - l.rating, rank: rankAfter(l, newL), ...placementOf(l) },
   };
 }
 
 const rankedLeaderboardStmt = sqlite.prepare(
-  `SELECT * FROM instagib_ranked WHERE games > 0 ORDER BY rating DESC, wins DESC LIMIT ?`,
+  `SELECT * FROM instagib_ranked WHERE games >= ${RANKED_PLACEMENT_GAMES} AND ${LISTED} ORDER BY rating DESC, wins DESC LIMIT ?`,
 );
 export type RankedLeaderEntry = {
   id: string;
@@ -2019,322 +2257,12 @@ export function getRankedLeaderboard(limit: number): RankedLeaderEntry[] {
   return base;
 }
 
-// ── Weekly Challenge ─────────────────────────────────────────────────────────
-// A weekly leaderboard for the solo SPEEDRUN challenge (8p FFA vs easy bots).
-// SPEEDRUN order: anyone who beat the bots to the cap (best_time_ms > 0) ranks
-// above anyone who didn't, fastest WIN first; non-winners then rank by most kills
-// (best_kills). Account-only and SEPARATE from career stats — it never touches
-// K/D. The match is offline (vs bots) so scores are client-reported + clamped
-// (best-effort, like career stats); the stakes are a cosmetic weekly board, and
-// each board-defining run also stores a rewatchable replay (instagib_weekly_replay).
-sqlite.exec(`
-CREATE TABLE IF NOT EXISTS instagib_weekly_challenge (
-  player_id    TEXT NOT NULL,
-  week_key     TEXT NOT NULL,
-  user_name    TEXT NOT NULL,
-  best_kills   INTEGER NOT NULL DEFAULT 0,
-  best_time_ms INTEGER NOT NULL DEFAULT 0,  -- fastest winning run (0 = never won)
-  runs         INTEGER NOT NULL DEFAULT 0,
-  updated_at   INTEGER NOT NULL,
-  PRIMARY KEY (player_id, week_key)
-);
-CREATE INDEX IF NOT EXISTS idx_weekly_challenge ON instagib_weekly_challenge(week_key, best_kills);
-`);
-
-const wcRowStmt = sqlite.prepare(
-  `SELECT * FROM instagib_weekly_challenge WHERE player_id = ? AND week_key = ?`,
-);
-const wcEnsureStmt = sqlite.prepare(`
-  INSERT OR IGNORE INTO instagib_weekly_challenge (player_id, week_key, user_name, updated_at)
-  VALUES (@playerId, @weekKey, @userName, @now)`);
-const wcUpdateStmt = sqlite.prepare(`
-  UPDATE instagib_weekly_challenge
-     SET user_name = @userName, best_kills = @bestKills, best_time_ms = @bestTimeMs,
-         runs = runs + 1, updated_at = @now
-   WHERE player_id = @playerId AND week_key = @weekKey`);
-// SPEEDRUN order: anyone who beat the bots (best_time_ms > 0) ranks above anyone
-// who didn't, fastest win first; non-winners then rank by most kills. Recency
-// breaks any remaining tie.
-const WC_ORDER = `ORDER BY
-  (CASE WHEN best_time_ms > 0 THEN 0 ELSE 1 END) ASC,
-  (CASE WHEN best_time_ms > 0 THEN best_time_ms ELSE 9.0e18 END) ASC,
-  best_kills DESC,
-  updated_at ASC`;
-const wcLeaderboardStmt = sqlite.prepare(
-  `SELECT * FROM instagib_weekly_challenge WHERE week_key = ? ${WC_ORDER} LIMIT ?`,
-);
-// Count entries strictly ahead of (@timeMs, @kills): every winner beats a
-// non-winner; among winners the faster one beats; among non-winners more kills
-// beats. @timeMs <= 0 means the caller is a non-winner.
-const wcRankStmt = sqlite.prepare(`
-  SELECT COUNT(*) AS n FROM instagib_weekly_challenge
-   WHERE week_key = @weekKey AND (
-     (best_time_ms > 0 AND (@timeMs <= 0 OR best_time_ms < @timeMs))
-     OR
-     (best_time_ms = 0 AND @timeMs <= 0 AND best_kills > @kills)
-   )`);
-
-// ── Weekly-challenge REPLAYS ─────────────────────────────────────────────────
-// The full recorded run for a player's board-defining run, so anyone can rewatch
-// it (transparency / anti-cheat). One row per (player, week); overwritten when a
-// player sets a new board-defining run. The blob is the gzipped replay-codec
-// binary. Storage is bounded by pruning every week but the current one on write.
-sqlite.exec(`
-CREATE TABLE IF NOT EXISTS instagib_weekly_replay (
-  player_id   TEXT NOT NULL,
-  week_key    TEXT NOT NULL,
-  data        BLOB NOT NULL,       -- gzipped replay-codec binary
-  raw_bytes   INTEGER NOT NULL,    -- uncompressed size
-  duration_ms INTEGER NOT NULL,
-  kills       INTEGER NOT NULL,
-  won         INTEGER NOT NULL,
-  created_at  INTEGER NOT NULL,
-  PRIMARY KEY (player_id, week_key)
-);
-CREATE INDEX IF NOT EXISTS idx_weekly_replay_week ON instagib_weekly_replay(week_key);
-`);
-
-const wrUpsertStmt = sqlite.prepare(`
-  INSERT INTO instagib_weekly_replay
-    (player_id, week_key, data, raw_bytes, duration_ms, kills, won, created_at)
-  VALUES (@playerId, @weekKey, @data, @rawBytes, @durationMs, @kills, @won, @createdAt)
-  ON CONFLICT(player_id, week_key) DO UPDATE SET
-    data = @data, raw_bytes = @rawBytes, duration_ms = @durationMs,
-    kills = @kills, won = @won, created_at = @createdAt`);
-const wrGetStmt = sqlite.prepare(
-  `SELECT data, raw_bytes, duration_ms, kills, won FROM instagib_weekly_replay
-    WHERE player_id = ? AND week_key = ?`,
-);
-const wrPruneStmt = sqlite.prepare(`DELETE FROM instagib_weekly_replay WHERE week_key != ?`);
-const wrWeekPlayersStmt = sqlite.prepare(
-  `SELECT player_id FROM instagib_weekly_replay WHERE week_key = ?`,
-);
-
-// Store (gzip) a player's board-defining run for the week, overwriting any prior
-// one, and prune replays from previous weeks (keeps the table ~one week deep).
-export function storeWeeklyReplay(
-  playerId: string,
-  raw: Uint8Array,
-  meta: { durationMs: number; kills: number; won: boolean },
-  now: number = Date.now(),
-): void {
-  if (!playerId || raw.length === 0) return;
-  const wk = challengeWeekKey(now);
-  const gz = zlib.gzipSync(Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength));
-  wrUpsertStmt.run({
-    playerId,
-    weekKey: wk,
-    data: gz,
-    rawBytes: raw.length,
-    durationMs: Math.max(0, Math.floor(meta.durationMs)),
-    kills: Math.max(0, Math.floor(meta.kills)),
-    won: meta.won ? 1 : 0,
-    createdAt: now,
-  });
-  wrPruneStmt.run(wk);
-}
-
-// Fetch a player's stored run for the week as the on-disk GZIP blob (no server
-// gunzip — the endpoint serves it with Content-Encoding: gzip and the client
-// inflates, or gunzips it itself for a non-gzip client). Returns null if absent.
-export function getWeeklyReplayGz(
-  playerId: string,
-  now: number = Date.now(),
-): { gz: Buffer; durationMs: number; kills: number; won: boolean } | null {
-  if (!playerId) return null;
-  const row = wrGetStmt.get(playerId, challengeWeekKey(now)) as
-    | { data: Buffer; raw_bytes: number; duration_ms: number; kills: number; won: number }
-    | undefined;
-  if (!row) return null;
-  try {
-    return {
-      gz: row.data,
-      durationMs: row.duration_ms,
-      kills: row.kills,
-      won: !!row.won,
-    };
-  } catch {
-    return null;
-  }
-}
-
-// Player ids with a stored replay this week (for the leaderboard's Watch flag).
-function weeklyReplayPlayerIds(weekKeyStr: string): Set<string> {
-  const rows = wrWeekPlayersStmt.all(weekKeyStr) as { player_id: string }[];
-  return new Set(rows.map((r) => r.player_id));
-}
-
-// Headline weekly-challenge participation for the metrics/analytics API.
-const wcStatsStmt = sqlite.prepare(`
-  SELECT COUNT(*) AS participants,
-         COALESCE(SUM(runs), 0) AS runs,
-         COALESCE(SUM(CASE WHEN best_time_ms > 0 THEN 1 ELSE 0 END), 0) AS winners,
-         MIN(CASE WHEN best_time_ms > 0 THEN best_time_ms END) AS best_time_ms,
-         COALESCE(MAX(best_kills), 0) AS top_kills
-    FROM instagib_weekly_challenge WHERE week_key = ?`);
-const wrStatsStmt = sqlite.prepare(
-  `SELECT COUNT(*) AS n, COALESCE(SUM(raw_bytes), 0) AS bytes FROM instagib_weekly_replay WHERE week_key = ?`,
-);
-
-export type WeeklyChallengeStats = {
-  week: string;
-  participants: number;
-  runs: number;
-  winners: number;
-  bestTimeMs: number; // fastest winning clear this week (0 = no winner yet)
-  topKills: number;
-  replaysStored: number;
-  replayBytes: number; // total uncompressed replay bytes recorded this week
-};
-
-export function getWeeklyChallengeStats(now: number = Date.now()): WeeklyChallengeStats {
-  const wk = challengeWeekKey(now);
-  const s = wcStatsStmt.get(wk) as {
-    participants: number; runs: number; winners: number; best_time_ms: number | null; top_kills: number;
-  };
-  const r = wrStatsStmt.get(wk) as { n: number; bytes: number };
-  return {
-    week: wk,
-    participants: s.participants,
-    runs: s.runs,
-    winners: s.winners,
-    bestTimeMs: s.best_time_ms ?? 0,
-    topKills: s.top_kills,
-    replaysStored: r.n,
-    replayBytes: r.bytes,
-  };
-}
-
-type WcRow = {
-  player_id: string;
-  week_key: string;
-  user_name: string;
-  best_kills: number;
-  best_time_ms: number;
-  runs: number;
-  updated_at: number;
-};
-
-export type WeeklyChallengeEntry = {
-  id: string;
-  userName: string;
-  kills: number;
-  timeMs: number; // best winning time, 0 = never beat the bots
-  won: boolean;
-  runs: number;
-  admin: boolean;
-  verified: boolean;
-  hasReplay: boolean; // a rewatchable run is stored for this player this week
-};
-export type WeeklyChallengeMe = WeeklyChallengeEntry & { rank: number };
-
-// Record a challenge run, keeping the player's BEST for the week: the fastest
-// WINNING time (the speedrun), plus most kills (the fallback for runs that never
-// beat the bots). Account-only. Also reports whether THIS run is now the player's
-// board-defining run — if so the caller should store its replay (so the stored
-// replay always matches the row shown on the leaderboard).
-export function recordWeeklyChallenge(
-  playerId: string,
-  userName: string,
-  kills: number,
-  won: boolean,
-  timeMs: number,
-  now: number = Date.now(),
-): { me: WeeklyChallengeMe; acceptReplay: boolean } | null {
-  if (!playerId) return null;
-  const wk = challengeWeekKey(now);
-  wcEnsureStmt.run({ playerId, weekKey: wk, userName, now });
-  const cur = wcRowStmt.get(playerId, wk) as WcRow;
-  const isWin = won && timeMs > 0;
-  const bestKills = Math.max(cur.best_kills, kills);
-  const bestTimeMs = isWin
-    ? cur.best_time_ms > 0
-      ? Math.min(cur.best_time_ms, timeMs)
-      : timeMs
-    : cur.best_time_ms;
-  wcUpdateStmt.run({ playerId, weekKey: wk, userName, bestKills, bestTimeMs, now });
-  const rank =
-    num(wcRankStmt.get({ weekKey: wk, kills: bestKills, timeMs: bestTimeMs })) + 1;
-  // The board shows a player's fastest win if they've ever won, else their
-  // most-kills loss. This run becomes the defining run when it's a new best win,
-  // or — for a player who has never won — a new best-kills loss.
-  const neverWonBefore = cur.best_time_ms === 0;
-  const isNewBestWin = isWin && (cur.best_time_ms === 0 || timeMs < cur.best_time_ms);
-  const isNewBestKillsLoss = !isWin && neverWonBefore && kills > cur.best_kills;
-  const acceptReplay = isNewBestWin || isNewBestKillsLoss;
-  return {
-    me: {
-      id: playerId,
-      userName,
-      kills: bestKills,
-      timeMs: bestTimeMs,
-      won: bestTimeMs > 0,
-      runs: cur.runs + 1,
-      rank,
-      admin: false,
-      verified: false,
-      hasReplay: false,
-    },
-    acceptReplay,
-  };
-}
-
-function toWcEntry(r: WcRow): WeeklyChallengeEntry {
-  return {
-    id: r.player_id,
-    userName: r.user_name,
-    kills: r.best_kills,
-    timeMs: r.best_time_ms,
-    won: r.best_time_ms > 0,
-    runs: r.runs,
-    admin: false,
-    verified: false,
-    hasReplay: false,
-  };
-}
-
-export function getWeeklyChallengeLeaderboard(
-  limit: number,
-  now: number = Date.now(),
-): WeeklyChallengeEntry[] {
-  const n = Math.max(1, Math.min(100, Math.floor(limit)));
-  const wk = challengeWeekKey(now);
-  const rows = wcLeaderboardStmt.all(wk, n) as WcRow[];
-  const base = rows.map(toWcEntry);
-  if (base.length) {
-    const ph = base.map(() => '?').join(',');
-    const flags = sqlite
-      .prepare(`SELECT id, is_admin, is_verified FROM instagib_users WHERE id IN (${ph})`)
-      .all(...base.map((e) => e.id)) as { id: string; is_admin: number; is_verified: number }[];
-    const byId = new Map(flags.map((f) => [f.id, f]));
-    const withReplay = weeklyReplayPlayerIds(wk);
-    for (const e of base) {
-      const f = byId.get(e.id);
-      if (f) {
-        e.admin = !!f.is_admin;
-        e.verified = !!f.is_verified;
-      }
-      e.hasReplay = withReplay.has(e.id);
-    }
-  }
-  return base;
-}
-
-export function getWeeklyChallengeMe(
-  playerId: string,
-  now: number = Date.now(),
-): WeeklyChallengeMe | null {
-  if (!playerId) return null;
-  const wk = challengeWeekKey(now);
-  const r = wcRowStmt.get(playerId, wk) as WcRow | undefined;
-  if (!r) return null;
-  const rank =
-    num(wcRankStmt.get({ weekKey: wk, kills: r.best_kills, timeMs: r.best_time_ms })) + 1;
-  const entry = toWcEntry(r);
-  entry.hasReplay = weeklyReplayPlayerIds(wk).has(playerId);
-  return { ...entry, rank };
-}
-
 // Economy v3: tables + the one-time reset/onboarding migration (idempotent). Last, so
 // every table/statement above exists first.
 initEconomy({ logEvent, isAdmin: isAdminId });
+settleMovedRoad();
+sendReleaseLetter();
+catchUpAchievements();
+settleDueItems();
+catchUpShelf();
+firstWave();

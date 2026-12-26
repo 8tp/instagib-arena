@@ -91,3 +91,22 @@ export function isReservedName(name: string): boolean {
   const l = name.trim().toLowerCase();
   return RESERVED.has(l) || l.startsWith('guest');
 }
+
+// ── Names that need a person's eyes ──────────────────────────────────────────
+// Nothing is refused here: staff see the name in their queue. So these may be
+// short and wrong now and then ("dick" in "Dickens").
+const SHORT = [
+  'ass', 'anal', 'anus', 'arse', 'boob', 'cock', 'cum', 'dick', 'fag', 'hoe', 'jew', 'kys', 'milf', 'nig', 'nude', 'orgy', 'penis', 'piss', 'porn', 'sex', 'shoot', 'slave',
+  'suicide', 'tits', 'vagina', 'xxx', 'heil', 'isis', 'reich', 'epstein', 'terrorist',
+];
+const OFFICIAL = ['admin', 'moderator', 'staff', 'support', 'official', 'instagib', 'owner', 'developer', 'system'];
+// Three letters only as a word of their own ("big_ass", "SexGod"), longer ones anywhere.
+const wordsOf = (name: string): string[] => name.replace(/([a-z])([A-Z])/g, '$1 $2').split(/[^a-zA-Z0-9]+|(?<=\d)(?=[A-Z])/).map(canon).filter(Boolean);
+
+export function nameDoubt(name: string, staff: readonly string[] = []): 'staff' | 'word' | null {
+  const n = canon(name), sq = squeeze(n);
+  const like = (s: string): boolean => sq === squeeze(canon(s)) && canon(s).length >= 3;
+  if (OFFICIAL.some((w) => n.includes(w)) || staff.some((s) => s !== name.toLowerCase() && like(s))) return 'staff';
+  const words = wordsOf(name);
+  return SHORT.some((w) => (w.length > 3 ? n.includes(w) || sq.includes(w) : words.includes(w))) ? 'word' : null;
+}

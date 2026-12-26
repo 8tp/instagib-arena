@@ -59,7 +59,7 @@ export type OscDef = {
   fade?: number;
 };
 
-export type PropKind = 'glyphL' | 'ggSign' | 'mic' | 'teacup' | 'saucer';
+export type PropKind = 'glyphL' | 'ggSign' | 'mic' | 'teacup' | 'saucer' | 'broom';
 
 export type PropKeyDef = {
   t: number;
@@ -85,7 +85,11 @@ export type ClipDef = {
   loop: boolean;
   keys: KeyDef[];
   osc?: OscDef[];
-  gun?: boolean; // the clip shows the railgun in hand
+  legs?: boolean; // the legs go on standing and walking as they do (locomotion.ts); key no feet
+  seat?: boolean; // from one of these to another without getting up in between
+  gun?: boolean; // the clip shows the railgun in hand; hR and oR then place the gun
+  // The front hand carries it too: reaches for it, has it, lets go, is away (s).
+  both?: readonly [number, number, number, number];
   props?: PropDef[];
 };
 
@@ -117,7 +121,10 @@ export type ClipProp = {
 export type Clip = {
   duration: number;
   loop: boolean;
+  legs: boolean;
+  seat: boolean;
   gun: boolean;
+  both: ClipDef['both'];
   channels: Channel[];
   osc: Osc[];
   props: ClipProp[];
@@ -201,7 +208,10 @@ export function compileClip(def: ClipDef): Clip {
   return {
     duration: def.duration,
     loop: def.loop,
+    legs: !!def.legs,
+    seat: !!def.seat,
     gun: !!def.gun,
+    both: def.both,
     channels: [...map.values()],
     osc: (def.osc ?? []).map((o) => ({
       ...o,

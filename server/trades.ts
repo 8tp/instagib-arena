@@ -1,11 +1,14 @@
 // Direct trade offers (docs/economy.md §5). Offers are immutable; accept
 // re-validates every item + credit and swaps atomically; offers expire after 48 h.
 
+import { nameOf } from './gone';
 import { sqlite } from './sqlite';
 import { containsProfanity } from './profanity';
 import { levelForXp } from '../src/game/progression';
-import { TRADE, type ItemInstanceWire } from '../src/game/items/types';
-import { addCredits, audit, econState, ensureOnboarded, getItemRow, itemEvent, q, toWire, unequipUids } from './economy';
+import { TIER_META, TRADE, type ItemInstanceWire } from '../src/game/items/types';
+import { addCredits, audit, econState, ensureOnboarded, getItemRow, itemEvent, q, tierOf, toWire, unequipUids } from './economy';
+import { battleUsage } from './battle-rows';
+import { countTrade } from './hub-marks';
 
 export type TradeGate = { ok: true } | { ok: false; reason: 'guest' | 'level' | 'matches' | 'age'; need?: number };
 
@@ -14,7 +17,7 @@ export type TradeGate = { ok: true } | { ok: false; reason: 'guest' | 'level' | 
 export function tradeGate(playerId: string, now = Date.now()): TradeGate {
   if (!playerId) return { ok: false, reason: 'guest' };
   const s = q(`SELECT total_xp, total_games FROM instagib_stats WHERE player_id = ?`).get(playerId) as { total_xp: number; total_games: number } | undefined;
-  const u = q(`SELECT created_at FROM instagib_users WHERE id = ?`).get(playerId) as { created_at: number } | undefined;
+  const u = q(`SELECT created_at FROM instagib_users WHERE id = ? AND is_guest = 0`).get(playerId) as { created_at: number } | undefined;
   if (!u) return { ok: false, reason: 'guest' };
   if (levelForXp(s?.total_xp ?? 0) < TRADE.minLevel) return { ok: false, reason: 'level', need: TRADE.minLevel };
   if ((s?.total_games ?? 0) < TRADE.minMatches) return { ok: false, reason: 'matches', need: TRADE.minMatches };
@@ -51,8 +54,6 @@ export type TradeWire = {
   resolvedAt: number;
 };
 
-const nameOf = (id: string): string =>
-  (q(`SELECT username FROM instagib_users WHERE id = ?`).get(id) as { username: string } | undefined)?.username ?? 'Player';
 const uids = (s: string): string[] => {
   try {
     const v = JSON.parse(s);
@@ -84,13 +85,16 @@ export function sweepExpiredTrades(now = Date.now()): number {
   return q(`UPDATE instagib_trades SET state = 'expired', resolved_at = ? WHERE state = 'pending' AND created_at <= ?`).run(now, now - TRADE.expiryMs).changes;
 }
 
-// Accepted trades + credits moved in the trailing 24 h for one account.
+// Accepted trades in the trailing 24 h for one account, and what they count toward the
+// allowance: the coins that moved, either way, and what came in in things (`gains`). A case
+// battle is one trade, and counts what one side paid.
 function dailyUsage(playerId: string, now: number): { trades: number; credits: number } {
   const r = q(
-    `SELECT COUNT(*) AS n, COALESCE(SUM(give_credits + get_credits), 0) AS c FROM instagib_trades
-      WHERE state = 'accepted' AND resolved_at >= ? AND (from_id = ? OR to_id = ?)`,
-  ).get(now - 24 * 3600_000, playerId, playerId) as { n: number; c: number };
-  return { trades: r.n, credits: r.c };
+    `SELECT COUNT(*) AS n, COALESCE(SUM(give_credits + get_credits + CASE WHEN from_id = @id THEN from_gain ELSE to_gain END), 0) AS c FROM instagib_trades
+      WHERE state = 'accepted' AND resolved_at >= @since AND (from_id = @id OR to_id = @id)`,
+  ).get({ id: playerId, since: now - 24 * 3600_000 }) as { n: number; c: number };
+  const battles = battleUsage(playerId, now - 24 * 3600_000);
+  return { trades: r.n + battles.n, credits: r.c + battles.coins };
 }
 
 export type TradeResult<T = object> = ({ ok: true } & T) | { ok: false; error: string; need?: number; uid?: string };
@@ -126,9 +130,9 @@ export function createOffer(fromId: string, o: OfferInput): TradeResult<{ trade:
   if (!give || !get || giveCredits == null || getCredits == null) return { ok: false, error: 'bad_request' };
   if (give.length > TRADE.maxItemsPerSide || get.length > TRADE.maxItemsPerSide) return { ok: false, error: 'too_many_items', need: TRADE.maxItemsPerSide };
   if (give.length + get.length + giveCredits + getCredits === 0) return { ok: false, error: 'empty_offer' };
-  const note = typeof o.note === 'string' ? o.note.trim().slice(0, 140) : '';
+  const note = typeof o.note === 'string' ? o.note.trim().slice(0, TRADE.maxNote).trim() : '';
   if (note && containsProfanity(note)) return { ok: false, error: 'profanity' };
-  const target = typeof o.to === 'string' ? (q(`SELECT id FROM instagib_users WHERE username_lower = ?`).get(o.to.trim().toLowerCase()) as { id: string } | undefined) : undefined;
+  const target = typeof o.to === 'string' ? (q(`SELECT id FROM instagib_users WHERE username_lower = ? AND is_guest = 0`).get(o.to.trim().toLowerCase()) as { id: string } | undefined) : undefined;
   if (!target) return { ok: false, error: 'no_player' };
   if (target.id === fromId) return { ok: false, error: 'self_trade' };
   return sqlite.transaction((): TradeResult<{ trade: TradeWire }> => {
@@ -165,6 +169,70 @@ function loadPending(id: unknown): TradeRow | null {
   return t ?? null;
 }
 
+// What a trade needs at the moment of the swap, looked up now: both gates, the day's
+// limits, every owner, every coin. For an accepted offer and for a trade in the Plaza.
+export type TradeSide = { id: string; items: string[]; credits: number };
+export type TradeStopped = { ok: false; error: string; need?: number; uid?: string; whose: string }; // whose: the player it is about
+// What comes in for each of the two in things, at what Salvage pays for their tier: over what
+// goes out, and over the coins paid for it, which count already. So nobody gains more in a
+// day than the allowance, however many accounts it comes from, and a fair swap costs nothing.
+// One thing never counts more than all of it: an Unobtainable can be given to a friend, on a
+// day without anything else.
+const worthOf = (uid: string): number => { const r = getItemRow(uid); return r ? Math.min(TIER_META[tierOf(r)].salvage, TRADE.maxCreditsPerDay) : 0; };
+const worth = (items: readonly string[]): number => items.reduce((n, uid) => n + worthOf(uid), 0);
+export function gains(a: TradeSide, b: TradeSide): [a: number, b: number] {
+  const more = worth(b.items) - worth(a.items);
+  return [Math.max(0, more - a.credits), Math.max(0, -more - b.credits)];
+}
+export function tradeStopped(a: TradeSide, b: TradeSide, now = Date.now()): TradeStopped | null {
+  const coins = a.credits + b.credits;
+  const used = new Map<string, number>();
+  for (const { id } of [a, b]) {
+    const no = (error: string, need?: number): TradeStopped => ({ ok: false, error, need, whose: id });
+    const g = tradeGate(id, now);
+    if (!g.ok) return no(`gate_${g.reason}`, g.need);
+    const u = dailyUsage(id, now);
+    if (u.trades >= TRADE.maxTradesPerDay) return no('daily_trades', TRADE.maxTradesPerDay);
+    if (coins > 0 && u.credits + coins > TRADE.maxCreditsPerDay) return no('daily_credits', TRADE.maxCreditsPerDay);
+    used.set(id, u.credits);
+  }
+  for (const { id, items } of [a, b]) {
+    const c = checkItems(id, items);
+    if (!c.ok) return { ...c, whose: id };
+  }
+  const got = gains(a, b);
+  for (const [i, { id }] of [a, b].entries()) {
+    if (got[i] > 0 && used.get(id)! + coins + got[i] > TRADE.maxCreditsPerDay) return { ok: false, error: 'daily_credits', need: TRADE.maxCreditsPerDay, whose: id };
+  }
+  for (const { id, credits } of [a, b]) if (econState(id).credits < credits) return { ok: false, error: 'insufficient', need: credits, whose: id };
+  return null;
+}
+// What is left of today's allowance: so many more coins may change hands in a trade of theirs.
+export const tradeCoinsLeft = (playerId: string, now = Date.now()): number => Math.max(0, TRADE.maxCreditsPerDay - dailyUsage(playerId, now).credits);
+export const tradesLeft = (playerId: string, now = Date.now()): number => Math.max(0, TRADE.maxTradesPerDay - dailyUsage(playerId, now).trades);
+
+// Inside a transaction, and after `tradeStopped` found nothing. Should a step not take
+// all the same, it throws, and the transaction takes everything back.
+function swap(id: number, a: TradeSide, b: TradeSide, now: number): void {
+  countTrade(a, b, now); // before the things' own history has this one
+  const [from, to] = gains(a, b);
+  const move = q(`UPDATE instagib_items SET owner_id = ?, origin = 'trade', updated_at = ? WHERE uid = ? AND owner_id = ? AND state = 'owned' AND tradable = 1`);
+  const must = (took: boolean): void => { if (!took) throw new Error(`trade ${id}: a step did not take`); };
+  for (const [giver, taker] of [[a, b], [b, a]]) {
+    for (const uid of giver.items) {
+      must(move.run(taker.id, now, uid, giver.id).changes === 1);
+      itemEvent(uid, 'trade', giver.id, taker.id, { trade: id }, now);
+    }
+  }
+  unequipUids(a.id, a.items);
+  unequipUids(b.id, b.items);
+  if (a.credits || b.credits) {
+    must(addCredits(a.id, b.credits - a.credits));
+    must(addCredits(b.id, a.credits - b.credits));
+  }
+  q(`UPDATE instagib_trades SET state = 'accepted', resolved_at = ?, from_gain = ?, to_gain = ? WHERE id = ?`).run(now, from, to, id);
+}
+
 export function acceptTrade(playerId: string, id: unknown): TradeResult<{ trade: TradeWire; credits: number }> {
   if (!playerId) return { ok: false, error: 'guest' };
   return sqlite.transaction((): TradeResult<{ trade: TradeWire; credits: number }> => {
@@ -174,42 +242,41 @@ export function acceptTrade(playerId: string, id: unknown): TradeResult<{ trade:
     if (t.to_id !== playerId) return { ok: false, error: 'not_recipient' };
     const now = Date.now();
     ensureOnboarded(playerId);
-    // Re-validate everything at accept time (gates, ownership, balances, daily limits).
-    for (const pid of [t.from_id, t.to_id]) {
-      const g = tradeGate(pid, now);
-      if (!g.ok) return { ok: false, error: `${pid === playerId ? '' : 'partner_'}gate_${g.reason}`, need: g.need };
-      const u = dailyUsage(pid, now);
-      if (u.trades >= TRADE.maxTradesPerDay) return { ok: false, error: pid === playerId ? 'daily_trades' : 'partner_daily_trades', need: TRADE.maxTradesPerDay };
-      if (u.credits + t.give_credits + t.get_credits > TRADE.maxCreditsPerDay && t.give_credits + t.get_credits > 0)
-        return { ok: false, error: pid === playerId ? 'daily_credits' : 'partner_daily_credits', need: TRADE.maxCreditsPerDay };
+    const from: TradeSide = { id: t.from_id, items: uids(t.give), credits: t.give_credits };
+    const to: TradeSide = { id: t.to_id, items: uids(t.get), credits: t.get_credits };
+    const no = tradeStopped(from, to, now);
+    if (no) {
+      const mine = no.whose === playerId;
+      if (no.uid) return { ok: false, error: 'offer_stale', uid: no.uid };
+      if (no.error === 'insufficient') return mine ? { ok: false, error: 'insufficient', need: no.need } : { ok: false, error: 'offer_stale' };
+      return { ok: false, error: `${mine ? '' : 'partner_'}${no.error}`, need: no.need };
     }
-    const give = uids(t.give);
-    const get = uids(t.get);
-    const c1 = checkItems(t.from_id, give);
-    if (!c1.ok) return { ok: false, error: 'offer_stale', uid: c1.uid };
-    const c2 = checkItems(t.to_id, get);
-    if (!c2.ok) return { ok: false, error: 'offer_stale', uid: c2.uid };
-    if (econState(t.from_id).credits < t.give_credits) return { ok: false, error: 'offer_stale' };
-    if (econState(t.to_id).credits < t.get_credits) return { ok: false, error: 'insufficient', need: t.get_credits };
-    // Swap.
-    const move = q(`UPDATE instagib_items SET owner_id = ?, origin = 'trade', updated_at = ? WHERE uid = ?`);
-    for (const uid of give) {
-      move.run(t.to_id, now, uid);
-      itemEvent(uid, 'trade', t.from_id, t.to_id, { trade: t.id }, now);
-    }
-    for (const uid of get) {
-      move.run(t.from_id, now, uid);
-      itemEvent(uid, 'trade', t.to_id, t.from_id, { trade: t.id }, now);
-    }
-    unequipUids(t.from_id, give);
-    unequipUids(t.to_id, get);
-    if (t.give_credits || t.get_credits) {
-      addCredits(t.from_id, t.get_credits - t.give_credits);
-      addCredits(t.to_id, t.give_credits - t.get_credits);
-    }
-    q(`UPDATE instagib_trades SET state = 'accepted', resolved_at = ? WHERE id = ?`).run(now, t.id);
-    audit({ event: 'trade.accept', actorId: playerId, targetId: t.from_id, detail: { trade: t.id, give, get, giveCredits: t.give_credits, getCredits: t.get_credits } });
+    swap(t.id, from, to, now);
+    audit({ event: 'trade.accept', actorId: playerId, targetId: t.from_id, detail: { trade: t.id, give: from.items, get: to.items, giveCredits: t.give_credits, getCredits: t.get_credits } });
     return { ok: true, trade: wireTrade(q(`SELECT * FROM instagib_trades WHERE id = ?`).get(t.id) as TradeRow), credits: econState(playerId).credits };
+  })();
+}
+
+// Both stand in the Plaza and have confirmed the same offer (hub-trade.ts): made and
+// accepted in one step, so it is in their history and in the log like any other.
+export function tradeNow(a: TradeSide, b: TradeSide, now = Date.now()): { ok: true; trade: number } | TradeStopped {
+  const no = (error: string): TradeStopped => ({ ok: false, error, whose: a.id });
+  if (!a.id || !b.id || a.id === b.id) return no('failed');
+  for (const s of [a, b]) {
+    if (s.items.length > TRADE.maxItemsPerSide || new Set(s.items).size !== s.items.length || cleanCredits(s.credits) !== s.credits) return no('failed');
+  }
+  if (a.items.length + b.items.length + a.credits + b.credits === 0) return no('empty');
+  return sqlite.transaction((): { ok: true; trade: number } | TradeStopped => {
+    ensureOnboarded(a.id);
+    ensureOnboarded(b.id);
+    const stopped = tradeStopped(a, b, now);
+    if (stopped) return stopped;
+    const id = Number(q(
+      `INSERT INTO instagib_trades (from_id, to_id, give, get, give_credits, get_credits, note, created_at) VALUES (?, ?, ?, ?, ?, ?, '', ?)`,
+    ).run(a.id, b.id, JSON.stringify(a.items), JSON.stringify(b.items), a.credits, b.credits, now).lastInsertRowid);
+    swap(id, a, b, now);
+    audit({ event: 'trade.accept', actorId: b.id, targetId: a.id, detail: { trade: id, give: a.items, get: b.items, giveCredits: a.credits, getCredits: b.credits, live: true } });
+    return { ok: true, trade: id };
   })();
 }
 

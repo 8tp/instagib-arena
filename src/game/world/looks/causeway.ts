@@ -149,6 +149,8 @@ const LIGHTS: LightDef[] = [
 // Floor paint: glowing lane lines under the spokes/spine (point you at the
 // centre), a ring around the dais.
 const INLAYS: Inlay[] = [
+  // both lips of the spine gaps (the map's speed gap)
+  ...[-16.45, -8, 7.55, 16].map((x): Inlay => ({ min: [x, 10.5, -1.5], max: [x + 0.45, 10.5, 1.5], color: 0xc9a227, hazard: true })),
   { min: [-0.15, 0, 8], max: [0.15, 0, 19.5], color: ICE, glow: 0.5 },
   { min: [-0.15, 0, -19.5], max: [0.15, 0, -8], color: GOLD, glow: 0.5 },
   { min: [8.5, 0, -0.15], max: [33.5, 0, 0.15], color: CYAN, glow: 0.5 },

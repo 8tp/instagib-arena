@@ -2,46 +2,51 @@ import * as THREE from 'three';
 import type { AABB } from './types';
 
 // ─────────────────────────────────────────────────────────────────────────
-// Rail impact decals: a fixed ring buffer of surface quads in ONE
-// InstancedMesh + one tiny ShaderMaterial (one draw call for all of them).
+// What stays on the map: the hole a rail tears, and a robot's paint. A fixed ring buffer
+// of surface quads in ONE InstancedMesh + one ShaderMaterial (one draw call for all).
 //
-// Each decal carries its birth time as an instanced attribute and the shader
-// ages it from a `uTime` uniform, so placing a decal is the only CPU write —
-// nothing is re-uploaded per frame. The texture packs three masks: R = molten
-// rim (+ faint blast spokes), G = hot core, A = scorch. Output is
-// premultiplied: rgb (the glow) ADDS while alpha (the scorch) DARKENS what's
-// under it. A fresh hit reads as a white-hot pinhole inside a glowing rim that
-// cools through the rail tint to a dark burn over ~1 s; the burn lingers, then
-// fades out.
+// Each decal carries its birth time as an instanced attribute and the shader ages it from
+// a `uTime` uniform, so placing a decal is the only CPU write; nothing is re-uploaded per
+// frame. The texture holds distances to an edge, so every shape is cut sharp at any size.
 //
-// Each decal also carries the struck box's bounds and the fragment shader
-// clips to them, so a ~1 m scorch near a corner or ledge never hangs off the
-// face into the air. Quads sit a hair off the surface along its normal and use
-// polygon offset, so they never z-fight with the map's box faces.
+// Each decal also carries the struck box's bounds and the fragment shader clips to them, so
+// a mark near a corner or ledge never hangs off the face into the air. Quads sit a hair off
+// the surface along its normal and use polygon offset, so they never z-fight with it.
 // ─────────────────────────────────────────────────────────────────────────
 
-const MAX_DECALS = 32;
-const TEX_SIZE = 256;
+const MAX_DECALS = 64;
+const LOW_DECALS = 16;
 const SURFACE_OFFSET = 0.012; // metres off the face along its normal
 const CLIP_PAD = 0.03; // box-clip slack (covers the surface offset)
-const SCORCH_HOLD = 10; // seconds the scorch stays fully dark
-const SCORCH_FADE = 6; // seconds it then takes to fade out
 const NO_CLIP = 1e6;
+const PAINT_HOLD = 4.5; // seconds paint stays…
+const PAINT_FADE = 1.5; // …and takes to dry up
+const HOLE_HOLD = 6; // seconds a hole stays…
+const HOLE_FADE = 3; // …and takes to go
+
+// hole: torn into the wall by a rail. splat: paint from a robot.
+export type DecalKind = 'hole' | 'splat';
+const KIND: Record<DecalKind, number> = { hole: 0, splat: 1 };
 
 const VERT = /* glsl */ `
 attribute float aBirth;
+attribute float aKind;
 attribute vec3 aTint;
 attribute vec3 aBoxMin;
 attribute vec3 aBoxMax;
 uniform float uTime;
 varying vec2 vUv;
 varying float vAge;
+varying float vKind;
+varying float vSeed;
 varying vec3 vTint;
 varying vec3 vWorld;
 varying vec3 vBoxMin;
 varying vec3 vBoxMax;
 void main() {
   vUv = uv;
+  vKind = aKind;
+  vSeed = fract(aBirth * 13.7) * 6.283;
   vAge = uTime - aBirth;
   vTint = aTint;
   vBoxMin = aBoxMin;
@@ -53,98 +58,115 @@ void main() {
 `;
 
 const FRAG = /* glsl */ `
-uniform sampler2D uMap;
-uniform float uHold;
-uniform float uFade;
+uniform sampler2D uPaint;
 varying vec2 vUv;
 varying float vAge;
+varying float vKind;
+varying float vSeed;
 varying vec3 vTint;
 varying vec3 vWorld;
 varying vec3 vBoxMin;
 varying vec3 vBoxMax;
+// How far out a tear goes that way, 0.6 … 1.4.
+float torn(vec2 q, float s) {
+  float a = atan(q.y, q.x);
+  return 1.0 + 0.2 * sin(a * 2.0 + s) + 0.13 * sin(a * 3.0 + s * 2.3) + 0.09 * sin(a * 7.0 + s * 3.1) + 0.05 * sin(a * 12.0 + s);
+}
 void main() {
-  if (any(lessThan(vWorld, vBoxMin)) || any(greaterThan(vWorld, vBoxMax))) discard;
-  vec4 t = texture2D(uMap, vUv);
-  float age = max(vAge, 0.0);
-  // The mask is authored perceptually; blending happens in linear light, where
-  // a partial darken reads weaker, so lift it a little (1 − (1 − a)^1.6) and
-  // cap it well short of black so it reads as a burn on any surface.
-  float scorch = t.a * clamp(1.0 - (age - uHold) / uFade, 0.0, 1.0);
-  scorch = (1.0 - pow(1.0 - scorch, 1.6)) * 0.72;
-  float rim = t.r * (exp(-age * 2.6) * 3.2 + exp(-age * 1.4) * 0.35);
-  float hot = t.g * exp(-age * 9.0);
-  if (scorch < 0.003 && rim + hot < 0.003) discard;
-  vec3 rimCol = mix(vTint, vec3(1.0), 0.65 * exp(-age * 4.0));
-  vec3 glow = rimCol * rim + mix(vTint, vec3(1.0), 0.8) * hot * 3.2;
-  gl_FragColor = vec4(glow, scorch);
+  if (vAge < 0.0 || any(lessThan(vWorld, vBoxMin)) || any(greaterThan(vWorld, vBoxMax))) discard;
+  // Shapes with a hard edge: the picture holds the distance to it (0.5 = the edge).
+  vec2 at = vUv;
+  bool hole = vKind < 0.5;
+  // (A wall mark: no two alike.)
+  if (hole) at += 0.07 * vec2(sin(vUv.y * 9.0 + vSeed), sin(vUv.x * 8.0 + vSeed * 2.0));
+  vec2 sd = texture2D(uPaint, at).rg;
+  float d = hole ? sd.r : sd.g;
+  // It lands from the middle out, and dries up the other way.
+  if (hole) d = max(d, texture2D(uPaint, 0.5 + (at - 0.5) * 1.7).g);
+  float dry = clamp((vAge - ${PAINT_HOLD.toFixed(1)}) / ${PAINT_FADE.toFixed(1)}, 0.0, 1.0);
+  float edge = 0.5 + 0.34 * exp(-vAge * 32.0) + 0.3 * dry * dry;
+  float soft = max(fwidth(d), 0.004) * 1.2;
+  float a = smoothstep(edge - soft, edge + soft, d);
+  vec3 c;
+  if (hole) {
+    // A torn hole in a splash of the rail's color: black, then the pale edge of the
+    // tear, then the paint, dark where it is thin.
+    float there = 1.0 - clamp((vAge - ${HOLE_HOLD.toFixed(1)}) / ${HOLE_FADE.toFixed(1)}, 0.0, 1.0);
+    vec2 q = (vUv - 0.5) * 2.0;
+    float r = length(q);
+    float w = fwidth(r) + 0.004;
+    float lip = length(q + vec2(0.035, -0.05)) / torn(q, vSeed + 0.4);
+    float bare = smoothstep(0.262 + w, 0.262 - w, lip);
+    float black = smoothstep(0.24 + w, 0.24 - w, r / torn(q, vSeed));
+    c = mix(vTint, vec3(1.0), 0.6 * exp(-vAge * 9.0)) * mix(0.4, 1.0, exp(-vAge * 0.9)) * (0.6 + 0.4 * clamp((d - edge) * 4.0, 0.0, 1.0));
+    c = mix(mix(c, vec3(0.78, 0.76, 0.71), bare), vec3(0.008), black);
+    a = max(a, max(bare, black)) * there;
+  } else {
+    float up = texture2D(uPaint, vUv + vec2(0.012, 0.02)).g;
+    c = vTint * (0.62 + 0.38 * clamp((d - edge) * 3.2, 0.0, 1.0));
+    c += vec3(0.32) * smoothstep(0.012, 0.03, d - up) * (1.0 - dry);
+    a *= 0.97;
+  }
+  if (a < 0.01) discard;
+  gl_FragColor = vec4(c * a, a);
   #include <colorspace_fragment>
 }
 `;
 
-let decalTex: THREE.DataTexture | null = null;
-
-// Deterministic 1D value noise over the angle (fixed seed, no Math.random).
-function angularNoise(theta: number, octaves: Array<[number, number, number]>): number {
-  let v = 0;
-  for (const [freq, amp, phase] of octaves) v += Math.sin(theta * freq + phase) * amp;
-  return v;
-}
-
-// Deterministic 2D value noise (hashed lattice, smooth interpolation).
+// The same numbers every time.
 function hash2(x: number, y: number): number {
   const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
   return s - Math.floor(s);
 }
-function valueNoise(x: number, y: number): number {
-  const xi = Math.floor(x), yi = Math.floor(y);
-  const xf = x - xi, yf = y - yi;
-  const sx = xf * xf * (3 - 2 * xf), sy = yf * yf * (3 - 2 * yf);
-  const a = hash2(xi, yi), b = hash2(xi + 1, yi), c = hash2(xi, yi + 1), d = hash2(xi + 1, yi + 1);
-  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+
+// Two blots as distances to their edge: R thin spatter thrown along +x, G a thick splat.
+const PAINT_SIZE = 128;
+let paintTex: THREE.DataTexture | null = null;
+function paintTexture(): THREE.DataTexture {
+  while (!decalWork().next().done);
+  return paintTex!;
 }
 
-// Procedural mask texture. r is normalised to the quad half-size (1 = edge).
-function decalTexture(): THREE.DataTexture {
-  if (decalTex) return decalTex;
-  const S = TEX_SIZE;
+// Drawing it, a few milliseconds at a time: for a page that has seen no match yet.
+let drawing: Generator<void> | null = null;
+export const decalWork = (): Generator<void> => (drawing ??= draw());
+const ROWS = 16;
+
+function* draw(): Generator<void> {
+  const S = PAINT_SIZE;
+  const h = (i: number, k: number) => hash2(i * 3.7 + 1.3, k * 9.1 + 0.4);
+  // [x, y, radius, stretch along x]
+  type Blob = readonly [number, number, number, number];
+  const splat: Blob[] = [[0, 0, 0.4, 1]];
+  for (let i = 0; i < 13; i++) {
+    const a = (i / 13) * Math.PI * 2 + h(i, 1) * 0.4;
+    const r = 0.36 + h(i, 2) * 0.2;
+    splat.push([Math.cos(a) * r, Math.sin(a) * r, 0.07 + h(i, 3) * 0.1, 1]);
+    if (i % 2) splat.push([Math.cos(a) * (r + 0.24), Math.sin(a) * (r + 0.24), 0.03 + h(i, 4) * 0.045, 1]);
+  }
+  const spatter: Blob[] = [[-0.52, 0, 0.17, 1.5], [-0.3, 0.07, 0.12, 2], [-0.36, -0.1, 0.1, 1.8]];
+  for (let i = 0; i < 34; i++) {
+    const x = -0.45 + 1.3 * Math.pow(h(i, 5), 0.8);
+    const y = (h(i, 6) - 0.5) * (0.35 + 0.85 * (x + 0.6) * 0.75);
+    spatter.push([x, y, (0.02 + 0.075 * h(i, 7) ** 2) * (1.15 - 0.5 * (x + 0.5)), 1.4 + 2.2 * h(i, 8)]);
+  }
+  const far = (list: readonly Blob[], u: number, v: number, join: number) => {
+    let sum = 0;
+    for (const [x, y, r, k] of list) {
+      const dx = (u - x) / k, dy = v - y;
+      sum += Math.exp((r - Math.hypot(dx, dy)) * join);
+    }
+    return Math.log(sum + 1e-9) / join;
+  };
   const data = new Uint8Array(S * S * 4);
-  const edgeOct: Array<[number, number, number]> = [[3, 0.5, 0.7], [5, 0.3, 2.1], [9, 0.18, 4.4], [14, 0.1, 1.3]];
-  const rimOct: Array<[number, number, number]> = [[2, 0.2, 0.9], [3, 0.3, 0.3], [5, 0.22, 2.6], [8, 0.25, 1.1], [13, 0.18, 4.0], [21, 0.1, 5.2]];
   for (let y = 0; y < S; y++) {
+    if (y && y % ROWS === 0) yield;
     for (let x = 0; x < S; x++) {
-      const u = ((x + 0.5) / S) * 2 - 1;
-      const v = ((y + 0.5) / S) * 2 - 1;
-      const r = Math.hypot(u, v);
-      const theta = Math.atan2(v, u);
-      // Blast spokes: narrow radial streaks at fixed pseudo-random angles.
-      const spokeRaw = Math.max(0, Math.sin(theta * 11 + 0.6) * Math.sin(theta * 7 + 2.3));
-      const spoke = Math.pow(spokeRaw, 6);
-      // Scorch: a charred RING just outside the molten rim (the burn), a paler
-      // seared centre inside it, and a soft, ragged soot haze that feathers out
-      // to ~0.85 with a long gradient — no hard-edged solid disc — mottled by
-      // value noise, plus faint blast spokes.
-      const edge = 0.82 + 0.08 * angularNoise(theta, edgeOct);
-      const out = Math.max(0, r - 0.37) / ((edge - 0.37) * 0.55);
-      const inner = 0.35 + 0.65 * Math.min(1, Math.max(0, (r - 0.1) / 0.27));
-      const haze = Math.exp(-out * out) * inner;
-      const mottle = 0.65 + 0.35 * valueNoise(u * 7 + 3.1, v * 7 + 1.7);
-      const dChar = (r - 0.37) / 0.11;
-      const charRing = Math.exp(-dChar * dChar);
-      const seared = 0.2 * Math.exp(-Math.pow(r / 0.3, 2));
-      const streak = spoke * Math.max(0, 1 - r / 0.95) * Math.min(1, r / 0.3);
-      // Union of the layers (1 − Π(1 − a)) so overlaps never clip to black.
-      const scorch = 1 - (1 - charRing * 0.55 * (0.8 + 0.2 * mottle)) * (1 - haze * 0.5 * mottle) * (1 - seared) * (1 - streak * 0.22);
-      // Molten rim: a bright ragged (non-periodic-looking) annulus + faint spokes.
-      const rr = 0.31 + 0.03 * angularNoise(theta, rimOct);
-      const dRim = (r - rr) / 0.055;
-      const rim = Math.min(1, Math.exp(-dRim * dRim) + 0.35 * streak * Math.max(0, 1 - r / 0.6));
-      // Hot core.
-      const hot = Math.exp(-(r / 0.15) * (r / 0.15));
+      const u = ((x + 0.5) / S) * 2 - 1, v = ((y + 0.5) / S) * 2 - 1;
       const i = (y * S + x) * 4;
-      data[i] = Math.round(rim * 255);
-      data[i + 1] = Math.round(hot * 255);
-      data[i + 2] = 0;
-      data[i + 3] = Math.round(scorch * 255);
+      data[i] = Math.max(0, Math.min(255, 127.5 + far(spatter, u, v, 46) * 340));
+      data[i + 1] = Math.max(0, Math.min(255, 127.5 + far(splat, u, v, 26) * 300));
+      data[i + 3] = 255;
     }
   }
   const t = new THREE.DataTexture(data, S, S, THREE.RGBAFormat, THREE.UnsignedByteType);
@@ -153,11 +175,12 @@ function decalTexture(): THREE.DataTexture {
   t.magFilter = THREE.LinearFilter;
   t.generateMipmaps = true;
   t.needsUpdate = true;
-  decalTex = t;
-  return t;
+  paintTex = t;
 }
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+const tmpX = new THREE.Vector3();
 const tmpQuat = new THREE.Quaternion();
 const tmpRoll = new THREE.Quaternion();
 const tmpPos = new THREE.Vector3();
@@ -171,6 +194,7 @@ export class DecalManager {
   private readonly material: THREE.ShaderMaterial;
   private readonly birth: THREE.InstancedBufferAttribute;
   private readonly tint: THREE.InstancedBufferAttribute;
+  private readonly kind: THREE.InstancedBufferAttribute;
   private readonly boxMin: THREE.InstancedBufferAttribute;
   private readonly boxMax: THREE.InstancedBufferAttribute;
   private head = 0;
@@ -187,18 +211,18 @@ export class DecalManager {
     };
     this.birth = inst(1);
     this.tint = inst(3);
+    this.kind = inst(1);
     this.boxMin = inst(3);
     this.boxMax = inst(3);
     this.geometry.setAttribute('aBirth', this.birth);
     this.geometry.setAttribute('aTint', this.tint);
+    this.geometry.setAttribute('aKind', this.kind);
     this.geometry.setAttribute('aBoxMin', this.boxMin);
     this.geometry.setAttribute('aBoxMax', this.boxMax);
     this.material = new THREE.ShaderMaterial({
       uniforms: {
-        uMap: { value: decalTexture() },
+        uPaint: { value: paintTexture() },
         uTime: { value: 0 },
-        uHold: { value: SCORCH_HOLD },
-        uFade: { value: SCORCH_FADE },
       },
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -227,9 +251,9 @@ export class DecalManager {
     return this.capacity > 0;
   }
 
-  // Low-spec (≤ 0.5) turns decals off entirely; in between scales the ring.
+  // Low-spec (≤ 0.5) keeps a few; in between scales the ring.
   setQuality(q: number) {
-    const cap = q <= 0.5 ? 0 : Math.max(1, Math.round(MAX_DECALS * Math.min(1, q)));
+    const cap = q <= 0.5 ? LOW_DECALS : Math.max(1, Math.round(MAX_DECALS * Math.min(1, q)));
     if (cap === this.capacity) return;
     this.capacity = cap;
     this.clear();
@@ -242,19 +266,27 @@ export class DecalManager {
 
   // Stamp a decal centred on `point`, facing along the surface `normal`
   // (unit length), tinted `hex`, `size` metres across. `clip` (the struck
-  // box) keeps it on that box's faces. Overwrites the oldest slot once full.
-  place(point: THREE.Vector3, normal: THREE.Vector3, hex: number, size: number, clip?: AABB) {
+  // box) keeps it on that box's faces. Overwrites the oldest slot once full. `along`: the
+  // way it was thrown (otherwise turned at random); `delay`: seconds until it lands.
+  place(point: THREE.Vector3, normal: THREE.Vector3, hex: number | THREE.Color, size: number, clip: AABB | undefined, kind: DecalKind, along?: THREE.Vector3, delay = 0) {
     if (this.capacity <= 0) return;
     const i = this.head;
     tmpQuat.setFromUnitVectors(Z_AXIS, normal);
-    tmpRoll.setFromAxisAngle(normal, Math.random() * Math.PI * 2);
+    let roll = Math.random() * Math.PI * 2;
+    if (along) {
+      tmpX.copy(along).addScaledVector(normal, -along.dot(normal)).applyQuaternion(tmpRoll.copy(tmpQuat).invert());
+      if (tmpX.lengthSq() > 0.02) roll = Math.atan2(tmpX.dot(tmpPos.set(0, 1, 0)), tmpX.dot(X_AXIS)) + (Math.random() - 0.5) * 0.3;
+    }
+    tmpRoll.setFromAxisAngle(normal, roll);
     tmpQuat.premultiply(tmpRoll);
     tmpPos.copy(point).addScaledVector(normal, SURFACE_OFFSET);
     tmpScale.set(size, size, 1);
     tmpMat.compose(tmpPos, tmpQuat, tmpScale);
     tmpMat.toArray(this.mesh.instanceMatrix.array as unknown as number[], i * 16);
-    (this.birth.array as Float32Array)[i] = this.time;
-    tmpColor.setHex(hex);
+    (this.birth.array as Float32Array)[i] = this.time + delay;
+    (this.kind.array as Float32Array)[i] = KIND[kind];
+    if (typeof hex === 'number') tmpColor.setHex(hex);
+    else tmpColor.copy(hex);
     const ta = this.tint.array as Float32Array;
     ta[i * 3] = tmpColor.r;
     ta[i * 3 + 1] = tmpColor.g;
@@ -279,6 +311,7 @@ export class DecalManager {
     this.mesh.instanceMatrix.needsUpdate = true;
     this.birth.needsUpdate = true;
     this.tint.needsUpdate = true;
+    this.kind.needsUpdate = true;
     this.boxMin.needsUpdate = true;
     this.boxMax.needsUpdate = true;
   }

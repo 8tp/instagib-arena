@@ -6,9 +6,8 @@
 // already unlock at a level (catalog `source: { type: 'level' }`) and a
 // "Rewards coming" placeholder elsewhere — so it degrades to something true.
 
-import { ALL_COSMETICS, cosmeticById, type CosmeticSlot } from '../game/cosmetics';
-import { itemDef } from '../game/items/catalog';
-import { TIER_META } from '../game/items/types';
+import type { FirstStepView } from '../game/first-steps';
+import { ALL_COSMETICS } from '../game/cosmetics';
 import { CAREER_ROAD, MAX_LEVEL, type RoadReward, type RoadStep } from '../game/progression';
 import type { InstagibProfile } from '../app-types';
 
@@ -39,46 +38,6 @@ export function careerRoad(): RoadNode[] {
   cachedRoad = out;
   cachedFrom = CAREER_ROAD;
   return out;
-}
-
-const SLOT_NOUN: Record<CosmeticSlot, string> = {
-  killEffect: 'finisher',
-  railColor: 'rail beam',
-  railgunFinish: 'railgun finish',
-  hat: 'hat',
-  unusual: 'unusual effect',
-  card: 'playercard',
-  emote: 'emote',
-  nameColor: 'name colour',
-  spawnEffect: 'spawn effect',
-  title: 'title',
-  announcer: 'announcer pack',
-};
-
-// "Epic railgun finish" / "Credits" / "Free roll" — the kind line under a
-// reward's name.
-export function rewardKind(r: RoadReward): string {
-  if (r.type === 'credits') return 'Credits';
-  if (r.type === 'case') return (r.count ?? 1) > 1 ? `${r.count} free case rolls` : 'Free case roll';
-  const c = cosmeticById(r.id);
-  if (!c) return 'Cosmetic';
-  // The v3 tier label (the item catalog re-tiers the legacy 4 rarities into 7).
-  const tier = itemDef(r.id)?.tier;
-  const rarity = tier ? TIER_META[tier].label : c.rarity.charAt(0).toUpperCase() + c.rarity.slice(1);
-  return `${rarity} ${SLOT_NOUN[c.slot] ?? 'cosmetic'}`;
-}
-
-// Short text for a reward (tooltips, the profile block's next-reward line).
-export function rewardText(r: RoadReward, name?: (id: string) => string | undefined): string {
-  if (r.type === 'credits') return `${r.amount.toLocaleString()} credits`;
-  if (r.type === 'case') return (r.count ?? 1) > 1 ? `${r.count} free rolls` : 'Free roll';
-  return name?.(r.id) ?? r.id;
-}
-
-// The next level (above `level`) that grants something, and what.
-export function nextRoadStep(level: number): RoadNode | null {
-  for (const n of careerRoad()) if (n.level > level && n.rewards.length > 0) return n;
-  return null;
 }
 
 // Fields the progression track adds to /api/profile; optional so an older
@@ -115,6 +74,8 @@ export type ChallengeView = {
 export type ChallengeLists = {
   daily: ChallengeView[];
   weekly: ChallengeView[];
+  // The four First Steps, until they are all done.
+  steps?: FirstStepView[];
   // Optional reset clock the progression track is adding (ms epoch).
   resetsAt?: { daily?: number; weekly?: number } | number;
 };
@@ -150,44 +111,10 @@ export function freshCatchUp(p: MenuProfile): RoadStep[] {
   return steps;
 }
 
-// "5h 12m", "3d 4h", "42m", "under a minute".
-export function fmtCountdown(ms: number): string {
-  if (ms <= 60_000) return 'under a minute';
-  const m = Math.floor(ms / 60_000);
-  const d = Math.floor(m / 1440);
-  const h = Math.floor((m % 1440) / 60);
-  const mm = m % 60;
-  if (d > 0) return h > 0 ? `${d}d ${h}h` : `${d}d`;
-  if (h > 0) return `${h}h ${mm}m`;
-  return `${mm}m`;
-}
-
 // The next roll-over of either period (the lists are stale after it).
 export function nextReset(lists: ChallengeLists | null, now: number): number {
   return Math.min(resetTime('daily', lists, now), resetTime('weekly', lists, now));
 }
 
-export type ChallengeState = 'claimable' | 'done' | 'active';
-
-// Complete + unclaimed = claim it; complete + claimed (or auto-granted) = done.
-export function challengeState(c: ChallengeView): ChallengeState {
-  if (c.complete && !c.claimed) return 'claimable';
-  if (c.complete || c.claimed) return 'done';
-  return 'active';
-}
-
 /* ── Last match XP (lobby banner) ───────────────────────────────────────── */
 
-// Per-match gain for the banner — ONLY from the server's reward for that match
-// (never a profile diff, which would sum several rounds). Guests' rewards are
-// computed but not saved, so they show none.
-export type MatchGain = { xp: number; credits: number; levelBefore: number; levelAfter: number };
-
-export function gainFrom(
-  p: { xpGained: number; creditsGained: number; leveledUp: boolean; saved?: boolean; levelBefore?: number; progression: { level: number } } | null,
-): MatchGain | null {
-  if (!p || p.saved === false || p.xpGained <= 0) return null;
-  const levelAfter = p.progression.level;
-  const levelBefore = p.levelBefore ?? (p.leveledUp ? levelAfter - 1 : levelAfter);
-  return { xp: p.xpGained, credits: p.creditsGained, levelBefore, levelAfter };
-}

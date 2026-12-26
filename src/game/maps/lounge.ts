@@ -125,6 +125,9 @@ export const LOUNGE: ArenaMap = (() => {
   // TV console + wall TV.
   boxes.push(B(-35, 0, 30.5, -13, 5, 35, 'console'));
   boxes.push(B(-30, 9, 34.4, -18, 16, 35, 'tv'));
+  // Floor speaker, as high as the console and 9 m from its end: the speed gap
+  // (22 m of run-up), and the short way along the south wall to the stairs.
+  boxes.push(B(-4, 0, 30.6, 0.5, 5, 35, 'speaker'));
   // Pouffe and the armchair (faces west, back on the east side).
   boxes.push(C(-8, 29, 4.5, 4.5, 0, 3, 'pouffe'));
   boxes.push(B(-2, 0, 17.5, 4.5, SEAT, 22.5, 'armchair'));
@@ -215,8 +218,8 @@ export const LOUNGE: ArenaMap = (() => {
   row(7, 16, 1.2, 3, 0);
 
   const spawns = [
-    spawnAt(-22, -24), // kitchen aisle W
-    spawnAt(20, -24), // kitchen aisle E
+    spawnAt(-7, -23), // kitchen aisle W
+    spawnAt(35, -23), // kitchen aisle E
     spawnAt(-40, -12), // bookcase corridor N
     spawnAt(-40, 22), // bookcase corridor S
     spawnAt(-24, 29), // living, by the TV
@@ -224,8 +227,8 @@ export const LOUNGE: ArenaMap = (() => {
     spawnAt(22, 13), // south of the dining table
     spawnAt(43, -6), // under the gallery
     spawnAt(-24, 1), // behind the sofa
-    spawnAt(4, -2), // centre, by the blocks
-    spawnAt(21, 0), // under the dining table
+    spawnAt(9, -1), // centre, by the blocks
+    spawnAt(33, 7), // past the dining table
     spawnAt(43, -2, GALLERY), // on the gallery
     spawnAt(-24, 12.5, SEAT), // on the sofa seat
     spawnAt(-45, -11, 12), // bookcase shelf A12 (column 2)

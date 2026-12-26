@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { CustomGunBuild } from './types';
 import {
-  BARREL_Y, GunRig, PAL, Parts, addGrip, cached, chamferBox, cylZ, extrude, fxMesh, lathe, motes, mountPad, stations, surfaceMaterial,
-  taperTube, torusZ, type Lod, type PartOpts, type TrackerMount, type V3,
+  BARREL_Y, GunRig, PAL, Parts, addGrip, cached, chamferBox, cylZ, extrude, fxMesh, lathe, modelBody, motes, mountPad,
+  stations, surfaceMaterial, taperTube, torusZ, type GunBody, type Lod, type PartOpts, type V3,
 } from './kit';
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -48,7 +48,7 @@ function featherShape(len: number, wid: number): THREE.Shape {
   return s;
 }
 
-function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount } {
+function* buildBody(lod: Lod): Generator<void, GunBody> {
   const hi = lod === 'high';
   const SEG = hi ? 20 : 8;
   const p = new Parts();
@@ -67,34 +67,43 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
     p.add(chamferBox(0.006, 0.008, 0.36, 0.002), { ...GOLD, at: [sx * 0.046, 0.062, -0.05] });
     p.add(chamferBox(0.006, 0.006, 0.34, 0.002), { ...GOLD, at: [sx * 0.046, -0.014, -0.05] });
   }
+  yield;
   // Sunburst medallion on the back (the view looks down on it).
   p.add(lathe([[0, -0.004], [0.026, -0.004], [0.03, 0.0], [0.026, 0.004], [0, 0.004]], hi ? 24 : 10), { ...GOLD_LT, at: [0, 0.086, -0.03], rot: [-Math.PI / 2, 0, 0] });
   p.add(new THREE.CircleGeometry(0.02, hi ? 24 : 10), { col: 0xfff3d0, rough: 0.3, metal: 0.4, zone: Z.SUN, glow: 1, at: [0, 0.0905, -0.03], rot: [-Math.PI / 2, 0, 0] });
+  yield;
   const rays = hi ? 12 : 6;
   for (let i = 0; i < rays; i++) {
     const a = (i / rays) * Math.PI * 2;
     const r = i % 2 ? 0.036 : 0.044;
     p.add(chamferBox(0.004, 0.003, r - 0.03, 0.001), { ...GOLD_LT, at: [Math.sin(a) * (0.03 + (r - 0.03) / 2), 0.087, -0.03 + Math.cos(a) * (0.03 + (r - 0.03) / 2)], rot: [0, a, 0] });
   }
+  yield;
   addGrip(p, { grip: { col: 0xe8e0cc, rough: 0.5, metal: 0 }, guard: GOLD, hi });
   // Stock: enamel spar + a gold tail-feather butt.
   p.add(chamferBox(0.028, 0.024, 0.3, 0.008), { ...ENAMEL, at: [0, 0.048, 0.29] });
+  yield;
   p.add(stations([[0.15, 0.028, 0.03, -0.058], [0.42, 0.026, 0.026, -0.09]], 0.008), ENAMEL);
   p.add(extrude(featherShape(0.2, 0.06), 0.03, 'side', 0.004, hi ? 8 : 4), { ...GOLD, at: [0, 0.07, 0.43], rot: [0, 0, 0], scale: [1, -1, 1] });
+  yield;
   p.add(cylZ(0.03, 0.03, 0.12, SEG), { ...ENAMEL, at: [0, 0.008, 0.22] });
   for (const z of [0.165, 0.275]) p.add(cylZ(0.034, 0.034, 0.012, SEG), { ...GOLD, at: [0, 0.008, z] });
+  yield;
   // Foregrip.
   p.add(stations([[-0.19, 0.068, 0.054, -0.046], [-0.31, 0.06, 0.046, -0.043]], 0.018), ENAMEL);
 
   // Barrel: collar, gold rings holding the light blade, a thin gold core.
   p.add(lathe([[0.03, -0.3], [0.056, -0.3], [0.062, -0.29], [0.062, -0.246], [0.054, -0.236], [0.022, -0.236]], SEG), { ...GOLD, at: [0, BARREL_Y, 0] });
+  yield;
   p.add(cylZ(0.006, 0.006, 0.58, 8), { col: 0xfff6dc, rough: 0.2, metal: 0.2, zone: Z.CORE, glow: 1, at: [0, BARREL_Y, -0.58] });
   for (const z of [-0.42, -0.6, -0.78]) {
     p.add(lathe([[0.036, z - 0.01], [0.044, z - 0.012], [0.048, z], [0.044, z + 0.012], [0.036, z + 0.01]], SEG), { ...GOLD, at: [0, BARREL_Y, 0] });
   }
+  yield;
   // Emitter: gold ring + the halo floating ahead of it.
   p.add(lathe([[0.024, -0.9], [0.04, -0.9], [0.05, -0.885], [0.05, -0.85], [0.036, -0.84]], SEG), { ...GOLD, at: [0, BARREL_Y, 0] });
   p.add(torusZ(0.06, 0.004, 6, hi ? 40 : 14), { ...GOLD_LT, zone: Z.HALO, glow: 1, at: [0, BARREL_Y, -0.82] });
+  yield;
 
   // Wings folded along the barrel's flanks, tips forward: a gold wing arm,
   // five long primaries shingled down the flank (each rolled so its vane
@@ -112,6 +121,7 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
       // Gold quill down the feather.
       if (hi) p.add(chamferBox(0.004, 0.003, len * 0.86, 0.001).translate(0, 0.004, -len * 0.43), { ...GOLD_LT, zone, glow: 0, at, rot });
     }
+    yield;
     // Coverts: short feathers over the primaries' roots.
     for (let k = 0; k < (hi ? 4 : 2); k++) {
       const len = 0.12 + 0.012 * k;
@@ -123,11 +133,13 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
     p.add(taperTube([[sx * 0.054, 0.06, -0.17], [sx * 0.07, 0.068, -0.21], [sx * 0.078, 0.064, -0.29], [sx * 0.08, 0.052, -0.36]], 0.0075, 0.003, hi ? 10 : 4, hi ? 6 : 4),
       { ...GOLD, zone: Z.FEATHER0 });
     p.add(new THREE.SphereGeometry(0.009, hi ? 10 : 6, hi ? 8 : 4), { ...GOLD_LT, zone: Z.FEATHER0, at: [sx * 0.066, 0.066, -0.2] });
+    yield;
   }
   // Tracked module seat: enamel cartouche, gold lip + gold bolts.
   const mount = mountPad(p, { face: MOUNT_FACE, depth: 0.022, pad: ENAMEL, rim: GOLD_LT, hi });
-  return { geo: p.merge(`seraph-${lod}`), mount };
+  return { geo: yield* p.merge(`seraph-${lod}`), mount };
 }
+const bodyOf = modelBody('seraph', buildBody);
 
 const VERT = /* glsl */ `
   if (vZone >= ${Z.FEATHER0} && vZone < ${Z.FEATHER0 + FEATHERS}) {
@@ -154,11 +166,18 @@ const FRAG = /* glsl */ `
     glow += uA * line * (0.03 + 0.4 * uFire);
   } else if (zone == ${Z.GOLD}) {
     glow += uA * fres * (0.04 + 0.2 * uStreak);
+    // The barrel's rings go dull when empty and light one by one.
+    if (vOP.z < -0.34) {
+      float f = cgFill(vOP.z, -0.34, -0.87);
+      diffuseColor.rgb *= mix(0.14, 1.0, f);
+      glow += mix(uA, uB, 0.3) * 0.45 * f;
+    }
   } else if (zone == ${Z.CORE}) {
     float f = cgFill(vOP.z, -0.29, -0.87);
+    diffuseColor.rgb *= mix(0.05, 1.0, f);
     // The light blade (additive, ≤ 0.7) wraps this: together they stay under the
     // bloom threshold at rest.
-    glow += mix(uA, uB, 0.6) * (mix(0.08, 0.6, f) + 0.15 * uStreak + 4.0 * uFire);
+    glow += mix(uA, uB, 0.6) * (mix(0.0, 0.9, f) + 0.15 * uStreak + 4.0 * uFire);
   } else if (zone == ${Z.HALO}) {
     glow += mix(uA, uB, 0.4) * gmask * (0.35 + 0.5 * fill + 1.2 * uStreak + 3.0 * uFire);
   } else if (zone == ${Z.SUN}) {
@@ -174,6 +193,10 @@ const FRAG = /* glsl */ `
     float tip = smoothstep(-0.42, -0.66, vOP.z);
     diffuseColor.rgb = mix(diffuseColor.rgb * (0.9 + 0.1 * barb), uL, tip * 0.8);
     metalnessFactor = mix(0.05, 0.9, tip);
+    // The wings refill with the shot: dusk-dark feathers brighten root → tip.
+    float full = cgFill(vOP.z, -0.2, -0.66);
+    diffuseColor.rgb *= mix(vec3(0.24, 0.2, 0.17), vec3(1.0), full);
+    glow += mix(uA, uB, 0.6) * 0.12 * full;
     glow += mix(uA, uB, 0.5) * (fres * (0.1 + 0.4 * uStreak) + tip * 0.15 * fill + (0.3 + fres) * 0.7 * open * (1.0 - uCalm * 0.5)) * gmask;
   }
 `;
@@ -197,7 +220,7 @@ const BLADE_FRAG = /* glsl */ `
   float scan = 0.5 + 0.5 * sin(vP.z * 160.0 + uTime * 5.0 * (1.0 - uCalm));
   float edge = pow(1.0 - abs(dot(vN, vV)), 2.0);
   vec3 c = mix(uA, uB, 0.35 + 0.4 * edge);
-  col = c * ((0.05 + 0.4 * lit) * (0.35 + 0.65 * edge) * (0.75 + 0.25 * scan) + 0.25 * uStreak * edge + 1.2 * uFire * (0.4 + edge));
+  col = c * ((0.015 + 0.6 * lit) * (0.35 + 0.65 * edge) * (0.75 + 0.25 * scan) + 0.25 * uStreak * edge + 1.2 * uFire * (0.4 + edge));
   a = 1.0;
 `;
 
@@ -228,7 +251,7 @@ const GLINTS = /* glsl */ `
 export const buildSeraph: CustomGunBuild = ({ lod, finish }) => {
   const rig = new GunRig('seraph', lod, finish);
   const d = rig.drive;
-  const body = cached(`seraph-body-${lod}`, () => buildBody(lod));
+  const body = bodyOf(lod);
   rig.trackerMount = body.mount;
   rig.body(body.geo, surfaceMaterial(d, { key: 'seraph', vert: VERT, frag: FRAG, side: THREE.DoubleSide }));
   rig.add(fxMesh(d, bladeGeo(lod), { key: 'seraph-blade', frag: BLADE_FRAG, side: THREE.FrontSide }));

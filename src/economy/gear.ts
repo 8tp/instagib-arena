@@ -12,7 +12,7 @@ export interface GearLike {
   dispose(): void;
   headTopY(): number;
 }
-type GearCtor = new (character: Character) => GearLike;
+type GearCtor = new (character: Character, opts?: { close?: boolean }) => GearLike;
 
 const mods = import.meta.glob('../game/wearables/index.ts', { eager: true }) as Record<string, { WornGear?: GearCtor }>;
 

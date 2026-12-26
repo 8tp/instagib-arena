@@ -8,12 +8,13 @@ import { RAILGUN_FINISHES, RAIL_COLORS, railColorById, railgunFinishById } from 
 import { localRail } from '../fx/rail-state';
 import { Railgun } from '../weapon';
 import { getFxContext } from '../fx-pool';
+import { poseFlare } from '../fx/flare';
 import { RailBeams } from '../fx/rail-beam';
 import { Character, skinColorFor } from '../character/character';
 import { CharacterAnimator } from '../character-anim';
 import { attachRailgun, type AttachedRailgun } from '../character/gun';
 import { railgunGeometry, railgunGeometrySplit } from './gun-geometry';
-import { prewarmGuns } from './prewarm';
+import { gunProbes } from './prewarm';
 import { sheenDebug } from './gun-extras';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
@@ -143,7 +144,8 @@ export class GunLab {
     // &prewarm=1: time the shader warm-up (window.__gunlab.prewarmMs).
     if (p.get('prewarm') === '1') {
       const t0 = this.realNow();
-      void prewarmGuns(this.post).then(() => {
+      const probes = gunProbes(false);
+      void Promise.all([this.post.prewarm(probes.viewmodel, 'viewmodel'), this.post.prewarm(probes.world, 'world')]).then(() => {
         this.prewarmMs = this.realNow() - t0;
       });
     }
@@ -228,10 +230,7 @@ export class GunLab {
     gun.group.rotation.set(pose.rx, pose.ry, pose.rz);
     const m = pose.muzzle;
     gun.muzzleFlash.visible = m > 0;
-    if (m > 0) {
-      gun.muzzleFlash.material.opacity = m;
-      gun.muzzleFlash.scale.setScalar(1 + (1 - m) * 0.9);
-    }
+    if (m > 0) poseFlare(gun.muzzleFlash, m);
   }
 
   private addTestWall(spec: string) {
@@ -371,7 +370,7 @@ export class GunLab {
     const labels: Label[] = [];
     if (only && list[0]) {
       // One beam, the way you see someone else's shot: from beside you, out
-      // across the arena into a wall (the flare lands there).
+      // across the arena into a wall there.
       const c = list[0];
       // &near=1: an enemy rail from 25 m out that skims ~0.7 m past your head.
       const nearPass = p.get('near') === '1';
@@ -386,7 +385,7 @@ export class GunLab {
         const h = rayAabb({ x: a.x, y: a.y, z: a.z }, { x: dir.x, y: dir.y, z: dir.z }, box);
         if (h !== null && h > 0 && h < t) t = h;
       }
-      beams.spawn(a, a.clone().addScaledVector(dir, t), c.data.core, c.data.helix, false, { mode: c.mode, impact: true });
+      beams.spawn(a, a.clone().addScaledVector(dir, t), c.data.core, c.data.helix, false, { mode: c.mode });
       labels.push({ x: 0.5, y: 0.04, text: c.name });
     } else {
       // Every colour as a row: top 1.5 m above the eye … bottom 0.5 m off the
@@ -398,7 +397,7 @@ export class GunLab {
         const yOff = top - i * gap;
         const a = eye.clone().addScaledVector(fwd, dist).addScaledVector(right, -4.5).addScaledVector(up, yOff);
         const b = eye.clone().addScaledVector(fwd, dist + 4).addScaledVector(right, 6).addScaledVector(up, yOff);
-        beams.spawn(a, b, c.data.core, c.data.helix, false, { mode: c.mode, impact: true });
+        beams.spawn(a, b, c.data.core, c.data.helix, false, { mode: c.mode });
         const l = a.clone().project(this.camera);
         labels.push({ x: (l.x + 1) / 2, y: (1 - l.y) / 2, text: c.name, anchor: 'left' });
       });

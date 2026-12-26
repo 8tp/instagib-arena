@@ -1,8 +1,169 @@
+/* The player card (player-card.tsx). 1em = 10 units of a 340 x 148 card, so the
+   whole thing scales with its font size. */
+.pcard {
+  --ink: #24142e;
+  --cut: rgba(18, 12, 24, 0.86);
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  width: 34em;
+  height: 14.8em;
+  overflow: hidden;
+  border-radius: 0.6em;
+  background: var(--card-bg);
+  color: #fff4dc;
+  font: 800 10px/1 'Sofia Sans Condensed', 'Arial Narrow', system-ui, sans-serif;
+  letter-spacing: 0;
+  text-align: left;
+  text-transform: none;
+}
+.pcard-small { font-size: 7.65px; }
+.pcard-large { font-size: 15px; }
+.pcard-layer,
+.pcard-scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.pcard-face {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--card-bg);
+}
+/* A border takes 8 units all round; the picture stays where it was. */
+.pcard-framed .pcard-face { inset: 0.8em; }
+.pcard-framed .pcard-scene { inset: -0.8em; }
+.pcard-strip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 4.7em;
+  background: rgba(18, 12, 24, 0.74);
+}
+.pcard-framed .pcard-strip { height: 3.9em; }
+
+/* Hangs from the top edge: emblem over level. */
+.pcard-pennant {
+  position: absolute;
+  top: 0;
+  left: 1.6em;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3em;
+  width: 4.4em;
+  height: 6.9em;
+  padding-bottom: 1.1em;
+  background: var(--cut);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 1.1em), 0 100%);
+}
+.pcard-pennant .cglyph { width: 2.8em; height: 2.8em; color: var(--card-accent); }
+.pcard-pennant b { font-size: 1.9em; }
+.pcard-pennant b:only-child { font-size: 2.8em; }
+.pcard-framed .pcard-pennant { top: 0.8em; height: 6.4em; }
+
+.pcard-who {
+  position: absolute;
+  top: 1.7em;
+  left: 7em;
+  right: 1.6em;
+}
+.pcard-framed .pcard-who { top: 2em; }
+.pcard-name {
+  display: flex;
+  align-items: center;
+  gap: 0.25em;
+  font-size: 2.6em;
+  line-height: 1.15;
+}
+/* A long name gets smaller before it is cut (screens/fit.ts); the line keeps its height. */
+.pcard-name > span:first-child { font-size: calc(1em * var(--fit, 1)); line-height: calc(1.15em / var(--fit, 1)); }
+/* The crown and the check grow with the card. */
+.pcard-name > span + span > svg { width: 0.74em; height: 0.74em; }
+.pcard-name > span:first-child,
+.pcard-title {
+  overflow: hidden;
+  padding: 0.12em 0.14em;
+  margin: -0.12em -0.14em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A thin ink edge and a soft shadow, so a name reads on any picture. */
+.pcard-name > span:first-child,
+.pcard-title {
+  -webkit-text-stroke: 0.13em rgba(24, 14, 32, 0.92);
+  paint-order: stroke fill;
+  text-shadow: 0 0.06em 0.3em rgba(24, 14, 32, 0.85);
+}
+.pcard-title {
+  margin-top: 0.1em;
+  color: var(--card-accent);
+  font-size: 1.5em;
+  line-height: 1.2;
+}
+
+.pcard-foot {
+  position: absolute;
+  right: 1.6em;
+  bottom: 0;
+  left: 1.6em;
+  display: flex;
+  align-items: center;
+  gap: 1.3em;
+  height: 4.7em;
+}
+.pcard-framed .pcard-foot { bottom: 0.8em; height: 3.9em; }
+.pcard-stat b {
+  display: block;
+  font-size: 2.2em;
+  font-variant-numeric: tabular-nums;
+}
+.pcard-framed .pcard-stat b { font-size: 1.95em; }
+.pcard-stat.pcard-long b { font-size: 1.75em; line-height: 1.25; }
+.pcard-stat span {
+  display: block;
+  margin-top: 0.15em;
+  color: rgba(255, 244, 220, 0.8);
+  font-size: max(1.25em, min(12.5px, 1.45em));
+  white-space: nowrap;
+}
+.pcard-stat { flex: none; }
+/* Long numbers beside them make the medals smaller, never push them out. */
+.pcard-pins {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  min-width: 0;
+  margin-left: auto;
+}
+.pcard-pins .medal { flex: 0 1 3.4em; width: 3.4em; min-width: 0; }
+.pcard-framed .pcard-pins .medal { flex-basis: 3em; }
+
+/* A strip for lists: the picture's middle, shaded where the name sits. */
+.pcard-row { width: 52em; height: 5.8em; font-size: 9px; }
+.pcard-row .pcard-face > .pcard-scene,
+.pcard-row > .pcard-layer { top: 50%; bottom: auto; height: 22.6em; transform: translateY(-50%); }
+.pcard-row > .pcard-layer { display: none; } /* a border needs the whole card */
+.pcard-row.pcard-framed .pcard-face { inset: 0; }
+.pcard-row.pcard-framed .pcard-scene { inset: 50% 0 auto; }
+.pcard-row .pcard-strip { inset: 0; height: auto; background: linear-gradient(90deg, rgba(18, 12, 24, 0.86) 34%, rgba(18, 12, 24, 0)); }
+.pcard-row .pcard-pennant,
+.pcard-row.pcard-framed .pcard-pennant { top: 0; left: 1em; flex-direction: row; gap: 0.7em; width: auto; min-width: 4em; height: 5.8em; padding: 0; background: none; clip-path: none; }
+.pcard-row .pcard-pennant b,
+.pcard-row .pcard-pennant b:only-child { min-width: 1.4em; font-size: 2em; text-align: center; }
+.pcard-row .pcard-who,
+.pcard-row.pcard-framed .pcard-who { top: 0; right: 1.2em; left: 8.6em; display: flex; align-items: center; gap: 1.4em; height: 5.8em; }
+.pcard-row .pcard-name { min-width: 0; font-size: 2.2em; }
+.pcard-row .pcard-title { margin: 0; }
+
 /* ── Animated playercards ─────────────────────────────────────────────────
    A motion layer drawn OVER the card's static `bg` (which stays the legible
    base). Each card's `anim` (src/game/cosmetics.ts) maps to one .pcard-anim-*
-   class. All GPU-friendly (transform / opacity / background-position) and
-   suppressed under reduced motion / effects so the static gradient remains.
+   class. All GPU-friendly (transform / opacity / background-position) and held
+   still under reduced motion / effects.
    The v3 wave (circuit … boreal) adds ::before / ::after layers to the same
    single element, so a card is still ONE extra DOM node. */
 .pcard-anim {
@@ -20,26 +181,28 @@
   pointer-events: none;
 }
 
-/* Rotating holographic foil (scaled up so the spinning square always covers). */
+/* Rotating holographic foil: a square as wide as the card, a little larger so it
+   covers the card however it stands. */
 .pcard-anim-holo {
-  opacity: 0.45;
-  background: conic-gradient(
+  inset: -65% 0;
+  opacity: 0.62;
+  background: repeating-conic-gradient(
     from 0deg,
-    rgba(255, 90, 160, 0),
-    rgba(90, 200, 255, 0.24),
-    rgba(160, 120, 255, 0.24),
-    rgba(120, 255, 200, 0.24),
-    rgba(255, 210, 120, 0),
-    rgba(255, 90, 160, 0)
+    rgba(255, 90, 160, 0.5) 0deg,
+    rgba(90, 200, 255, 0.62) 24deg,
+    rgba(160, 120, 255, 0.5) 46deg,
+    rgba(120, 255, 200, 0.55) 68deg,
+    rgba(255, 210, 120, 0.42) 92deg,
+    rgba(255, 90, 160, 0.5) 120deg
   );
   animation: pcard-holo 7s linear infinite;
 }
 @keyframes pcard-holo {
   from {
-    transform: rotate(0) scale(1.8);
+    transform: rotate(0) scale(1.12);
   }
   to {
-    transform: rotate(1turn) scale(1.8);
+    transform: rotate(1turn) scale(1.12);
   }
 }
 /* Diagonal sheen sweeping across, with a pause between passes. */
@@ -81,8 +244,9 @@
 /* Slow drifting twin-radial aurora. */
 .pcard-anim-aurora {
   background:
-    radial-gradient(40% 60% at 20% 30%, rgba(103, 232, 249, 0.2), transparent 70%),
-    radial-gradient(50% 50% at 80% 70%, rgba(167, 139, 250, 0.22), transparent 70%);
+    radial-gradient(22% 46% at 24% 34%, rgba(103, 232, 249, 0.62), transparent 72%),
+    radial-gradient(26% 40% at 70% 66%, rgba(188, 139, 255, 0.66), transparent 72%),
+    radial-gradient(18% 30% at 48% 20%, rgba(255, 140, 220, 0.4), transparent 72%);
   background-size: 200% 200%;
   animation: pcard-aurora 9s ease-in-out infinite alternate;
 }
@@ -97,7 +261,7 @@
 /* Scrolling neon scanlines. */
 .pcard-anim-scan {
   opacity: 0.7;
-  background: repeating-linear-gradient(0deg, rgba(74, 222, 128, 0.1) 0 2px, transparent 2px 5px);
+  background: repeating-linear-gradient(0deg, rgba(74, 222, 128, 0.3) 0 2px, transparent 2px 5px);
   animation: pcard-scan 1.1s linear infinite;
 }
 @keyframes pcard-scan {
@@ -160,9 +324,8 @@
 .pcard-anim-rain {
   opacity: 0.85;
   background:
-    linear-gradient(180deg, rgba(190, 220, 255, 0.5), transparent) 0 0 / 1px 26px,
-    linear-gradient(180deg, rgba(190, 220, 255, 0.32), transparent) 0 0 / 1px 40px;
-  background-repeat: repeat;
+    radial-gradient(1px 13px at 6px 24px, rgba(214, 232, 255, 0.95), transparent),
+    radial-gradient(1.2px 20px at 22px 50px, rgba(190, 220, 255, 0.6), transparent);
   background-size: 23px 61px, 37px 97px;
   transform: skewX(-8deg) scale(1.15);
   animation: pcard-rain 0.9s linear infinite;
@@ -200,10 +363,10 @@
 /* Starfield: three star layers at three speeds (parallax) + a twinkle. */
 .pcard-anim-stars {
   background:
-    radial-gradient(1px 1px at 20px 30px, #fff, transparent 60%),
-    radial-gradient(1px 1px at 90px 76px, #e0e7ff, transparent 60%),
-    radial-gradient(1.5px 1.5px at 156px 22px, #fff, transparent 60%),
-    radial-gradient(1px 1px at 60px 110px, #c7d2fe, transparent 60%);
+    radial-gradient(1.7px 1.7px at 20px 30px, #fff, transparent 60%),
+    radial-gradient(1.7px 1.7px at 90px 76px, #e0e7ff, transparent 60%),
+    radial-gradient(2.2px 2.2px at 156px 22px, #fff, transparent 60%),
+    radial-gradient(1.7px 1.7px at 60px 110px, #c7d2fe, transparent 60%);
   background-size: 190px 130px;
   animation: pcard-stars-a 26s linear infinite;
 }
@@ -214,16 +377,16 @@
 }
 .pcard-anim-stars::before {
   background:
-    radial-gradient(1.2px 1.2px at 40px 20px, #fff, transparent 60%),
-    radial-gradient(1px 1px at 130px 90px, #ddd6fe, transparent 60%);
+    radial-gradient(1.9px 1.9px at 40px 20px, #fff, transparent 60%),
+    radial-gradient(1.7px 1.7px at 130px 90px, #ddd6fe, transparent 60%);
   background-size: 120px 100px;
   opacity: 0.8;
   animation: pcard-stars-b 15s linear infinite;
 }
 .pcard-anim-stars::after {
   background:
-    radial-gradient(2px 2px at 70px 40px, #fff, transparent 65%),
-    radial-gradient(2px 2px at 210px 100px, #a5f3fc, transparent 65%);
+    radial-gradient(3px 3px at 70px 40px, #fff, transparent 65%),
+    radial-gradient(3px 3px at 210px 100px, #a5f3fc, transparent 65%);
   background-size: 260px 140px;
   animation:
     pcard-stars-c 8s linear infinite,
@@ -293,7 +456,13 @@
   }
 }
 
-/* Glitch: bursts of RGB-split slices, quiet in between. */
+/* Glitch: bursts of RGB-split slices; in between, the picture tube they tear. */
+.pcard-anim-glitch {
+  background:
+    linear-gradient(90deg, rgba(255, 40, 120, 0.42), transparent 26%),
+    linear-gradient(270deg, rgba(40, 240, 255, 0.36), transparent 26%),
+    repeating-linear-gradient(0deg, rgba(150, 230, 255, 0.13) 0 2px, transparent 2px 5px);
+}
 .pcard-anim-glitch::before,
 .pcard-anim-glitch::after {
   content: '';
@@ -426,6 +595,23 @@
   }
 }
 
+/* Ember: molten edges. Toxic: an acid wash. Cyber: a neon grid. They hold still. */
+.pcard-anim-molten { box-shadow: inset 0 0 1.6em 0.5em rgba(255, 122, 30, 0.75), inset 0 0 0.35em 0.12em rgba(255, 214, 130, 0.9); }
+.pcard-anim-acid {
+  background:
+    radial-gradient(3.4em 2.6em at 18% 20%, transparent 78%, rgba(134, 239, 172, 0.62) 82%, rgba(134, 239, 172, 0.1) 100%, transparent 101%),
+    radial-gradient(5em 4em at 78% 78%, transparent 78%, rgba(134, 239, 172, 0.5) 82%, rgba(134, 239, 172, 0.08) 100%, transparent 101%),
+    radial-gradient(1.7em 1.4em at 60% 26%, rgba(190, 255, 120, 0.5) 60%, transparent 66%),
+    radial-gradient(1em 0.85em at 40% 72%, rgba(190, 255, 120, 0.42) 60%, transparent 68%),
+    radial-gradient(60% 90% at 90% 0%, rgba(74, 222, 128, 0.4), transparent 70%);
+}
+.pcard-anim-grid {
+  background:
+    repeating-linear-gradient(90deg, rgba(80, 240, 255, 0.55) 0 1.5px, transparent 1.5px 2.4em),
+    repeating-linear-gradient(0deg, rgba(255, 90, 220, 0.5) 0 1.5px, transparent 1.5px 2.4em),
+    radial-gradient(70% 90% at 50% 100%, rgba(255, 90, 220, 0.35), transparent 70%);
+}
+
 /* Boreal: two waving aurora ribbons over a frozen night. */
 .pcard-anim-boreal::before,
 .pcard-anim-boreal::after {
@@ -434,15 +620,16 @@
   width: 60%;
   height: 140%;
   transform-origin: 50% 100%;
+  mask-image: linear-gradient(90deg, transparent, #000 40% 60%, transparent);
 }
 .pcard-anim-boreal::before {
   left: -5%;
-  background: linear-gradient(180deg, transparent 5%, rgba(80, 255, 170, 0.34) 45%, rgba(90, 160, 255, 0.18) 70%, transparent 95%);
+  background: linear-gradient(180deg, transparent 5%, rgba(80, 255, 170, 0.6) 45%, rgba(90, 160, 255, 0.34) 70%, transparent 95%);
   animation: pcard-ribbon-a 8s ease-in-out infinite alternate;
 }
 .pcard-anim-boreal::after {
   right: -5%;
-  background: linear-gradient(180deg, transparent 10%, rgba(140, 110, 255, 0.3) 45%, rgba(80, 255, 220, 0.2) 72%, transparent 96%);
+  background: linear-gradient(180deg, transparent 10%, rgba(140, 110, 255, 0.55) 45%, rgba(80, 255, 220, 0.36) 72%, transparent 96%);
   animation: pcard-ribbon-b 11s ease-in-out infinite alternate;
 }
 @keyframes pcard-ribbon-a {
@@ -466,12 +653,29 @@
   }
 }
 
-/* Honor accessibility: drop the motion layer entirely (static gradient remains). */
-.reduced-effects .pcard-anim {
-  display: none;
+/* Held still (reduced effects, lowest graphics, off screen, a small picture): one
+   good moment of the motion, never the bare gradient. */
+.pc-still .pcard-anim,
+.pc-still .pcard-anim::before,
+.pc-still .pcard-anim::after {
+  animation-play-state: paused !important;
+  animation-delay: var(--still, -1.5s) !important;
+}
+.pcard-anim-shimmer { --still: -1.35s; }
+.pcard-anim-circuit { --still: -1.6s; }
+.pcard-anim-glitch { --still: -3.06s; }
+.pcard-anim-foil { --still: -1.9s; }
+.pcard-anim-boreal { --still: -3s; }
+@media (prefers-reduced-motion: reduce) {
+  .pcard-anim,
+  .pcard-anim::before,
+  .pcard-anim::after {
+    animation-play-state: paused !important;
+    animation-delay: var(--still, -1.5s) !important;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pcard-anim {
-    display: none;
+  .pcard .cs {
+    animation: none !important;
   }
 }

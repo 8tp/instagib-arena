@@ -10,6 +10,7 @@
 
 import type { Statement } from 'better-sqlite3';
 import { sqlite } from './sqlite';
+import { writeLater } from './write-buffer';
 import { itemDef } from '../src/game/items/catalog';
 import { TIERS, type Tier } from '../src/game/items/types';
 import { CREDITS_PER_XP } from '../src/game/progression';
@@ -133,18 +134,20 @@ export function playerCard(key: string): AdminPlayerHit | null {
 // ── Economy health ──────────────────────────────────────────────────────────
 export type EconFlows = {
   faucet: number; // credits created: match payouts (est.) + salvage + codes/gifts + admin grants
-  sink: number; // credits destroyed: case opens + listing fees + sale tax
+  sink: number; // credits destroyed: case opens + case battles + listing fees + sale tax
   matchPayout: number;
   salvage: number;
   rewards: number;
   grants: number;
   caseSpend: number;
+  battleSpend: number;
   listingFees: number;
   saleTax: number;
   caseOpens: number;
   marketSales: number;
   marketVolume: number;
   trades: number;
+  battles: number;
   minted: number;
 };
 export type EconDay = EconFlows & { date: string; cases: Record<string, number> };
@@ -179,12 +182,14 @@ const emptyFlows = (): EconFlows => ({
   rewards: 0,
   grants: 0,
   caseSpend: 0,
+  battleSpend: 0,
   listingFees: 0,
   saleTax: 0,
   caseOpens: 0,
   marketSales: 0,
   marketVolume: 0,
   trades: 0,
+  battles: 0,
   minted: 0,
 });
 
@@ -210,7 +215,7 @@ function econDaily(from: number, to: number): Map<number, EconDay> {
   // `credits`); older rows fall back to floor(xp × CREDITS_PER_XP). Guests earn nothing.
   for (const r of byDay('match', `COALESCE(json_extract(detail, '$.credits'), CAST(COALESCE(json_extract(detail, '$.xp'), 0) * ${CREDITS_PER_XP} AS INTEGER))`, `AND actor_id <> ''`)) at(r.d).matchPayout += r.v ?? 0;
   for (const r of byDay('item.salvage', `COALESCE(json_extract(detail, '$.gained'), 0)`)) at(r.d).salvage += r.v ?? 0;
-  for (const ev of ['code.redeem', 'inbox.claim']) for (const r of byDay(ev, `COALESCE(json_extract(detail, '$.credits'), 0)`)) at(r.d).rewards += r.v ?? 0;
+  for (const ev of ['code.redeem', 'inbox.claim', 'weekly.medal']) for (const r of byDay(ev, `COALESCE(json_extract(detail, '$.credits'), 0)`)) at(r.d).rewards += r.v ?? 0;
   for (const r of byDay('admin.grant_econ', `MAX(COALESCE(json_extract(detail, '$.credits'), 0), 0)`)) at(r.d).grants += r.v ?? 0;
   for (const r of byDay('market.list', `COALESCE(json_extract(detail, '$.fee'), 0)`)) at(r.d).listingFees += r.v ?? 0;
   for (const r of byDay('market.sale', `COALESCE(json_extract(detail, '$.tax'), 0)`)) {
@@ -220,6 +225,11 @@ function econDaily(from: number, to: number): Map<number, EconDay> {
   }
   for (const r of byDay('market.sale', `COALESCE(json_extract(detail, '$.price'), 0)`)) at(r.d).marketVolume += r.v ?? 0;
   for (const r of byDay('trade.accept', '0')) at(r.d).trades += r.n;
+  for (const r of byDay('battle', `2 * COALESCE(json_extract(detail, '$.cost'), 0)`)) {
+    const x = at(r.d);
+    x.battles += r.n;
+    x.battleSpend += r.v ?? 0;
+  }
   // Case opens, split by case.
   const cases = st(`SELECT CAST(ts/${DAY_MS} AS INTEGER) AS d, json_extract(detail, '$.case') AS c, COUNT(*) AS n,
                            COALESCE(SUM(json_extract(detail, '$.cost')), 0) AS v
@@ -233,11 +243,11 @@ function econDaily(from: number, to: number): Map<number, EconDay> {
   }
   ensureItemsIndex();
   const minted = st(`SELECT CAST(created_at/${DAY_MS} AS INTEGER) AS d, COUNT(*) AS n FROM instagib_items
-                      WHERE created_at >= ? AND created_at < ? AND origin <> 'legacy' GROUP BY d`).all(from, to) as DayN[];
+                      WHERE created_at >= ? AND created_at < ? AND origin <> 'legacy' AND state <> 'battle' GROUP BY d`).all(from, to) as DayN[];
   for (const r of minted) at(r.d).minted += r.n;
   for (const x of days.values()) {
     x.faucet = x.matchPayout + x.salvage + x.rewards + x.grants;
-    x.sink = x.caseSpend + x.listingFees + x.saleTax;
+    x.sink = x.caseSpend + x.battleSpend + x.listingFees + x.saleTax;
   }
   return days;
 }
@@ -294,7 +304,7 @@ export function getEconomyMetrics(daysRaw: number, now = Date.now()): EconomyMet
 
   ensureItemsIndex();
   const mintRows = st(`SELECT def, origin, json_extract(attrs, '$.tier') AS t, COUNT(*) AS n FROM instagib_items
-                        WHERE created_at >= ? AND origin <> 'legacy' GROUP BY def, origin, t`).all(from) as { def: string; origin: string; t: unknown; n: number }[];
+                        WHERE created_at >= ? AND origin <> 'legacy' AND state <> 'battle' GROUP BY def, origin, t`).all(from) as { def: string; origin: string; t: unknown; n: number }[];
   const byOrigin = new Map<string, number>();
   const mintTier = new Map<Tier, number>();
   for (const r of mintRows) {
@@ -387,7 +397,7 @@ function engagementTotals(from: number, to: number): EngagementTotals {
                        SUM(CASE WHEN actor_id = '' THEN 1 ELSE 0 END) AS guest
                   FROM instagib_audit WHERE event = 'match' AND ts >= ? AND ts < ?`).get(from, to) as { n: number; online: number | null; guest: number | null };
   const logins = (st(`SELECT COUNT(*) AS n FROM instagib_audit WHERE event = 'login' AND ts >= ? AND ts < ?`).get(from, to) as { n: number }).n;
-  const regs = (st(`SELECT COUNT(*) AS n FROM instagib_users WHERE created_at >= ? AND created_at < ?`).get(from, to) as { n: number }).n;
+  const regs = (st(`SELECT COUNT(*) AS n FROM instagib_users WHERE is_guest = 0 AND created_at >= ? AND created_at < ?`).get(from, to) as { n: number }).n;
   return { matches: m.n, onlineMatches: m.online ?? 0, guestMatches: m.guest ?? 0, players: activeSince(from, to), newAccounts: regs, logins };
 }
 
@@ -403,7 +413,7 @@ export function getEngagementMetrics(daysRaw: number, now = Date.now()): Engagem
   const modeRows = st(`SELECT CAST(ts/${DAY_MS} AS INTEGER) AS d, ${MODE_KEY} AS m, COUNT(*) AS n,
                               SUM(CASE WHEN actor_id = '' THEN 1 ELSE 0 END) AS v
                          FROM instagib_audit WHERE event = 'match' AND ts >= ? GROUP BY d, m`).all(from) as (DayN & { m: string })[];
-  const regRows = st(`SELECT CAST(created_at/${DAY_MS} AS INTEGER) AS d, COUNT(*) AS n FROM instagib_users WHERE created_at >= ? GROUP BY d`).all(from) as DayN[];
+  const regRows = st(`SELECT CAST(created_at/${DAY_MS} AS INTEGER) AS d, COUNT(*) AS n FROM instagib_users WHERE is_guest = 0 AND created_at >= ? GROUP BY d`).all(from) as DayN[];
   const hourRows = st(`SELECT CAST((ts % ${DAY_MS}) / 3600000 AS INTEGER) AS h, COUNT(*) AS n FROM instagib_audit
                         WHERE event = 'match' AND ts >= ? GROUP BY h`).all(from) as { h: number; n: number }[];
   const top = st(`SELECT actor_id AS id, MAX(actor_name) AS name, COUNT(*) AS matches,
@@ -461,7 +471,7 @@ export type Cohort = { start: string; size: number; active: number[] }; // activ
 export function getWeeklyCohorts(weeksRaw: number, now = Date.now()): { weeks: number; cohorts: Cohort[] } {
   const weeks = clampInt(weeksRaw, 2, 12);
   const origin = (dayIndex(now) + 1) * DAY_MS - weeks * WEEK_MS; // start of cohort week 0
-  const users = st(`SELECT id, created_at FROM instagib_users WHERE created_at >= ?`).all(origin) as { id: string; created_at: number }[];
+  const users = st(`SELECT id, created_at FROM instagib_users WHERE is_guest = 0 AND created_at >= ?`).all(origin) as { id: string; created_at: number }[];
   const cohortOf = new Map<string, { c: number; t: number }>();
   const cohorts: Cohort[] = Array.from({ length: weeks }, (_, i) => ({
     start: new Date(origin + i * WEEK_MS).toISOString().slice(0, 10),
@@ -512,8 +522,11 @@ export function startConcurrencySampler(source: () => Live): void {
     try {
       const l = source();
       const now = Date.now();
-      st(`INSERT OR REPLACE INTO instagib_concurrency (ts, online, in_match, rooms) VALUES (?, ?, ?, ?)`).run(now, l.online, l.inMatch, l.rooms);
-      if (ticks++ % 60 === 0) st(`DELETE FROM instagib_concurrency WHERE ts < ?`).run(now - SAMPLE_KEEP_MS);
+      const prune = ticks++ % 60 === 0;
+      writeLater(() => {
+        st(`INSERT OR REPLACE INTO instagib_concurrency (ts, online, in_match, rooms) VALUES (?, ?, ?, ?)`).run(now, l.online, l.inMatch, l.rooms);
+        if (prune) st(`DELETE FROM instagib_concurrency WHERE ts < ?`).run(now - SAMPLE_KEEP_MS);
+      });
     } catch {
       /* the socket isn't up yet (or the DB is busy) — skip this tick */
     }

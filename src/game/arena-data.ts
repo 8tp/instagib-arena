@@ -33,18 +33,43 @@ export function arenaNet(id: string): ArenaNetData {
   return ARENA_NET[id] ?? ARENA_NET[DEFAULT_ARENA_ID];
 }
 
-// Maps offered in public Quick-Match auto-rooms and end-of-match votes, split by
-// mode. The FFA/TDM maps are ~96×72 m with 3–4 play tiers for up to 8 players;
-// containeryard and derrick are ~68×58 m symmetric 1v1 arenas, too tight for a
-// full FFA lobby. The single-player training range is excluded.
-export const FFA_MAP_POOL = ['causeway', 'reactor', 'lounge', 'nuketown'] as const; // large — FFA + TDM
-export const DUEL_MAP_POOL = ['containeryard', 'derrick'] as const; // symmetric — 1v1
+// Maps offered in public Quick-Match auto-rooms and end-of-match votes, by how
+// many people are playing. A map that is right for eight is empty with two, so
+// up to three players get the small ones; Causeway joins from four (it still
+// plays well there), and from five it is the four big maps. Backrooms carries
+// two to six in free-for-all. The single-player training range is excluded.
+export const FFA_MAP_POOL = ['causeway', 'reactor', 'lounge', 'nuketown'] as const; // large
+export const SMALL_MAP_POOL = ['deepend', 'derrick', 'nuketown', 'containeryard', 'library'] as const; // 1–3 players
+export const DUEL_MAP_POOL = ['containeryard', 'derrick', 'deepend', 'library'] as const; // symmetric — 1v1
+// Without Deep End: there one kill in six comes within three seconds of a spawn, on these
+// about one in ten. Three, so that one is left when both strike one.
+export const RANKED_MAP_POOL = ['containeryard', 'derrick', 'library'] as const;
+const MID_MAP_POOL = [...SMALL_MAP_POOL, 'causeway'] as const; // exactly 4
+const SIX_MAP = 'backrooms'; // free-for-all, 2–6
 // Every online map (mode-agnostic uses: known-arena checks, etc.).
-export const ONLINE_MAP_POOL = [...FFA_MAP_POOL, ...DUEL_MAP_POOL] as const;
+export const ONLINE_MAP_POOL = [...new Set<string>([...FFA_MAP_POOL, ...SMALL_MAP_POOL, ...DUEL_MAP_POOL, SIX_MAP])];
 
-// The map pool for a given mode. Duel → the 1v1 arenas; everything else → large.
-export function mapPoolForMode(mode: string): readonly string[] {
-  return mode === 'duel' ? DUEL_MAP_POOL : FFA_MAP_POOL;
+// The first map somebody ever plays.
+export const FIRST_MAP_ID = 'deepend';
+
+// The pool for a mode with `players` people in it (the most seen this match;
+// unknown = a full lobby).
+export function mapPoolForMode(mode: string, players = 8): readonly string[] {
+  if (mode === 'duel') return DUEL_MAP_POOL;
+  const pool: readonly string[] = players <= 3 ? SMALL_MAP_POOL : players === 4 ? MID_MAP_POOL : FFA_MAP_POOL;
+  return (mode === 'ffa' || mode === 'hill') && players <= 6 ? [...pool, SIX_MAP] : pool;
+}
+
+// How many people fill a map (solo play starts there).
+export function mapFull(id: string): number {
+  if (id === SIX_MAP) return 6;
+  return (SMALL_MAP_POOL as readonly string[]).includes(id) && !(FFA_MAP_POOL as readonly string[]).includes(id) ? 4 : 8;
+}
+
+// Maps a room of this mode may be created on by hand. Duels keep to the 1v1
+// arenas; anyone making their own FFA or TDM room may pick any map.
+export function mapAllowed(mode: string, id: string): boolean {
+  return (mode === 'duel' ? (DUEL_MAP_POOL as readonly string[]) : ONLINE_MAP_POOL).includes(id);
 }
 
 // ── Lobby / match networking constants (server + client share these) ───────

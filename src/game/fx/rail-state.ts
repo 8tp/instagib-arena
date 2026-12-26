@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import { holdsFractions } from '../fractions';
 
 // ─────────────────────────────────────────────────────────────────────────
 // The LOCAL player's rail state, shared between the weapon (weapon.ts, which
@@ -20,13 +21,13 @@ import type * as THREE from 'three';
 // `charge`/`shots`; nothing else reads this.
 // ─────────────────────────────────────────────────────────────────────────
 
-export const localRail = {
+export const localRail = holdsFractions({
   charge: 1,
   shots: 0,
   owner: null as object | null,
   muzzle: null as THREE.Object3D | null,
   muzzleSeenMs: -1e9,
-};
+}, ['charge', 'muzzleSeenMs']);
 
 // How long after its last render the registered viewmodel muzzle still counts
 // as live (covers a dropped frame; a hidden viewmodel expires quickly).

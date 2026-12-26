@@ -2,23 +2,23 @@
 //
 // No auth, no cookie — anyone can read the standings. The heavy lifting lives
 // in db.ts (one prepared statement per sort column); this router only validates
-// query params and shapes the JSON. `sort` is whitelisted to kills|wins|accuracy
+// query params and shapes the JSON. `sort` is whitelisted to kills|wins|accuracy|kd
 // (default kills) and `limit` is parsed/clamped to [1,100] (default 25), so no
 // caller input ever reaches SQL unchecked. The main process mounts this under
 // /api, exposing GET /api/leaderboard.
 
 import { Router } from 'express';
-import { getLeaderboard, getPlayerRank, type LeaderWindow } from './db';
+import { getLeaderboard, getPlayerRank, type BoardSort, type LeaderWindow } from './db';
 import { accountId } from './auth';
+import { dressRows } from './economy';
 
-type Sort = 'kills' | 'wins' | 'accuracy';
-const SORTS: readonly Sort[] = ['kills', 'wins', 'accuracy'];
-const DEFAULT_SORT: Sort = 'kills';
+const SORTS: readonly BoardSort[] = ['kills', 'wins', 'accuracy', 'kd'];
+const DEFAULT_SORT: BoardSort = 'kills';
 const DEFAULT_LIMIT = 25;
 const WINDOWS: readonly LeaderWindow[] = ['all', 'daily', 'weekly'];
 
-function parseSort(raw: unknown): Sort {
-  return SORTS.includes(raw as Sort) ? (raw as Sort) : DEFAULT_SORT;
+function parseSort(raw: unknown): BoardSort {
+  return SORTS.includes(raw as BoardSort) ? (raw as BoardSort) : DEFAULT_SORT;
 }
 
 function parseWindow(raw: unknown): LeaderWindow {
@@ -44,5 +44,6 @@ leaderboardRouter.get('/leaderboard', (req, res) => {
   // pinned row matches the player's recorded stats. Guests resolve to '' → null.
   const id = accountId(req);
   const you = id ? getPlayerRank(id, sort, window) : null;
+  dressRows([...leaderboard, you?.entry]);
   res.json({ leaderboard, sort, window, count: leaderboard.length, you });
 });

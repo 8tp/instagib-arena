@@ -1,283 +1,182 @@
-import { announcerVariantCount } from './announcer-lines';
-import { SfxEngine, type LocalMoveKind } from './sfx/engine';
+import { Announcer, realClock, type SayOptions } from './announcer/announcer';
+import { DEFAULT_ANNOUNCER_PACK, announcerPackId, type AnnouncerPackId } from './announcer/packs';
+import { WebVoiceOut, downloadPack } from './announcer/voice-out';
+import type { AnnouncerClip } from './announcer/clips';
+import { SfxEngine, type Ears, type LocalMoveKind, type LoopHandle } from './sfx/engine';
+import { playTitleSting } from './replay-sting';
+import { NoiseBank, Voice } from './sfx/core';
 import type { MotionEventKind } from './sfx/motion-tracker';
-import type { StingKind } from './sfx/stings';
+import type { Stuff } from './fx/surfaces';
+import type { CarCue, CaseCue } from './sfx/case-at';
+import { SampleBank, downloadSamples, sampleOf, type SampleName, type SampleSet } from './sfx/samples';
+import type { StingKind, StingName } from './sfx/stings';
+import { gib, hitTick } from './sfx/weapon-sfx';
+import { IntroSound, type IntroFiles } from './sfx/intro-sound';
+import type { HitSound } from '../settings/play';
+import { duckMusic, musicMayCome, musicNow } from '../music/signals';
 
-export type SoundClipName =
-  | 'fire'
-  | 'hit'
-  | 'kill'
-  | 'reload-ready'
-  | 'first-blood'
-  | 'double-kill'
-  | 'triple-kill'
-  | 'quad-kill'
-  | 'penta-kill'
-  | 'killing-spree'
-  | 'rampage'
-  | 'dominating'
-  | 'unstoppable'
-  | 'godlike'
-  | 'headshot'
-  | 'humiliation'
-  | 'comeback'
-  | 'match-point'
-  | 'victory'
-  | 'defeat'
-  | 'spawn';
+export type { AnnouncerClip } from './announcer/clips';
+export type { AnnouncerPackId } from './announcer/packs';
+export { ANNOUNCER_PACKS, DEFAULT_ANNOUNCER_PACK, announcerPackId } from './announcer/packs';
+export type { LoopHandle } from './sfx/engine';
+export type { SampleName } from './sfx/samples';
 
-// Announcer voice packs. The default ('legacy') uses the flat SOUND_URLS files
-// below + the procedural/TTS fallback — unchanged behavior. Other packs are sets
-// of generated clips under /sounds/instagib/announcer/<id>/<clip>.mp3 (see
-// scripts/gen-announcers.mjs). Only ANNOUNCER_CLIPS are pack-swappable; weapon SFX
-// (fire/hit/kill/reload-ready) always use SOUND_URLS.
-export type AnnouncerPackId = 'legacy' | 'kuon';
-export type AnnouncerPack = { id: AnnouncerPackId; name: string; blurb: string };
-export const ANNOUNCER_PACKS: ReadonlyArray<AnnouncerPack> = [
-  { id: 'legacy', name: 'Classic', blurb: 'Original deep-voice announcer' },
-  { id: 'kuon', name: 'Kuon (Anime)', blurb: 'Cheerful Japanese anime VO' },
-];
-export const DEFAULT_ANNOUNCER_PACK: AnnouncerPackId = 'legacy';
+/** The rail's own sounds; everything else has a method. */
+export type SoundClipName = 'fire' | 'hit' | 'kill' | 'reload-ready';
 
-// User-supplied .ogg files override the procedural / TTS fallback when present.
-// Drop CC-licensed clips at these public/ paths. See plan §6.
-export const SOUND_URLS: Record<SoundClipName, string> = {
-  'fire':          '/sounds/instagib/rail-fire.ogg',
-  'hit':           '/sounds/instagib/hit.ogg',
-  'kill':          '/sounds/instagib/kill.ogg',
-  'reload-ready':  '/sounds/instagib/reload-ready.ogg',
-  'first-blood':   '/sounds/instagib/first-blood.ogg',
-  'double-kill':   '/sounds/instagib/double-kill.ogg',
-  'triple-kill':   '/sounds/instagib/triple-kill.ogg',
-  'quad-kill':     '/sounds/instagib/quad-kill.ogg',
-  'penta-kill':    '/sounds/instagib/penta-kill.ogg',
-  'killing-spree': '/sounds/instagib/killing-spree.ogg',
-  'rampage':       '/sounds/instagib/rampage.ogg',
-  'dominating':    '/sounds/instagib/dominating.ogg',
-  'unstoppable':   '/sounds/instagib/unstoppable.ogg',
-  'godlike':       '/sounds/instagib/godlike.ogg',
-  'headshot':      '/sounds/instagib/headshot.ogg',
-  'humiliation':   '/sounds/instagib/humiliation.ogg',
-  'comeback':      '/sounds/instagib/comeback.ogg',
-  'match-point':   '/sounds/instagib/match-point.ogg',
-  'victory':       '/sounds/instagib/victory.ogg',
-  'defeat':        '/sounds/instagib/defeat.ogg',
-  'spawn':         '', // deploy/encouragement — pack-only (no legacy file or TTS)
-};
+/** A sound asked for while the audio device sleeps longer than this is dropped, not saved up. */
+const ASLEEP_MS = 250;
 
-const SPOKEN_TEXT: Record<SoundClipName, string> = {
-  'fire':          '',
-  'hit':           '',
-  'kill':          '',
-  'reload-ready':  '',
-  'first-blood':   'First Blood',
-  'double-kill':   'Double Kill',
-  'triple-kill':   'Triple Kill',
-  'quad-kill':     'Quad Kill',
-  'penta-kill':    'Penta Kill',
-  'killing-spree': 'Killing Spree',
-  'rampage':       'Rampage',
-  'dominating':    'Dominating',
-  'unstoppable':   'Unstoppable',
-  'godlike':       'God like',
-  'headshot':      'Headshot',
-  'humiliation':   'Humiliation',
-  'comeback':      'Comeback',
-  'match-point':   'Match point',
-  'victory':       'Victory',
-  'defeat':        'Defeat',
-  'spawn':         '', // no TTS fallback — only voiced by packs that define spawn lines
-};
-
-// Which clips are announcer voice lines (vs. weapon SFX). Drives the
-// SFX/announcer volume split and the announcer on/off toggle.
-const ANNOUNCER_CLIPS: ReadonlySet<SoundClipName> = new Set<SoundClipName>([
-  'first-blood',
-  'double-kill',
-  'triple-kill',
-  'quad-kill',
-  'penta-kill',
-  'killing-spree',
-  'rampage',
-  'dominating',
-  'unstoppable',
-  'godlike',
-  'headshot',
-  'humiliation',
-  'comeback',
-  'match-point',
-  'victory',
-  'defeat',
-  'spawn',
-]);
-
-// Game audio. Weapon / movement / ambience SFX are fully procedural and live in
-// ./sfx (SfxEngine: buses, reverb, limiter, voice pool, per-map ambience). This
-// class owns the AudioContext, the announcer (voice packs / legacy files / TTS)
-// and the optional user-dropped .ogg overrides, and routes everything through
-// the engine's mixer so the master limiter + volume settings cover it all.
+// Game audio for one match. Effects live in ./sfx (SfxEngine: synthesis, a few
+// samples, buses, reverb, limiter, voice pool, per-map ambience); the announcer in
+// ./announcer (the queue, and the voice packs that play through the engine's mixer).
+// This class owns the AudioContext and decides what may start on it.
 export class SoundManager {
   private ctx: AudioContext | null = null;
   private engine: SfxEngine | null = null;
-  private master: GainNode | null = null;
-  private sfxBus: GainNode | null = null;
-  private announcerBus: GainNode | null = null;
-  private buffers = new Map<string, AudioBuffer>(); // keyed by resolved URL (pack-aware)
-  private loading = new Set<string>(); // URLs with an in-flight fetch (dedupe)
-  private missing = new Set<string>(); // URLs that 404'd — don't refetch (use fallback)
-  private voice: SpeechSynthesisVoice | null = null;
+  private voice: WebVoiceOut | null = null;
+  private announcer: Announcer | null = null;
   private volume = 0.7;
   private sfxVolume = 1;
   private announcerVolume = 1;
   private announcerEnabled = true;
   private pack: AnnouncerPackId = DEFAULT_ANNOUNCER_PACK;
   private mapId = '';
+  private ears: ((e: SfxEngine) => Ears) | null = null;
   private lowSpec = false;
-  private lastVariant = new Map<SoundClipName, number>(); // avoid repeating a line back-to-back
-  // The currently-playing announcer voice source — only ONE announcer line plays
-  // at a time (a new line cuts the previous), so multi-kill + headshot + spree
-  // never pile up into a garble.
-  private announcerSrc: AudioBufferSourceNode | null = null;
+  private asleepSince = 0;
+  private hitSound: HitSound = 'tick';
+  private killVolume = 1;
+  private intro: IntroSound | null = null;
 
   async init() {
     if (this.ctx) return;
     try {
-      const AC =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext })
-          .webkitAudioContext;
+      const AC = audioContextClass();
       if (!AC) return;
-      this.ctx = new AC();
-      // The engine builds the whole mix graph (SFX + announcer buses → limiter
-      // → master volume → destination) synchronously, so sounds work at once.
-      this.engine = new SfxEngine(this.ctx);
-      this.master = this.engine.mixer.out;
-      this.sfxBus = this.engine.mixer.sfxBus;
-      this.announcerBus = this.engine.mixer.announcerBus;
-      this.engine.setMasterVolume(this.volume);
-      this.engine.setSfxVolume(this.sfxVolume);
-      this.engine.setAnnouncerVolume(this.announcerVolume);
-      this.engine.setLowSpec(this.lowSpec);
-      if (this.mapId) this.engine.setMap(this.mapId);
-      // Best-effort preload of any real audio files dropped in public/. Missing
-      // files fall back to the procedural SFX / TTS announcer.
-      for (const url of Object.values(SOUND_URLS)) {
-        if (url) void this.loadClip(url).catch(() => {});
-      }
-      this.preloadPack(); // + the active announcer pack's clips, if not legacy
+      const ctx = new AC();
+      this.ctx = ctx;
+      // The engine builds the whole mix graph synchronously, so sounds work at once.
+      const engine = new SfxEngine(ctx);
+      this.engine = engine;
+      engine.setMasterVolume(this.volume);
+      engine.setSfxVolume(this.sfxVolume);
+      engine.setAnnouncerVolume(this.announcerVolume);
+      engine.setLowSpec(this.lowSpec);
+      if (this.mapId) engine.setMap(this.mapId);
+      engine.setEars(this.ears);
+      const voice = new WebVoiceOut(ctx, engine.mixer.voiceIn, this.pack, () => this.announcer?.kick(), (sec) => {
+        engine.duck(sec);
+        duckMusic(sec);
+        this.intro?.duck(sec);
+      });
+      this.voice = voice;
+      voice.setLowSpec(this.lowSpec);
+      this.announcer = new Announcer(voice, realClock);
+      ctx.onstatechange = () => this.announcer?.kick(); // woke up: say what is still worth saying
+      this.updateAnnouncer();
+      void engine.samples.load('match');
+      void engine.samples.load('feat');
+      setLive(this);
     } catch {
       // No audio context available — manager becomes a no-op
     }
-    this.initVoice();
   }
 
-  // URL of one announcer line variant (1-indexed) for the active pack.
-  private announcerVariantUrl(name: SoundClipName, idx: number): string {
-    return `/sounds/instagib/announcer/${this.pack}/${name}_${idx}.mp3`;
+  /** The announcer speaks only when it can be heard; muted, nothing queues and nothing downloads. */
+  private updateAnnouncer() {
+    const on = this.announcerEnabled && this.volume > 0 && this.announcerVolume > 0;
+    this.announcer?.setEnabled(on);
+    if (on) void this.voice?.load();
   }
 
-  // Pick a variant index (1..count) for a clip, avoiding an immediate repeat so
-  // the same line doesn't fire twice in a row.
-  private pickVariant(name: SoundClipName, count: number): number {
-    if (count <= 1) return 1;
-    let idx = 1 + Math.floor(Math.random() * count);
-    if (idx === this.lastVariant.get(name)) idx = (idx % count) + 1;
-    this.lastVariant.set(name, idx);
-    return idx;
-  }
-
-  // Switch announcer voice pack (Settings → Audio). Preloads the new pack's clips
-  // so the first line of a match isn't a fallback miss.
+  // Switch announcer voice pack (Settings → Audio). The line being said finishes in the old voice.
   setAnnouncerPack(id: AnnouncerPackId) {
-    if (id === this.pack) return;
-    this.pack = id;
-    this.lastVariant.clear();
-    this.preloadPack();
-  }
-
-  private preloadPack() {
-    if (!this.ctx || this.pack === 'legacy') return;
-    for (const name of ANNOUNCER_CLIPS) {
-      const count = announcerVariantCount(this.pack, name);
-      for (let i = 1; i <= count; i++) void this.loadClip(this.announcerVariantUrl(name, i)).catch(() => {});
-    }
-  }
-
-  // Cut any announcer line currently playing (buffered clip OR browser TTS) so a
-  // new one never overlaps it.
-  private stopAnnouncer() {
-    if (this.announcerSrc) {
-      try { this.announcerSrc.stop(); } catch { /* already stopped */ }
-      this.announcerSrc = null;
-    }
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
-    }
+    this.pack = announcerPackId(id);
+    this.voice?.setPack(this.pack);
+    this.updateAnnouncer();
   }
 
   resume() {
-    if (this.ctx && this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+    // Anything but running: 'suspended', or iOS's 'interrupted' after a call.
+    if (this.ctx && this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
+  }
+
+  /**
+   * May a sound of yours start now? Wakes the device if it sleeps. Whatever is
+   * started on a sleeping context piles up and goes off at once when it wakes, so
+   * after a moment of sleep the answer is no.
+   */
+  private awake(): boolean {
+    if (!this.ctx || !this.engine) return false;
+    if (this.ctx.state === 'running') {
+      this.asleepSince = 0;
+      return true;
+    }
+    this.asleepSince ||= performance.now();
+    this.resume();
+    return performance.now() - this.asleepSince < ASLEEP_MS;
+  }
+
+  play(name: SoundClipName, volume = 1) {
+    if (!this.awake()) return;
+    switch (name) {
+      case 'fire': this.engine!.railShot(volume); return;
+      case 'hit': this.engine!.hitTick(false, volume); return;
+      case 'kill': this.engine!.kill(false, volume); return;
+      case 'reload-ready': this.engine!.ready(volume); return;
     }
   }
 
-  // Returns whether something audible was started — false when the announcer is
-  // off, or a clip has neither a file nor a fallback (callers can substitute a
-  // procedural sting so the event never lands silently).
-  play(name: SoundClipName, volume = 1): boolean {
-    if (!this.ctx || !this.master || !this.engine) return false;
+  // ── Announcer ──────────────────────────────────────────────────────────────
+
+  /**
+   * Ask the announcer for a line. It decides when (announcer.ts). `onShow` runs on
+   * the frame the voice starts, or on its own when there is no voice to wait for:
+   * put the banner in it. False = the announcer is off.
+   */
+  say(clip: AnnouncerClip, opts: SayOptions = {}): boolean {
     this.resume();
-    const isAnnouncer = ANNOUNCER_CLIPS.has(name);
-    if (isAnnouncer && !this.announcerEnabled) return false;
-    const bus = (isAnnouncer ? this.announcerBus : this.sfxBus) ?? this.master;
-    // Pack announcer clips have N line variants → pick one (no immediate repeat);
-    // everything else (legacy announcer, SFX) uses the flat SOUND_URLS file.
-    const variants = isAnnouncer ? announcerVariantCount(this.pack, name) : 0;
-    const url = variants > 0 ? this.announcerVariantUrl(name, this.pickVariant(name, variants)) : SOUND_URLS[name];
-    const buf = url ? this.buffers.get(url) : undefined;
-    if (buf) {
-      if (isAnnouncer) this.stopAnnouncer(); // one announcer line at a time
-      const src = this.ctx.createBufferSource();
-      src.buffer = buf;
-      const g = this.ctx.createGain();
-      g.gain.value = clamp01(volume);
-      src.connect(g).connect(bus);
-      if (isAnnouncer) {
-        this.announcerSrc = src;
-        src.onended = () => { if (this.announcerSrc === src) this.announcerSrc = null; };
-        this.engine.duck(buf.duration); // ambience dips under the voice
-      }
-      src.start(0);
-      return true;
-    }
-    // Not cached yet. For a pack variant, kick off a load so the next play is the
-    // real voice (covers the race right after switching packs). Legacy SFX +
-    // announcer files are preloaded at init, so a miss there is genuinely absent
-    // (e.g. victory/defeat have no .ogg) → straight to the procedural/TTS fallback.
-    if (variants > 0 && url && !this.loading.has(url) && !this.missing.has(url)) {
-      this.loading.add(url);
-      void this.loadClip(url)
-        .catch(() => { this.missing.add(url); })
-        .finally(() => this.loading.delete(url));
-    }
-    switch (name) {
-      case 'fire':
-        this.engine.railShot(volume);
-        return true;
-      case 'hit':
-        this.engine.hitTick(false, volume);
-        return true;
-      case 'kill':
-        this.engine.kill(false, volume);
-        return true;
-      case 'reload-ready':
-        this.engine.ready(volume);
-        return true;
-      default:
-        // Announcer TTS fallback — but only if this clip HAS fallback text. A
-        // pack-only clip (e.g. 'spawn') stays silent on the legacy pack.
-        return SPOKEN_TEXT[name] ? this.speak(SPOKEN_TEXT[name], volume) : false;
-    }
+    return this.announcer ? this.announcer.say(clip, opts) : showUnvoiced(opts);
+  }
+
+  /** The rising multi-kill ladder (`level` = kills in the chain) or a streak milestone (1..5). */
+  medalSting(kind: StingKind, level: number) {
+    if (this.awake()) this.engine!.medalSting(kind, level);
+  }
+
+  sting(name: StingName) {
+    if (this.awake()) this.engine!.sting(name);
+  }
+
+  // ── Named sounds (the `audio` object below is the way in for other modules) ──
+
+  world(name: SampleName, x: number, y: number, z: number, volume = 1) {
+    if (this.ctx?.state !== 'running') return; // see playAt
+    this.engine?.sampleAt(name, x, y, z, volume);
+  }
+
+  /** A rail striking the map. */
+  wallHit(stuff: Stuff, x: number, y: number, z: number, volume = 1) {
+    if (this.ctx?.state !== 'running') return; // see playAt
+    this.engine?.wallAt(stuff, x, y, z, volume);
+  }
+
+  ui(name: SampleName, volume = 1) {
+    if (this.awake()) this.engine!.sample(name, volume);
+  }
+
+  /** A mode's sounds, before the first of them is needed. */
+  prepare(set: SampleSet) {
+    void this.engine?.samples.load(set);
+  }
+
+  loop(name: SampleName, volume = 1, place?: { x: number; y: number; z: number }): LoopHandle | null {
+    return this.engine?.loop(name, volume, place) ?? null;
+  }
+
+  underwater(on: boolean) {
+    this.engine?.underwater(on);
   }
 
   // Position + orient the HRTF listener at the camera each frame so spatialized
@@ -316,43 +215,32 @@ export class SoundManager {
   // Spatialized one-shot: same clips as play(), but at a world position (HRTF
   // panned, distance-attenuated + low-passed) so you can HEAR where another
   // player is (their rail fire, a nearby frag). `volume` is the at-source
-  // level. Announcer lines stay non-positional (centered UI cues).
-  playAt(name: SoundClipName, x: number, y: number, z: number, volume = 1) {
-    if (!this.ctx || !this.engine) return;
+  // level. Case battles and cars in the Drive-in (sfx/case-at.ts): `detail` is the tier of
+  // 'reveal', or which car.
+  playAt(name: 'fire' | 'kill' | CaseCue | CarCue, x: number, y: number, z: number, volume = 1, detail = 0) {
     // Passive (other players') sounds need a running context: built while it's
     // suspended (no user gesture yet — e.g. a fresh spectate link) they'd all
     // fire at once on resume.
-    if (this.ctx.state !== 'running' && !ANNOUNCER_CLIPS.has(name)) return;
-    if (ANNOUNCER_CLIPS.has(name)) {
-      this.play(name, volume);
-      return;
-    }
-    this.resume();
-    switch (name) {
-      case 'fire': this.engine.railAt(x, y, z, volume); return;
-      case 'kill': this.engine.gibAt(x, y, z, volume); return;
-      case 'hit': this.engine.hitTick(false, volume); return;
-      case 'reload-ready': this.engine.ready(volume); return;
-      default: this.play(name, volume); // non-spatial clips (announcer/TTS)
-    }
+    if (this.ctx?.state !== 'running' || !this.engine) return;
+    if (name === 'fire') this.engine.railAt(x, y, z, volume);
+    else if (name === 'kill') this.engine.gibAt(x, y, z, volume);
+    else this.engine.lotAt(name, x, y, z, detail, volume);
   }
 
   // Crisp confirm tick for landing a rail — a higher double tick for headshots.
   hitConfirm(headshot: boolean, volume = 1) {
-    if (!this.engine) return;
-    this.resume();
-    this.engine.hitTick(headshot, volume);
+    if (this.hitSound !== 'off' && this.awake()) this.engine!.hitTick(headshot, volume, undefined, this.hitSound);
   }
 
-  // Kill confirm (your frag): the gib burst. Honors a user-dropped kill.ogg.
+  // The player's pick for the two sounds of a hit of theirs.
+  setHitSounds(hit: HitSound, kill: number) {
+    this.hitSound = hit;
+    this.killVolume = clamp01(kill);
+  }
+
+  // Kill confirm (your frag): the gib burst.
   killConfirm(headshot: boolean, volume = 1) {
-    if (!this.engine) return;
-    if (this.buffers.has(SOUND_URLS.kill)) {
-      this.play('kill', volume);
-      return;
-    }
-    this.resume();
-    this.engine.kill(headshot, volume);
+    if (this.killVolume > 0 && this.awake()) this.engine!.kill(headshot, volume * this.killVolume);
   }
 
   // Someone else's frag, heard at the body (bystander awareness).
@@ -363,9 +251,7 @@ export class SoundManager {
 
   // You got fragged (also cuts the recharge hum).
   death(volume = 1) {
-    if (!this.engine) return;
-    this.resume();
-    this.engine.death(volume);
+    if (this.awake()) this.engine!.death(volume);
   }
 
   // Rail recharge hum over `seconds` (the cooldown just set by a shot).
@@ -379,7 +265,7 @@ export class SoundManager {
 
   // Local movement sounds (footsteps, jump, landing, dash, wall-jump, boost).
   localMove(kind: LocalMoveKind, a = 0) {
-    this.engine?.localMove(kind, a);
+    if (this.awake()) this.engine!.localMove(kind, a);
   }
 
   // Other players' / bots' movement sounds, positional at their feet.
@@ -403,6 +289,31 @@ export class SoundManager {
     this.engine?.setReplay(false, 1, fade);
   }
 
+  // The play-of-the-game title: the recorded one, or replay-sting.ts until its file is in.
+  // Half as loud (as an intro is) where the announcer says it at the same time.
+  replayTitle() {
+    if (!this.engine || this.ctx?.state !== 'running') return;
+    const said = this.announcerEnabled && this.announcerVolume > 0 && (this.voice?.length('play-of-the-game') ?? 0) > 0;
+    if (this.engine.samples.pick('potg')) this.ui('potg', said ? 0.4 : 0.8);
+    else playTitleSting(this.ctx, this.engine.mixer.hud);
+  }
+
+  // An intro's own sound (src/game/intros), in place of that title.
+  introLoad(f: IntroFiles) {
+    if (!this.ctx || !this.engine || !(f.sfx || f.music)) return;
+    this.intro ??= new IntroSound(this.ctx, this.engine.mixer.hud);
+    void this.intro.load(f);
+  }
+  introBegin(f: IntroFiles) {
+    if (this.ctx?.state !== 'running' || !this.intro) return;
+    this.intro.play(f, musicNow().tunes > 0);
+    const talking = this.announcer?.left ?? 0; // (the result, still)
+    if (talking > 0) this.intro.duck(talking);
+  }
+  introEnd(fade: number) {
+    this.intro?.stop(fade);
+  }
+
   replayShot(x: number, y: number, z: number, star: boolean, vol = 1) {
     if (this.ctx?.state !== 'running') return;
     this.engine?.replayShot(x, y, z, star, vol);
@@ -410,7 +321,7 @@ export class SoundManager {
 
   replayImpact(x: number, y: number, z: number, vol = 1) {
     if (this.ctx?.state !== 'running') return;
-    this.engine?.railImpactAt(x, y, z, vol);
+    this.engine?.sampleAt('impact', x, y, z, vol);
   }
 
   replayGib(x: number, y: number, z: number, style: string, headshot: boolean, star: boolean, vol = 1) {
@@ -426,18 +337,16 @@ export class SoundManager {
     else this.engine.remoteMove(kind, x, y, z, strength);
   }
 
-  // Procedural medal cue (used when the announcer can't voice a medal).
-  medalSting(kind: StingKind, level: number) {
-    if (!this.engine) return;
-    this.resume();
-    this.engine.medalSting(kind, level);
-  }
-
   // Map id (map.ts registry) → room reverb, floor surface, ambience flavour.
   // Crossfades the ambience if it's already running.
   setMap(id: string) {
     this.mapId = id;
     this.engine?.setMap(id);
+  }
+
+  setEars(make: ((e: SfxEngine) => Ears) | null) {
+    this.ears = make;
+    this.engine?.setEars(make);
   }
 
   // Start the per-map ambience bed (call when the match starts).
@@ -454,32 +363,13 @@ export class SoundManager {
   setLowSpec(on: boolean) {
     this.lowSpec = on;
     this.engine?.setLowSpec(on);
-  }
-
-  speak(text: string, volume = 1): boolean {
-    if (!this.announcerEnabled) return false;
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
-    if (!text) return false;
-    try {
-      this.stopAnnouncer(); // cut any prior announcer line (TTS or buffered)
-      const u = new SpeechSynthesisUtterance(text);
-      u.rate = 0.92;
-      u.pitch = 0.55;
-      // TTS volume isn't routed through the WebAudio buses, so fold in the
-      // master + announcer volumes here for rough parity.
-      u.volume = clamp01(volume * this.volume * this.announcerVolume);
-      if (this.voice) u.voice = this.voice;
-      window.speechSynthesis.speak(u);
-      this.engine?.duck(1.4); // TTS length is unknown — a typical line
-      return true;
-    } catch {
-      return false;
-    }
+    this.voice?.setLowSpec(on);
   }
 
   setVolume(v: number) {
     this.volume = clamp01(v);
     this.engine?.setMasterVolume(this.volume);
+    this.updateAnnouncer();
   }
 
   setSfxVolume(v: number) {
@@ -490,75 +380,78 @@ export class SoundManager {
   setAnnouncerVolume(v: number) {
     this.announcerVolume = clamp01(v);
     this.engine?.setAnnouncerVolume(this.announcerVolume);
+    this.updateAnnouncer();
   }
 
   setAnnouncerEnabled(on: boolean) {
     this.announcerEnabled = on;
-    if (!on && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel(); // kill any in-flight TTS line
-      } catch {
-        // ignore
-      }
-    }
+    this.updateAnnouncer();
   }
 
   dispose() {
-    this.announcerSrc = null;
-    this.engine?.dispose();
+    if (live === this) live = null;
+    this.announcer?.dispose();
+    this.voice?.dispose();
+    this.announcer = null;
+    this.voice = null;
+    const { ctx, engine } = this;
+    this.ctx = null;
     this.engine = null;
-    if (this.ctx) {
-      void this.ctx.close();
-      this.ctx = null;
-      this.master = null;
-      this.sfxBus = null;
-      this.announcerBus = null;
-    }
-    this.buffers.clear();
-    this.loading.clear();
-    this.missing.clear();
-    this.lastVariant.clear();
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // ignore
-      }
-    }
-  }
-
-  private async loadClip(url: string) {
-    if (!this.ctx || !url || this.buffers.has(url)) return;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`${url}: ${res.status}`);
-    const arr = await res.arrayBuffer();
-    const buf = await this.ctx.decodeAudioData(arr);
-    this.buffers.set(url, buf);
-  }
-
-  private initVoice() {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    const choose = () => {
-      const voices = window.speechSynthesis.getVoices();
-      const eng = voices.filter((v) => v.lang.toLowerCase().startsWith('en'));
-      this.voice =
-        eng.find((v) =>
-          /daniel|alex|fred|aaron|david|male|google.*us|microsoft.*david/i.test(
-            v.name,
-          ),
-        ) ??
-        eng[0] ??
-        voices[0] ??
-        null;
-    };
-    choose();
-    try {
-      window.speechSynthesis.addEventListener('voiceschanged', choose);
-    } catch {
-      // ignore
-    }
+    if (!ctx) return;
+    ctx.onstatechange = null;
+    // Closing the context cuts whatever is playing mid-wave: fade it first.
+    engine?.fadeOut(0.05);
+    setTimeout(() => {
+      engine?.dispose();
+      void ctx.close().catch(() => {});
+    }, 80);
   }
 }
+
+/** No announcer to ask: the banner comes up on its own. */
+function showUnvoiced({ onShow, showOnlyVoiced }: SayOptions): false {
+  if (onShow && !showOnlyVoiced) queueMicrotask(() => onShow(false));
+  return false;
+}
+
+/** The match that is running, if one is. */
+let live: SoundManager | null = null;
+function setLive(m: SoundManager) {
+  live = m;
+}
+
+function audioContextClass(): typeof AudioContext | undefined {
+  return window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+}
+
+/**
+ * Sound for modules that aren't the Game (hill, water, progress…). Safe to call at
+ * any time: with no match running, `ui` and `say` play through the menu's context
+ * and the rest does nothing. Names: SAMPLES in sfx/samples.ts, clips in announcer/clips.ts.
+ */
+export const audio = {
+  /** At a place in the world. */
+  world(name: SampleName, x: number, y: number, z: number, volume = 1) {
+    live?.world(name, x, y, z, volume);
+  },
+  /** Not at a place: your own body or the interface. */
+  ui(name: SampleName, volume = 1) {
+    if (live) live.ui(name, volume);
+    else uiSounds.sample(name, volume);
+  },
+  /** A looped sound at a place (a pump). Stop it when you're done; null = no match running. */
+  loop(name: SampleName, volume = 1, place?: { x: number; y: number; z: number }): LoopHandle | null {
+    return live?.loop(name, volume, place) ?? null;
+  },
+  /** Is the camera under water? Call on change. */
+  underwater(on: boolean) {
+    live?.underwater(on);
+  },
+  /** An announcer line; see SoundManager.say. */
+  say(clip: AnnouncerClip, opts?: SayOptions): boolean {
+    return live ? live.say(clip, opts) : menuVoice.say(clip, opts);
+  },
+};
 
 function clamp01(n: number): number {
   if (n < 0) return 0;
@@ -580,7 +473,7 @@ function clamp01(n: number): number {
    Timer-driven cues (hover, the rewards reveal, case spins, modal mounts) are
    dropped until the context is actually running, so a page load never queues
    a burst of sounds that fires on the first click. */
-import { isGestureUiSound, playUiCue, type UiSoundName } from './sfx/ui-sounds';
+import { UI_MIN_GAP, UI_SAMPLES, isGestureUiSound, noiseBuffer, playUiCue, stampColour, type UiSoundName } from './sfx/ui-sounds';
 
 export type { UiSoundName } from './sfx/ui-sounds';
 
@@ -597,19 +490,28 @@ function inUserGesture(): boolean {
   return ua ? ua.isActive : false;
 }
 
+export type UiLoop = { set(progress: number): void; stop(): void };
+/** Speed (and so pitch) of a held sound at 0 and at 1, and the longest it may run. */
+const LOOP_FROM = 0.8;
+const LOOP_TO = 1.5;
+const LOOP_MAX_S = 12;
+
 class UiSoundBank {
   private ctx: AudioContext | null = null;
   private bus: GainNode | null = null;
+  private out: AudioNode | null = null; // where the bus goes
+  private bank: SampleBank | null = null;
+  private noise: NoiseBank | null = null;
+  private lastAt = new Map<UiSoundName, number>();
   private master = 0.7;
   private sfx = 1;
+  private always = 0.7; // the volume, also with the menu's sounds switched off
 
   // Create the context (only call from inside a user gesture) and resume it.
   unlock() {
     if (!this.ctx) {
       try {
-        const AC =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const AC = audioContextClass();
         if (!AC) return;
         this.ctx = new AC();
         this.bus = this.ctx.createGain();
@@ -623,18 +525,41 @@ class UiSoundBank {
         comp.attack.value = 0.002;
         comp.release.value = 0.12;
         this.bus.connect(comp).connect(this.ctx.destination);
+        this.out = comp;
+        this.bank = new SampleBank(this.ctx);
+        void this.bank.load('menu');
+        void this.bank.load('feat');
       } catch {
         this.ctx = null;
         this.bus = null;
         return;
       }
     }
-    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
   }
 
-  setVolume(master: number, sfx: number) {
+  /** The menu's context, once a gesture has made one. */
+  get context(): AudioContext | null {
+    return this.ctx;
+  }
+
+  private films: { sound: IntroSound; gain: GainNode } | null = null;
+  /** What is heard in an intro, as loud as in a match. */
+  get film(): IntroSound | null {
+    if (!this.ctx) return null;
+    if (!this.films) {
+      const gain = this.ctx.createGain();
+      gain.connect(this.ctx.destination);
+      this.films = { sound: new IntroSound(this.ctx, gain), gain };
+    }
+    this.films.gain.gain.value = this.master * this.sfx;
+    return this.films.sound;
+  }
+
+  setVolume(master: number, sfx: number, always = master) {
     this.master = clamp01(master);
     this.sfx = clamp01(sfx);
+    this.always = clamp01(always);
     if (this.bus) this.bus.gain.value = this.level();
   }
 
@@ -649,7 +574,101 @@ class UiSoundBank {
     // context; everything else plays only once it is already running.
     if (isGestureUiSound(name) && inUserGesture()) this.unlock();
     if (!this.ctx || !this.bus || this.ctx.state !== 'running') return;
-    playUiCue(this.ctx, this.bus, name, this.ctx.currentTime, detail);
+    const now = this.ctx.currentTime;
+    const gap = UI_MIN_GAP[name];
+    if (gap) {
+      if (now - (this.lastAt.get(name) ?? -1) < gap) return;
+      this.lastAt.set(name, now);
+    }
+    const s = UI_SAMPLES[name];
+    if (s && this.sample(s.file, s.vol?.(detail), s.st?.(detail), s.which?.(detail))) {
+      if (name === 'stamp') stampColour(this.ctx, this.bus, now, detail);
+      return;
+    }
+    playUiCue(this.ctx, this.bus, name, now, detail);
+  }
+
+  /** For somebody who may be looking elsewhere: it doesn't care whether the menu's clicks are on. */
+  call(name: UiSoundName) {
+    if (this.level() > 0 || !this.ctx || !this.bus || !this.out) return this.play(name);
+    const { master, bus } = this;
+    this.master = this.always;
+    this.bus = this.ctx.createGain(); // not the switched off one
+    this.bus.gain.value = this.level();
+    this.bus.connect(this.out); // as loud as with the clicks on
+    this.play(name);
+    Object.assign(this, { master, bus });
+  }
+
+  /** Get a set ready before it is needed: only its files while there is no context yet. */
+  prepare(set: SampleSet) {
+    void (this.bank ? this.bank.load(set) : downloadSamples(set));
+  }
+
+  /** A held sound that rises as `set` goes 0 → 1. Always returns a handle, silent when nothing can play. */
+  loop(name: SampleName): UiLoop {
+    const { ctx, bus, bank } = this;
+    if (!ctx || !bus || !bank || ctx.state !== 'running' || this.level() <= 0) return { set: () => {}, stop: () => {} };
+    const buf = bank.pick(name);
+    const src = ctx.createBufferSource();
+    src.buffer = buf ?? noiseBuffer(ctx);
+    src.loop = true;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = buf ? 9000 : 420;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, ctx.currentTime);
+    g.gain.linearRampToValueAtTime(buf ? sampleOf(name).gain : 0.05, ctx.currentTime + 0.05);
+    src.playbackRate.value = LOOP_FROM;
+    src.connect(lp).connect(g).connect(bus);
+    src.start();
+    src.stop(ctx.currentTime + LOOP_MAX_S); // whoever started it may be gone
+    let done = false;
+    return {
+      set: (p) => {
+        if (!done) src.playbackRate.setTargetAtTime(LOOP_FROM * (LOOP_TO / LOOP_FROM) ** clamp01(p), ctx.currentTime, 0.04);
+      },
+      stop: () => {
+        if (done) return;
+        done = true;
+        g.gain.cancelScheduledValues(ctx.currentTime);
+        g.gain.setTargetAtTime(0, ctx.currentTime, 0.025);
+        src.stop(ctx.currentTime + 0.15);
+      },
+    };
+  }
+
+  /** How loud effects are, also with the menu's own switched off. */
+  get loud(): number {
+    return this.always * this.sfx;
+  }
+
+  /** One hit or kill (settings page). Also with the menu's own sounds switched off. */
+  hit(kind: HitSound | 'kill', kill: number) {
+    const { ctx, out } = this;
+    if (!ctx || !out || kind === 'off') return;
+    this.noise ??= new NoiseBank(ctx);
+    const { loud } = this;
+    const v = new Voice(ctx, ctx.currentTime + 0.02, kind === 'kill' ? 0.7 * kill * loud : 0.5 * loud);
+    if (kind === 'kill') gib(v, this.noise, false, 1);
+    else hitTick(v, this.noise, false, kind);
+    v.out.connect(out);
+  }
+
+  /** False when it can't be played right now (asleep, muted, or its file isn't here yet). */
+  sample(name: SampleName, volume = 1, semitones = 0, which?: number): boolean {
+    if (!this.ctx || !this.bus || !this.bank || this.ctx.state !== 'running' || this.level() <= 0) return false;
+    const buf = this.bank.pick(name, which);
+    if (!buf) return false;
+    const { gain, vary } = sampleOf(name);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = 2 ** (semitones / 12) * (1 + (Math.random() * 2 - 1) * vary);
+    const g = this.ctx.createGain();
+    g.gain.value = gain * volume;
+    src.connect(g).connect(this.bus);
+    src.start();
+    return true;
   }
 }
 
@@ -662,13 +681,126 @@ export function playUi(name: UiSoundName, detail?: number) {
   uiSounds.play(name, detail);
 }
 
+export function playCall(name: UiSoundName) {
+  uiSounds.call(name);
+}
+
+/** The XP bar's sound: `set(0..1)` as it fills, `stop()` at the end. */
+export function playXpFill(): UiLoop {
+  return uiSounds.loop('xp-fill');
+}
+
+/** The menu's context, which outlives every match; null before the first press. */
+export const menuContext = (): AudioContext | null => uiSounds.context;
+
+/** For an intro shown in the menu; null before the first press. */
+export const menuFilm = (): IntroSound | null => uiSounds.film;
+export const effectsLevel = (): number => uiSounds.loud;
+
+/** Call when the Locker or a case screen opens, so its sounds are there for the first click. */
+export function prepareCaseSounds() {
+  uiSounds.prepare('case');
+}
+
 // Mirror the Settings sliders (master + SFX) onto the UI bank.
-export function setUiVolume(master: number, sfx: number) {
-  uiSounds.setVolume(master, sfx);
+export function setUiVolume(master: number, sfx: number, always = master) {
+  uiSounds.setVolume(master, sfx, always);
 }
 
 // Call from a user gesture (pointerdown / keydown) so the UI context exists
 // and is running before the first cue is needed.
 export function unlockUiAudio() {
   uiSounds.unlock();
+}
+
+/* ── The announcer outside a match ──────────────────────────────────────────
+   The play button in Settings, and lines like "achievement unlocked" on the
+   menu. Same packs and same queue as in a match, on the menu's context. */
+
+/** What the play button runs through: short, long, then how it wins and loses. */
+const PREVIEW: readonly AnnouncerClip[] = ['double-kill', 'godlike', 'victory', 'headshot', 'overload', 'defeat'];
+
+class MenuVoice {
+  private out: WebVoiceOut | null = null;
+  private announcer: Announcer | null = null;
+  private g: GainNode | null = null;
+  private pack: AnnouncerPackId = DEFAULT_ANNOUNCER_PACK;
+  private volume = 0.7;
+  private step = 0;
+  private warmed = '';
+
+  set(pack: AnnouncerPackId, volume: number) {
+    this.pack = announcerPackId(pack);
+    this.volume = clamp01(volume);
+    if (this.g) this.g.gain.value = this.volume;
+  }
+
+  private ensure(pack: AnnouncerPackId): Announcer | null {
+    const ctx = uiSounds.context;
+    if (!ctx) return null;
+    if (!this.out || !this.announcer) {
+      this.g = ctx.createGain();
+      this.g.gain.value = this.volume;
+      this.g.connect(ctx.destination);
+      const out = new WebVoiceOut(ctx, this.g, pack, () => this.announcer?.kick(), duckMusic);
+      this.out = out;
+      this.announcer = new Announcer(out, realClock);
+    }
+    this.out.setPack(pack);
+    void this.out.load(false);
+    return this.announcer;
+  }
+
+  say(clip: AnnouncerClip, opts: SayOptions = {}): boolean {
+    const a = this.volume > 0 && uiSounds.context?.state === 'running' ? this.ensure(this.pack) : null;
+    return a ? a.say(clip, opts) : showUnvoiced(opts);
+  }
+
+  /** From the play button, so inside a click. Each press is the next line. */
+  preview(pack: AnnouncerPackId) {
+    uiSounds.unlock();
+    const a = this.ensure(pack);
+    if (!a) return;
+    a.hush();
+    a.say(PREVIEW[this.step++ % PREVIEW.length], { patient: true });
+  }
+
+  /** Fetch what the first match needs while the player reads the menu. */
+  warm() {
+    if (this.warmed === this.pack) return;
+    const pack = this.pack;
+    this.warmed = pack;
+    const go = () => {
+      if (this.pack !== pack) return;
+      void Promise.allSettled([downloadSamples('match'), downloadSamples('feat'), this.volume > 0 && downloadPack(pack)]).then(() => musicMayCome());
+    };
+    // Behind everything the menu itself still has to load and draw.
+    const idle = () => setTimeout(() => {
+      if ('requestIdleCallback' in window) window.requestIdleCallback(go, { timeout: 3000 });
+      else go();
+    }, 1500);
+    if (document.readyState === 'complete') idle();
+    else window.addEventListener('load', idle, { once: true });
+  }
+}
+
+const menuVoice = new MenuVoice();
+
+/** Follow the announcer settings (`volume` = master × announcer, 0 when it is off) and get the pack ready. */
+export function setMenuVoice(pack: AnnouncerPackId, volume: number) {
+  menuVoice.set(pack, volume);
+  const net = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+  if (!net?.saveData) menuVoice.warm(); // on a metered line it loads with the match instead
+  else musicMayCome(true); // and music only when asked for
+}
+
+/** The settings page: how a hit, or a kill, sounds. As loud as in a match; from a click. */
+export function previewHit(kind: HitSound | 'kill', kill = 1) {
+  uiSounds.unlock();
+  uiSounds.hit(kind, kill);
+}
+
+/** The play button beside a pack. */
+export function previewAnnouncerPack(pack: AnnouncerPackId) {
+  menuVoice.preview(pack);
 }

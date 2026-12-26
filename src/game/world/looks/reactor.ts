@@ -25,10 +25,10 @@ const TEXTURES: WorldTheme['textures'] = {
   floor: () => bake(
     panelField({ size: R, cols: 2, rows: 2, seamHalf: 0.8, bevel: 1.0, depth: 1.2, rivets: 'none', wobble: 0.9, seed: 12 }),
     {
-      base: 0x94918a, seamDark: 0.72, toneNoise: 0.05, grain: 0.02,
+      base: 0x6c7075, seamDark: 0.72, toneNoise: 0.05, grain: 0.02,
       rough: { base: 0.72, seam: 0.15, centre: 0.06, blotch: 0.08, grain: 0.03 },
       ao: 0.5, aoBlur: 3, seed: 13,
-      stain: { color: 0x7c7a74, amount: 0.22, cell: 48, bias: 0.12, rough: 0.05, seed: 14 },
+      stain: { color: 0x5a5e62, amount: 0.22, cell: 48, bias: 0.12, rough: 0.05, seed: 14 },
     },
     8,
   ),
@@ -37,10 +37,10 @@ const TEXTURES: WorldTheme['textures'] = {
   wall: () => bake(
     paintBand(panelField({ size: R, cols: 4, rows: 2, seamHalf: 0.8, bevel: 1.5, depth: 2, rivets: 'none', wobble: 0.5, seed: 24 }), 0.15),
     {
-      base: 0xb4b0a6, base2: 0x6f98a0, seamDark: 0.72, toneNoise: 0.035, grain: 0.012,
+      base: 0x7f868e, base2: 0x6f98a0, seamDark: 0.72, toneNoise: 0.035, grain: 0.012,
       rough: { base: 0.7, seam: 0.15, centre: 0.06, blotch: 0.06, grain: 0.02 },
       ao: 0.6, aoBlur: 4, seed: 25,
-      stain: { color: 0x9a968c, amount: 0.14, cell: 64, bias: 0.18, rough: 0.05, seed: 26 },
+      stain: { color: 0x6b7278, amount: 0.14, cell: 64, bias: 0.18, rough: 0.05, seed: 26 },
     },
     16,
   ),
@@ -139,10 +139,10 @@ function tintOf(b: MapBox): number | null {
 }
 
 // ── lights ──────────────────────────────────────────────────────────────────
-const HALL_WHITE = 0xe6f0ff;
+const HALL_WHITE = 0xcfe6ff;
 const CYAN = 0x4fe8ff;
-const SODIUM = 0xffd6a4; // turbine hall
-const DAY = 0xd2e8ff; // pump room
+const SODIUM = 0xffa04a; // turbine hall
+const DAY = 0x8fbcff; // pump room
 const TUBE = 0xd8ffe4; // corridors
 const RED = 0xff3a22;
 const AMBER = 0xffb040;
@@ -204,14 +204,14 @@ const Z4: Face[] = ['+z', '-z'];
 const LIGHTS: LightDef[] = [
   // ── reactor hall ──
   // (roof ribs run every 8 m in x from x = 0: the high-bays sit between them)
-  ...[-12, 12].flatMap((x) => [highBay(x, 0, HALL_WHITE, 480, 34), highBay(x, -19, HALL_WHITE, 480, 34), highBay(x, 19, HALL_WHITE, 480, 34)]),
+  ...[-12, 12].flatMap((x) => [highBay(x, 0, HALL_WHITE, 300, 34), highBay(x, -19, HALL_WHITE, 300, 34), highBay(x, 19, HALL_WHITE, 300, 34)]),
   ...[-4, 4].map((x) => downLight([x, 30, 0], HALL_WHITE, 180, 30, { size: [1.6, 2.6], angle: 0.6, out: 0.6, radius: 0.8, level: 0.9 })),
   // the core as a light source: pools on the floor (under the aprons on ±z),
   // on the L6 aprons and on the L12 gantries
-  ...X4.map((f) => corePool(f, 4.5, 0, 40, 12)),
-  ...Z4.map((f) => corePool(f, 4.6, 0, 26, 9)),
-  ...Z4.map((f) => corePool(f, 9.5, 0, 30, 10)),
-  ...X4.map((f) => corePool(f, 15.5, 0, 30, 10)),
+  ...X4.map((f) => corePool(f, 4.5, 0, 260, 26)),
+  ...Z4.map((f) => corePool(f, 4.6, 0, 200, 24)),
+  ...Z4.map((f) => corePool(f, 9.5, 0, 160, 22)),
+  ...X4.map((f) => corePool(f, 15.5, 0, 160, 22)),
   // glow bands: vertical pairs on every face, wide rings at the foot, under
   // the aprons and at the top rim
   ...Z4.flatMap((f) => [coreStrip(f, -2.4, 6.4, 17.0), coreStrip(f, 2.4, 6.4, 17.0), coreStrip(f, -2.4, 1.8, 5.0), coreStrip(f, 2.4, 1.8, 5.0)]),
@@ -246,7 +246,7 @@ const LIGHTS: LightDef[] = [
   ...both([redLamp([-16, 4.6, 29.5], '+z', 0.6, 0.35), redLamp([16, 4.6, 29.5], '+z', 0.6, 0.35)]),
 
   // ── turbine hall (west) ──
-  ...[-44, -28].flatMap((x) => [highBay(x, -20, SODIUM, 480, 34), highBay(x, 20, SODIUM, 480, 34)]),
+  ...[-44, -28].flatMap((x) => [highBay(x, -20, SODIUM, 560, 34), highBay(x, 20, SODIUM, 560, 34)]),
   highBay(-36, -8, SODIUM, 400, 34), highBay(-36, 8, SODIUM, 400, 34),
   // under the west gallery, the divider catwalk and the crane
   ...both([10, 18].map((z) => downLight([-45.25, 9.4, z], SODIUM, 50, 11, { size: [1.2, 0.4] }))),
@@ -309,6 +309,8 @@ const INLAYS: Inlay[] = [
     { min: [x - 0.9, 0, -8.5], max: [x - 0.35, 0, 8.5], color: 0xc9a227, hazard: true },
     { min: [x + 0.35, 0, -8.5], max: [x + 0.9, 0, 8.5], color: 0xc9a227, hazard: true },
   ]),
+  // the lips of the west gallery's speed gap
+  ...[-4.95, 4.5].map((z): Inlay => ({ min: [-47, 10, z], max: [-43.5, 10, z + 0.45], color: 0xc9a227, hazard: true })),
   // turbine hall walkway lines (both lanes)
   ...[-41.5, -24.5].flatMap((x): Inlay[] => [
     { min: [x - 0.08, 0, -27], max: [x + 0.08, 0, 27], color: WALK },
@@ -348,21 +350,21 @@ export const REACTOR: WorldTheme = {
   inlays: INLAYS,
   lights: LIGHTS,
   bake: {
-    ambientUp: 0x9aa6b4, ambientDown: 0x8a9098, ambient: 0.3,
+    ambientUp: 0x9aa6b4, ambientDown: 0x8a9098, ambient: 0.38,
     sky: null,
     ao: { radius: 2.6, strength: 0.75 },
     sunShadow: true, sunIgnorePerimeter: false, sunIgnoreCeiling: true,
     texel: 0.55,
     maxTexels: 120_000,
   },
-  sun: { dir: norm([0.35, 0.9, 0.25]), color: 0xfff2e0, intensity: 1.5, mapScale: 0.25 },
+  sun: { dir: norm([0.35, 0.9, 0.25]), color: 0xfff2e0, intensity: 1.5, mapScale: 0.06 },
   hemi: { sky: 0xc0d4e8, ground: 0x4a4e56, intensity: 0.5, mapScale: 0.15 },
   fill: { dir: norm([-0.5, 0.3, -0.6]), color: 0x9fe8ff, intensity: 0.4, mapScale: 0.25 },
   env: { intensity: 0.4, mapScale: 0.5 },
-  worldSaturation: 0.9,
-  satCap: 0.72,
-  exposure: 1.1,
-  fog: { color: 0x1e252c, near: 60, far: 240 },
+  worldSaturation: 1.15,
+  satCap: 0.95,
+  exposure: 1.18,
+  fog: { color: 0x10202c, near: 30, far: 170 },
   background: 0x14181c,
   sky: { mode: 'interior', top: 0x14181c, horizon: 0x14181c },
 };

@@ -163,6 +163,16 @@ export class Voice {
     return s;
   }
 
+  /** A recorded sound, once. `rate` also shifts its pitch: effects only. */
+  sample(buf: AudioBuffer, start: number, rate = 1): AudioBufferSourceNode {
+    const s = this.ctx.createBufferSource();
+    s.buffer = buf;
+    s.playbackRate.value = rate;
+    s.start(start);
+    this.track(s, start + buf.duration / rate);
+    return s;
+  }
+
   private sched(src: AudioScheduledSourceNode, start: number, stop: number) {
     src.start(start);
     src.stop(stop);

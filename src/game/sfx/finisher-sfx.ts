@@ -87,6 +87,16 @@ export function finisherAccent(v: Voice, bank: NoiseBank, style: string) {
       tone(v, 'sine', t, 320, 0.4, 0.09, 110);
       for (let i = 0; i < 5; i++) tone(v, 'sine', t + 0.05 + i * 0.04, rr(2600, 4200), 0.1, 0.12);
       return;
+    case 'strike':
+      // Ten pins: a hard crack, then wood on wood, less and less of it.
+      puff(v, bank, 'bandpass', t, 1500, 1.1, 1.2, 0.05);
+      for (let i = 0; i < 11; i++) {
+        const at = t + 0.012 + 0.42 * (i / 11) ** 1.5 + rr(0, 0.02), f = rr(620, 1180), a = 0.3 * (1 - i / 15);
+        tone(v, 'triangle', at, f, a, 0.055, f * 0.86);
+        tone(v, 'sine', at, f * 2.63, a * 0.4, 0.025);
+        puff(v, bank, 'bandpass', at, f * 2, 3, a * 1.6, 0.018);
+      }
+      return;
     case 'overload': {
       // Electrical zap: a buzzing saw with a fast wobble + crackle.
       const o = v.osc('sawtooth', 130, t, t + 0.34);

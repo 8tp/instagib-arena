@@ -1,0 +1,14 @@
+.e-twice { display: inline-flex; align-items: center; gap: 0.16em; height: 1.24em; padding: 0.03em 0.26em 0; border-radius: 0.14em; background: var(--k-yellow); color: var(--k-ink); line-height: 1; text-shadow: none; white-space: nowrap; }
+.e-twice > small { font-size: 1em; }
+.e-twice > img { height: 0.82em; margin-top: -0.06em; }
+
+/* On the upper edge of Play, one line. Lit while it is on. */
+.e-tab { position: absolute; left: 0; bottom: 100%; display: flex; align-items: center; gap: calc(9 * var(--u)); height: calc(42 * var(--u)); padding: 0 calc(13 * var(--u)) 0 calc(8 * var(--u)); border-radius: var(--k-round) var(--k-round) 0 0; background: var(--k-plum); color: var(--k-cream); font: var(--k-medium) calc(18.5 * var(--u)) / 1 var(--k-font); text-align: left; white-space: nowrap; }
+.e-tab > :first-child:last-child { padding-left: calc(6 * var(--u)); } /* without the 2x */
+.e-tab b { font-weight: var(--k-bold); }
+.e-tab > .e-twice { font-size: calc(22 * var(--u)); }
+.e-tab.is-on { background: var(--k-paper); color: var(--k-ink); }
+.e-tab.is-on > .e-twice { animation: e-lands 340ms both; }
+@keyframes e-lands { from { transform: scale(1.7); opacity: 0; } 45% { transform: scale(1.06, 0.88); opacity: 1; } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .e-tab.is-on > .e-twice { animation: none; } }
+@media (max-width: 700px) and (orientation: portrait) { .e-tab { right: 0; height: 34px; font-size: 16px; } }

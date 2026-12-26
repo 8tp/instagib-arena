@@ -7,6 +7,13 @@ import { buildSeraph } from './seraph';
 import { buildOblivion } from './oblivion';
 import { buildCelestial } from './celestial';
 import { buildSovereign } from './sovereign';
+import { buildPopgun } from './popgun';
+import { buildFork } from './fork';
+import { buildValve } from './valve';
+import { buildRoseWindow } from './rosewindow';
+import { buildPencil } from './pencil';
+import { buildRepeater } from './repeater';
+import { buildShipInABottle } from './shipinabottle';
 import { registerCustomGun } from './registry';
 
 // Every custom railgun model, keyed by RailgunFinish.model (cosmetics.ts).
@@ -21,6 +28,13 @@ export const CUSTOM_GUN_BUILDS: Record<string, CustomGunBuild> = {
   oblivion: buildOblivion,
   celestial: buildCelestial,
   sovereign: buildSovereign,
+  popgun: buildPopgun,
+  fork: buildFork,
+  valve: buildValve,
+  pencil: buildPencil,
+  repeater: buildRepeater,
+  rosewindow: buildRoseWindow,
+  shipinabottle: buildShipInABottle,
 };
 
 export const CUSTOM_GUN_KEYS = Object.keys(CUSTOM_GUN_BUILDS);

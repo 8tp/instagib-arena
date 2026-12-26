@@ -7,9 +7,10 @@
 //              every walkable box top, each with a full standing capsule of
 //              clearance;
 //   • links  — how a bot gets from one node to a neighbour, classified by the
-//              same movement rules the player has (there is no step-up — every
-//              rise is a jump): walk, jump (≤ 1.45 m up or a short flat gap),
-//              double jump (≤ 3 m), boost (≤ 6.6 m) and drop;
+//              same movement rules the player has: walk, jump (≤ 1.45 m up or a
+//              short flat gap; ledges up to 0.5 m are also just walked onto),
+//              double jump (≤ 3 m), boost (≤ 6.6 m), drop, and through a noclip
+//              door (doors/doors.ts);
 //   • core   — the nodes you can both reach from and return to the spawns, so
 //              bots never pick a goal they'd strand themselves on;
 //   • vis    — per node, the share of the map it sees (sampled). High-vis,
@@ -23,8 +24,12 @@
 // uses for the local player and bots.
 
 import type { ArenaMap } from './arena-map-data';
+import { random } from './chance';
+import * as Math from './sim-math';
 import { rayAabb } from './collision';
 import { BOT_HEIGHT, BOT_RADIUS } from './constants';
+import { DOOR, doorAt, doorWays, outward } from './doors/doors';
+import { chooseSpawn, rankSpawn } from './spawns';
 import type { AABB, Vec3 } from './types';
 
 export const LINK_WALK = 0;
@@ -32,8 +37,9 @@ export const LINK_JUMP = 1;
 export const LINK_DOUBLE = 2;
 export const LINK_BOOST = 3;
 export const LINK_DROP = 4;
-export type LinkKind = 0 | 1 | 2 | 3 | 4;
-export const LINK_NAMES = ['walk', 'jump', 'double', 'boost', 'drop'] as const;
+export const LINK_DOOR = 5;
+export type LinkKind = 0 | 1 | 2 | 3 | 4 | 5;
+export const LINK_NAMES = ['walk', 'jump', 'double', 'boost', 'drop', 'door'] as const;
 
 // Movement envelope (matches constants: JUMP_SPEED 9 / GRAVITY 25 → 1.62 m
 // apex, ×2 with the air jump; a boost is ~6.4 m + the air jump). Kept a
@@ -42,8 +48,8 @@ const JUMP_RISE = 1.45;
 const DOUBLE_RISE = 3.0;
 const BOOST_RISE = 6.6;
 const MAX_DROP = 16;
-const REACH: Record<LinkKind, number> = { 0: 2.95, 1: 3.0, 2: 3.4, 3: 4.6, 4: 3.0 };
-const KIND_PENALTY: Record<LinkKind, number> = { 0: 0, 1: 0.8, 2: 2.0, 3: 4.0, 4: 0.4 };
+const REACH: Record<LinkKind, number> = { 0: 2.95, 1: 3.0, 2: 3.4, 3: 4.6, 4: 3.0, 5: 0 };
+const KIND_PENALTY: Record<LinkKind, number> = { 0: 0, 1: 0.8, 2: 2.0, 3: 4.0, 4: 0.4, 5: 0 };
 
 const NAV_CELL = 2; // lattice spacing (m)
 const HASH_CELL = 2; // node spatial-hash cell (m)
@@ -212,6 +218,7 @@ export type NavGraph = {
   power: number[]; // core ids sorted by power (vis + height), best first
   spawnNodes: number[]; // nearest node per map.spawns entry (-1 = none)
   hash: Map<number, number[]>;
+  doors: { from: number; to: number; aim: Vec3 }[]; // LINK_DOOR links, and the spot in the doorway to walk at
   buildMs: number;
 };
 
@@ -290,6 +297,7 @@ export function buildNav(map: ArenaMap): NavGraph {
       if (lo && (px < lo.min.x || px > lo.max.x || pz < lo.min.z || pz > lo.max.z)) continue;
       if (!index.capsuleFree(px, top + 0.02, pz, R, STAND_H)) continue;
       if (Math.abs(index.groundBelow(px, pz, top + 0.05) - top) > 0.03) continue;
+      if (doorAt(map, { x: px, y: top + 0.05, z: pz })) continue; // nobody stands in a noclip door
       addNode(px, top, pz);
       return;
     }
@@ -317,6 +325,23 @@ export function buildNav(map: ArenaMap): NavGraph {
     }
   }
 
+  // One spot in front of each noclip door, on the way in and on the way out.
+  const doors = doorWays(map).map((w) => {
+    const spot = (d: typeof w.from) => {
+      const n = outward(d);
+      const id = nodes.findIndex((q) => Math.abs(q.x - d.x - n.x * 1.1) < 0.01 && Math.abs(q.z - d.z - n.z * 1.1) < 0.01 && q.y === d.y);
+      if (id >= 0) return id;
+      addNode(d.x + n.x * 1.1, d.y, d.z + n.z * 1.1);
+      return nodes.length - 1;
+    };
+    const n = outward(w.from);
+    const inside = DOOR.sill + 0.7;
+    return { from: spot(w.from), to: spot(w.to), aim: { x: w.from.x - n.x * inside, y: w.from.y, z: w.from.z - n.z * inside } };
+  });
+
+  // Stairs with short treads: a line of points, each a walk from the next.
+  const flights = (map.stairs ?? []).map((line) => line.map((q) => { addNode(q.x, q.y, q.z); return nodes.length - 1; }));
+
   // ── links ──
   const r9 = R * 0.9;
   const sweep = (ax: number, az: number, bx: number, bz: number, y: number, h: number, needY: number | null) => {
@@ -335,6 +360,11 @@ export function buildNav(map: ArenaMap): NavGraph {
     const dist = Math.hypot(c.x - a.x, c.y - a.y, c.z - a.z);
     a.links.push({ to: c.id, kind, cost: dist + KIND_PENALTY[kind] });
   };
+  for (const d of doors) nodes[d.from].links.push({ to: d.to, kind: LINK_DOOR, cost: 2.2 });
+  for (const ids of flights) for (let i = 1; i < ids.length; i++) {
+    link(nodes[ids[i - 1]], nodes[ids[i]], LINK_WALK);
+    link(nodes[ids[i]], nodes[ids[i - 1]], LINK_WALK);
+  }
   const maxReach = REACH[LINK_BOOST];
   const span = Math.ceil(maxReach / HASH_CELL);
   for (const a of nodes) {
@@ -373,7 +403,7 @@ export function buildNav(map: ArenaMap): NavGraph {
     }
   }
 
-  const g: NavGraph = { map, index, nodes, core: [], power: [], spawnNodes: [], hash, buildMs: 0 };
+  const g: NavGraph = { map, index, nodes, core: [], power: [], spawnNodes: [], hash, doors, buildMs: 0 };
 
   // ── core: reachable from the spawns AND able to get back ──
   g.spawnNodes = map.spawns.map((s) => nearestNode(g, s, 4));
@@ -450,7 +480,7 @@ export function nearestNode(g: NavGraph, p: Vec3, maxR = 6, coreOnly = false): n
       for (const i of list) {
         const n = g.nodes[i];
         if (coreOnly && !n.core) continue;
-        const h2 = (n.x - p.x) ** 2 + (n.z - p.z) ** 2;
+        const h2 = (n.x - p.x) * (n.x - p.x) + (n.z - p.z) * (n.z - p.z);
         if (h2 > maxR * maxR) continue;
         const dy = n.y - p.y;
         let s = h2 + dy * dy * 4;
@@ -478,7 +508,7 @@ export function nodesNear(g: NavGraph, x: number, z: number, r: number, out: num
       if (!list) continue;
       for (const i of list) {
         const n = g.nodes[i];
-        if ((n.x - x) ** 2 + (n.z - z) ** 2 <= r * r) out.push(i);
+        if ((n.x - x) * (n.x - x) + (n.z - z) * (n.z - z) <= r * r) out.push(i);
       }
     }
   }
@@ -518,9 +548,22 @@ export function findPath(g: NavGraph, start: number, goal: number, opts: PathOpt
   const mark = s.mark;
   const nodes = g.nodes;
   const goalN = nodes[goal];
+  const apart = (a: NavNode, b: NavNode) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  // The least it can still cost: the straight line, or through a noclip door
+  // (and from there through another, hence the second round).
+  const via = g.doors.map((d) => ({ at: nodes[d.from], rest: apart(nodes[d.to], goalN) }));
+  for (let k = 0; k < 2 && via.length; k++) {
+    g.doors.forEach((d, i) => {
+      for (const v of via) via[i].rest = Math.min(via[i].rest, apart(nodes[d.to], v.at) + v.rest);
+    });
+  }
   const h = (i: number) => {
-    const n = nodes[i];
-    return Math.hypot(n.x - goalN.x, n.y - goalN.y, n.z - goalN.z);
+    let best = apart(nodes[i], goalN);
+    for (const v of via) {
+      const c = apart(nodes[i], v.at) + v.rest;
+      if (c < best) best = c;
+    }
+    return best;
   };
   const kindCost = opts.kindCost;
   const banned = opts.banned;
@@ -582,7 +625,7 @@ export function findPath(g: NavGraph, start: number, goal: number, opts: PathOpt
     for (const l of nodes[cur].links) {
       if (s.closed[l.to] === mark) continue;
       let cost = l.cost;
-      if (kindCost) cost += KIND_PENALTY[l.kind] * (kindCost[l.kind] - 1);
+      if (kindCost) cost += KIND_PENALTY[l.kind] * ((kindCost[l.kind] ?? 1) - 1);
       if (banned?.has(linkKey(cur, l.to))) cost += 60;
       const ng = gc + cost;
       if (s.seen[l.to] === mark && ng >= s.g[l.to]) continue;
@@ -649,8 +692,8 @@ export function pickFreeSpot(
     PROBE_YS.every((dy) => !pointInsideAnyBox({ x, y: y + dy, z }, map, radius));
   let fallback: Vec3 | null = null;
   for (let i = 0; i < 48; i++) {
-    const x = cx + (Math.random() - 0.5) * 2 * xExt;
-    const z = cz + (Math.random() - 0.5) * 2 * zExt;
+    const x = cx + (random() - 0.5) * 2 * xExt;
+    const z = cz + (random() - 0.5) * 2 * zExt;
     const y = 0.05;
     if (clearAt(x, z, y)) {
       // First clear spot is a safe fallback; keep searching for one far from
@@ -667,25 +710,21 @@ export function pickFreeSpot(
   return { x: map.spawn.x, y: 0.05, z: map.spawn.z };
 }
 
-// The spawns pickSpawnPoint chooses between, safest first: hand-placed points
-// ranked by distance to the nearest avoid point. Bots read spawns with this
-// too — knowing where an enemy is likely to reappear is map knowledge.
+// The spawns pickSpawnPoint chooses between, safest first (spawns.ts: unseen
+// by any avoid point, then far enough away). Bots read spawns with this too —
+// knowing where an enemy is likely to reappear is map knowledge.
 export function rankSpawns(map: ArenaMap, avoid: Vec3[]): Vec3[] {
-  const scored = map.spawns.map((s) => ({
-    s,
-    d: avoid.length ? Math.min(...avoid.map((a) => Math.hypot(s.x - a.x, s.y - a.y, s.z - a.z))) : Math.random() * 100,
-  }));
-  scored.sort((a, b) => b.d - a.d);
+  const threats = avoid.map((pos) => ({ pos, yaw: null }));
+  const scored = map.spawns.map((s) => ({ s, r: rankSpawn({ map, threats, bodies: avoid }, s), k: random() }));
+  scored.sort((a, b) => a.r.tier - b.r.tier || b.r.score - a.r.score || a.k - b.k);
   return scored.map((e) => e.s);
 }
 
-// Hand-placed spawn point (map.spawns) farthest from every avoid point, with a
-// little variety among the safest few so respawns aren't predictable. Falls
+// The safest hand-placed spawn point (map.spawns), with a little variety among
+// equals so respawns aren't predictable. Falls
 // back to a random clear floor spot on maps without a spawn list.
 export function pickSpawnPoint(map: ArenaMap, avoid: Vec3[] = [], radius = BOT_RADIUS): Vec3 {
   const spawns = map.spawns;
   if (!spawns || spawns.length === 0) return pickFreeSpot(map, avoid, radius);
-  const ranked = rankSpawns(map, avoid);
-  const pick = ranked[Math.floor(Math.random() * Math.min(3, ranked.length))];
-  return { ...pick };
+  return { ...spawns[chooseSpawn({ map, threats: avoid.map((pos) => ({ pos, yaw: null })), bodies: avoid })] };
 }

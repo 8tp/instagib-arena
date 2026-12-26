@@ -1,0 +1,85 @@
+/* Market, Trades and Gifts: the Locker's tiles on the frame of side.css. */
+.mk-page { --p-left: calc(100% - var(--k-edge) - 772 * var(--u)) !important; }
+.mk-page .p-tabs .k-slab { width: calc(200 * var(--u)); }
+.mk-coins { margin-left: auto; font: var(--k-bold) var(--k-mid) / 1 var(--k-font); }
+.mk-stand { position: absolute; left: calc(var(--k-edge) + 250 * var(--u)); bottom: calc(56 * var(--u)); width: 1px; height: calc(440 * var(--u)); }
+.mk-filter { flex: none; display: flex; align-items: center; gap: var(--k-gap-s); margin-bottom: calc(18 * var(--u)); }
+.mk-filter > .k-label { flex: 1; min-width: 0; }
+.mk-filter .k-field { min-height: max(32px, calc(38 * var(--u))); }
+.mk-filter .k-select { width: calc(172 * var(--u)); }
+.mk-scroll { flex: 0 1 auto; min-height: 0; margin: 0 calc(-24 * var(--u)) 0 calc(-16 * var(--u)); padding: calc(8 * var(--u)) calc(24 * var(--u)) calc(44 * var(--u)) calc(16 * var(--u)); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(251, 240, 220, 0.5) transparent; }
+.mk-more { margin-top: calc(20 * var(--u)); }
+.mk-from { justify-content: space-between; }
+.mk-from > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.l-slab > .mk-last { opacity: 0.85; }
+.k-coins.is-inline { font: inherit; }
+
+/* What is asked for it */
+.mk-sell { display: grid; grid-template-columns: calc(184 * var(--u)) 1fr; align-items: end; gap: calc(30 * var(--u)); }
+.mk-sell > div:last-child { display: grid; gap: calc(16 * var(--u)); }
+.mk-sum { display: grid; grid-template-columns: 1fr auto; gap: calc(9 * var(--u)) calc(16 * var(--u)); margin: 0; font: var(--k-bold) var(--k-label) / 1.1 var(--k-font); }
+.mk-sum > dd { margin: 0; text-align: right; }
+.mk-sum > .is-sum { font-size: var(--k-mid); }
+.mk-usually { justify-self: start; }
+
+/* Offers: what comes, what goes */
+.mk-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(10 * var(--u)); margin: 0; padding: 0; list-style: none; }
+.mk-list > li { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: calc(12 * var(--u)) calc(18 * var(--u)); align-items: center; padding: calc(14 * var(--u)) calc(16 * var(--u)) calc(16 * var(--u)); border-radius: var(--k-round); background: rgba(36, 22, 48, 0.6); }
+.mk-list > .is-past { background: rgba(36, 22, 48, 0.36); }
+.mk-list > .is-past > * { opacity: 0.75; }
+.mk-list h2 { margin: 0; font: var(--k-bold) var(--k-mid) / 1.15 var(--k-font); }
+.mk-list h2 + small, .mk-when { font: var(--k-medium) var(--k-text) / 1.2 var(--k-font); opacity: 0.85; overflow-wrap: anywhere; }
+.mk-when { text-align: right; }
+.mk-list p { grid-column: 1 / -1; margin: 0; font: var(--k-medium) var(--k-label) / 1.35 var(--k-font); white-space: pre-line; overflow-wrap: anywhere; }
+.mk-list .k-acts { margin: 0; gap: var(--k-gap-s); align-self: end; }
+.mk-swap { display: grid; grid-template-columns: 1fr auto 1fr; gap: calc(16 * var(--u)); align-items: start; }
+.mk-swap > .k-sym { align-self: center; width: calc(24 * var(--u)); height: calc(24 * var(--u)); }
+.mk-side { display: grid; align-content: start; gap: calc(7 * var(--u)); min-width: 0; }
+.mk-side > small { font: var(--k-medium) var(--k-text) / 1 var(--k-font); opacity: 0.85; }
+.mk-bits { display: flex; flex-wrap: wrap; align-items: end; gap: calc(10 * var(--u)) calc(14 * var(--u)); font: var(--k-bold) var(--k-mid) / 1 var(--k-font); }
+.mk-bit { display: grid; justify-items: center; gap: calc(5 * var(--u)); width: calc(104 * var(--u)); }
+.mk-bit > span { height: calc(62 * var(--u)); display: flex; align-items: flex-end; justify-content: center; max-width: 100%; }
+.mk-bit > span > img { display: block; max-width: 100%; max-height: 100%; }
+.mk-bit > b { max-width: 100%; padding-bottom: calc(4 * var(--u)); border-bottom: calc(4 * var(--u)) solid var(--lip); font: var(--k-bold) var(--k-text) / 1.15 var(--k-font); text-align: center; }
+.mk-bit .x-word { font-size: calc(22 * var(--u)); }
+.mk-bit .x-sheet { width: calc(100 * var(--u)); font-size: calc(2.9 * var(--u)); }
+.mk-bit .x-sheet.is-badge > :is(.cglyph, .medal) { width: calc(56 * var(--u)); height: calc(56 * var(--u)); }
+.mk-many { display: grid; justify-items: center; gap: calc(5 * var(--u)); }
+.mk-many > img { height: calc(62 * var(--u)); }
+
+/* An offer of your own: both sides next to each other, small tiles */
+.mk-with { position: absolute; left: var(--k-edge); top: calc(236 * var(--u)); width: calc(380 * var(--u)); display: grid; gap: calc(18 * var(--u)); }
+.mk-with > p { margin: 0; font: var(--k-bold) var(--k-label) / 1.2 var(--k-font); }
+.mk-halves { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: calc(28 * var(--u)); }
+.mk-half { --small: calc(var(--u) * 0.78); min-height: 0; display: flex; flex-direction: column; gap: calc(12 * var(--u)); }
+.mk-half > header { flex: none; display: flex; align-items: center; justify-content: space-between; gap: calc(12 * var(--u)); }
+.mk-half h2 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: var(--k-bold) var(--k-group) / 1.15 var(--k-font); }
+.mk-half .l-item { --u: var(--small); }
+.mk-half .l-shelf { width: auto; grid-template-columns: 1fr 1fr; }
+.mk-half .mk-scroll { padding-top: calc(4 * var(--u)); }
+.mk-half .k-field.is-num { padding-right: calc(8 * var(--u)); }
+.mk-half .k-field.is-num > img { width: 1.15em; }
+
+/* A code, and what came of it */
+.mk-code { position: absolute; left: var(--k-edge); top: calc(112 * var(--u)); width: calc(380 * var(--u)); }
+.mk-code .k-field { padding-right: calc(8 * var(--u)); }
+.mk-code .k-slab { min-height: max(28px, calc(34 * var(--u))); margin-top: calc(-5 * var(--u)); }
+.mk-code input { text-transform: uppercase; }
+.mk-code input::placeholder { text-transform: none; }
+
+@media (max-width: 700px) and (orientation: portrait) {
+  .mk-page .p-tabs .k-slab { width: auto; }
+  .mk-stand { left: -80vw; }
+  .mk-page > :is(.mk-with, .mk-code) { position: static; width: 100%; margin-top: 18px; }
+  .mk-filter { flex-wrap: wrap; }
+  .mk-filter > .k-label { flex-basis: 100%; }
+  .mk-filter .k-select { flex: 1; width: 0; min-width: 100px; }
+  .mk-scroll { overflow: visible; }
+  .mk-page .l-shelf { width: auto; }
+  .mk-swap { grid-template-columns: 1fr; }
+  .mk-swap > .k-sym { rotate: 90deg; }
+  .mk-list > li { grid-template-columns: minmax(0, 1fr); }
+  .mk-when { text-align: left; }
+  .mk-halves { grid-template-columns: 1fr; }
+  .mk-sell { grid-template-columns: 1fr; }
+}

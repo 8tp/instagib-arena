@@ -1,56 +1,24 @@
 import { useEffect, useState } from 'react';
+import { whenQuiet } from '../downloads';
+import { mapStill } from './map-stills';
 
-// Several levelshots at once (the map-vote cards). Renders the missing ones one
-// after another so only a single offscreen WebGL context exists at a time; the
-// ones already cached (menu backdrop, loading screen) appear immediately. Thumbnails
-// are small, so uncached ones render on the cheap 800px tier.
-export function useLevelshots(mapIds: readonly string[]): Record<string, string> {
-  const [shots, setShots] = useState<Record<string, string>>({});
-  const key = mapIds.join('|');
+// The full-size picture of one map (loading screens). It makes way for the map
+// itself: until that is in, the small picture stands there. When that takes long,
+// the big one would only arrive after its screen is gone.
+const TOO_LATE_MS = 1000;
+export function useLevelshot(mapId: string | null): string | null {
+  const full = mapId ? mapStill(mapId) : null;
+  const [late, setLate] = useState<string | null>(null);
   useEffect(() => {
+    if (!full) return;
     let alive = true;
-    const ids = key ? key.split('|') : [];
-    void (async () => {
-      try {
-        const m = await import('../menu/menu-backdrop');
-        for (const id of ids) {
-          if (!alive) return;
-          const url = m.cachedLevelshot(id) ?? (await m.renderLevelshot(id, { lowSpec: true }));
-          if (alive && url) setShots((s) => (s[id] === url ? s : { ...s, [id]: url }));
-        }
-      } catch {
-        /* no thumbnails: the cards fall back to gradient art */
-      }
-    })();
+    const asked = performance.now();
+    void whenQuiet(async () => full).then(() => {
+      if (alive && performance.now() - asked <= TOO_LATE_MS) setLate(full);
+    });
     return () => {
       alive = false;
     };
-  }, [key]);
-  return shots;
-}
-
-// Levelshot for the loading screen: the menu backdrop pre-renders one per map
-// it visits; otherwise a short-lived offscreen render makes one. The backdrop
-// module (and Three.js) is imported lazily so this hook costs nothing until a
-// match actually starts.
-export function useLevelshot(mapId: string | null, lowSpec: boolean): string | null {
-  const [shot, setShot] = useState<{ id: string; url: string } | null>(null);
-  useEffect(() => {
-    if (!mapId) return;
-    let alive = true;
-    import('../menu/menu-backdrop')
-      .then((m) => {
-        const hit = m.cachedLevelshot(mapId);
-        if (hit) return hit;
-        return m.renderLevelshot(mapId, { lowSpec });
-      })
-      .then((url) => {
-        if (alive && url) setShot({ id: mapId, url });
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [mapId, lowSpec]);
-  return shot && shot.id === mapId ? shot.url : null;
+  }, [full]);
+  return late === full ? full : mapId && mapStill(mapId, 'card');
 }

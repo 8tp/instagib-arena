@@ -1,0 +1,85 @@
+/* A pad in the menus: the frame around where you are, the few signs that help, and
+   nothing of the mouse. Works on any page, so nothing here names one. */
+.pad-over {
+  --u: clamp(0.69px, min(100vh / 810, 100vw / 1440), 1.6px);
+  --p-ink: #241630;
+  --p-paper: #fbf0dc;
+  --p-lip: #c3a184;
+  --p-yellow: #ffc71f;
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  pointer-events: none;
+  contain: strict;
+}
+/* Nothing under the mouse lights up while it rests, and no cursor is seen. */
+.pad-cover { position: fixed; inset: 0; z-index: 2147483600; cursor: none; }
+
+/* The frame: paper with a lip, in ink, like everything you can press. */
+.pad-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: var(--r, calc(8 * var(--u)));
+  box-shadow:
+    0 0 0 calc(1.5 * var(--u)) var(--p-ink),
+    0 0 0 calc(6 * var(--u)) var(--p-paper),
+    0 calc(4.5 * var(--u)) 0 calc(6 * var(--u)) var(--p-lip),
+    0 0 0 calc(8 * var(--u)) var(--p-ink),
+    0 calc(4.5 * var(--u)) 0 calc(8 * var(--u)) var(--p-ink),
+    0 calc(16 * var(--u)) calc(26 * var(--u)) calc(4 * var(--u)) rgba(30, 14, 42, 0.42);
+}
+.pad-ring[hidden] { display: none; }
+
+.pad-key { display: inline-block; width: 1.7em; height: 1.7em; flex: none; overflow: visible; vertical-align: middle; }
+.pad-key .c { fill: var(--k-paper, #fbf0dc); }
+.pad-key .d { fill: #9a8aa6; }
+.pad-key .y { fill: var(--k-yellow, #ffc71f); stroke: var(--k-ink, #241630); stroke-width: 1.4; stroke-linejoin: round; paint-order: stroke; }
+.pad-key .i { fill: var(--k-ink, #241630); }
+.pad-key .s { fill: none; stroke: var(--k-ink, #241630); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.pad-key .s.is-thin { stroke-width: 2.2; }
+.pad-key text { fill: var(--k-ink, #241630); font-family: 'Sofia Sans Condensed', 'Arial Narrow', system-ui, sans-serif; font-weight: 800; text-anchor: middle; dominant-baseline: central; }
+
+/* Signs on Back and at both ends of the tabs. */
+.pad-badge { position: absolute; left: 0; top: 0; min-width: 28px; min-height: 28px; filter: drop-shadow(0 calc(2 * var(--u)) 0 var(--p-ink)) drop-shadow(0 0 1px var(--p-ink)); }
+.pad-badge[hidden] { display: none; }
+.pad-badge > .pad-key { width: 100%; height: 100%; display: block; }
+
+/* What the buttons do here, quietly at the bottom right, on every page. */
+.pad-row { position: absolute; right: calc(44 * var(--u)); bottom: calc(2 * var(--u)); display: flex; gap: calc(20 * var(--u)); padding: calc(1 * var(--u)) calc(12 * var(--u)); border-radius: calc(5 * var(--u)); background: rgba(36, 22, 48, 0.72); color: var(--p-paper); font: 700 max(15px, calc(20 * var(--u))) / 1 'Sofia Sans Condensed', 'Arial Narrow', system-ui, sans-serif; }
+.pad-row.is-mid { right: auto; left: 50%; translate: -50% 0; }
+.pad-row[hidden] { display: none; }
+.pad-row > span { display: flex; align-items: center; gap: calc(5 * var(--u)); }
+.pad-row .pad-key { width: 1.55em; height: 1.55em; }
+
+/* In place of a key (Cap, kit/fields.tsx): as high as the key was. */
+.k-cap.k-cap.is-pad { min-width: 0; padding: 0; background: none; line-height: 1; }
+.k-cap.is-pad > .pad-key { width: 1.75em; height: 1.75em; filter: drop-shadow(0 1px 0 #241630) drop-shadow(0 0 1px #241630); }
+kbd > .k-cap.k-cap.is-pad { min-height: 0; font-size: 1em; }
+
+.pad-say {
+  position: absolute;
+  left: 50%;
+  bottom: calc(34 * var(--u));
+  translate: -50% 0;
+  padding: calc(9 * var(--u)) calc(16 * var(--u)) calc(10 * var(--u));
+  border-radius: calc(5 * var(--u));
+  background: var(--p-ink);
+  color: var(--p-paper);
+  font: 800 calc(22 * var(--u)) / 1 'Sofia Sans Condensed', 'Arial Narrow', system-ui, sans-serif;
+  white-space: nowrap;
+  animation: pad-say 160ms ease-out;
+}
+/* In the middle of a match, over everything: clear of the keys below. */
+.pad-say.is-big { bottom: calc(112 * var(--u)); padding: calc(14 * var(--u)) calc(26 * var(--u)) calc(16 * var(--u)); font-size: calc(38 * var(--u)); }
+/* When there is something to press down there. */
+.pad-say.is-top { top: calc(18 * var(--u)); bottom: auto; }
+.pad-say.is-side { left: calc(34 * var(--u)); top: calc(18 * var(--u)); bottom: auto; translate: none; }
+.pad-say[hidden] { display: none; }
+@keyframes pad-say { from { transform: translateY(8px); opacity: 0; } }
+
+/* One frame, ours: the browser's and the keyboard's stay away. */
+html.pad-on :is(:focus, :focus-visible),
+html.pad-on :has(:focus-visible) { outline: none !important; }
+html.pad-on .k-slab:focus:not(:disabled) { background: var(--h); }
+@media (prefers-reduced-motion: reduce) { .pad-say { animation: none; } }

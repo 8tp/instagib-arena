@@ -1,0 +1,106 @@
+/* Ranked: somebody is found. Drawn at 1440x810. */
+.fd { user-select: none; }
+.fd > .fd-run { position: absolute; left: 0; right: 0; bottom: 0; height: calc(10 * var(--u)); background: var(--k-yellow); transform-origin: 0 50%; animation: fd-out var(--ms) linear both; }
+@keyframes fd-out { to { transform: scaleX(0); } }
+
+/* The menu's street at night. */
+.fd.is-full { position: fixed; inset: 0; z-index: 80; background: linear-gradient(rgba(var(--k-shade), 0.86), rgba(var(--k-shade), 0.62) 45%, rgba(var(--k-shade), 0.8)), rgb(var(--k-shade)) url(/ui/street.webp) 50% 50% / cover no-repeat; animation: fd-in 160ms ease-out; }
+@keyframes fd-in { from { opacity: 0; } }
+.is-full > header { position: absolute; left: var(--k-edge); right: var(--k-edge); top: calc(34 * var(--u)); display: flex; align-items: baseline; justify-content: space-between; }
+.is-full h1, .fd-left > b { margin: 0; font-size: var(--k-loud); font-weight: inherit; }
+.fd-left { display: flex; align-items: baseline; gap: calc(10 * var(--u)); font: var(--k-bold) var(--k-label-l) / 1 var(--k-font); font-feature-settings: 'tnum'; }
+
+/* You at the left, them at the right, both looking at the maps. */
+.fd-who { position: absolute; bottom: calc(96 * var(--u)); width: calc(300 * var(--u)); display: grid; justify-items: center; }
+.fd-who.is-you { left: calc(24 * var(--u)); }
+.fd-who.is-them { right: calc(24 * var(--u)); }
+.fd-robot { display: flex; align-items: flex-end; justify-content: center; width: 100%; height: calc(460 * var(--u)); }
+.fd-robot > img { width: auto; max-width: none; animation: fd-walk 420ms cubic-bezier(0.2, 0.7, 0.3, 1) backwards; }
+.is-you img { --from: -110%; }
+.is-them img { --from: 110%; }
+/* Three steps in from the side. Everything else stands from the first frame. */
+@keyframes fd-walk {
+  0% { transform: translate(var(--from), 0) rotate(0); }
+  17%, 50%, 83% { rotate: 1.6deg; margin-bottom: calc(9 * var(--u)); }
+  33%, 67%, 100% { rotate: 0deg; margin-bottom: 0; }
+  100% { transform: none; }
+}
+/* Only when there is no picture at all: it would be gone before anybody walks in. */
+.fd-robot > .k-head { width: calc(150 * var(--u)); margin-bottom: calc(150 * var(--u)); animation: fd-in 160ms ease-out 1.5s backwards; }
+.fd-who > b { max-width: 100%; margin-top: calc(14 * var(--u)); font: var(--k-bold) calc(34 * var(--u)) / 1.2 var(--k-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fd-rating { display: flex; align-items: center; gap: 0.35em; margin-top: calc(6 * var(--u)); font: var(--k-bold) var(--k-label-l) / 1.1 var(--k-font); font-feature-settings: 'tnum'; }
+.is-ready .fd-rating { color: var(--k-yellow); }
+
+.is-full > .fd-maps { position: absolute; left: calc(340 * var(--u)); right: calc(340 * var(--u)); top: calc(212 * var(--u)); }
+.fd-maps > p { margin: 0 0 calc(16 * var(--u)); text-align: center; font: var(--k-bold) var(--k-label-l) / 1.1 var(--k-font); }
+.fd-maps > ol { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: calc(16 * var(--u)); margin: 0; padding: 0; list-style: none; }
+.k-slab.fd-map { position: relative; width: 100%; height: auto; padding: calc(8 * var(--u)); }
+.fd-map > .k-name { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: calc(10 * var(--u)); width: 100%; overflow: visible; }
+.is-full .fd-map > .k-name { grid-template-rows: auto calc(1.7 * var(--k-control)); } /* as high with a controller, which shows no digit */
+.fd-map img { grid-area: 1 / 1 / 2 / -1; width: 100%; height: calc(190 * var(--u)); object-fit: cover; }
+.fd-map span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; padding-left: calc(4 * var(--u)); font-size: var(--k-mid); }
+.fd-map .k-cap { min-height: 0; height: 1.7em; min-width: 1.7em; padding: 0 0.4em; }
+.fd-map.is-struck img { filter: grayscale(1) brightness(0.4); }
+.fd-map.is-struck .k-name > span { text-decoration: line-through; opacity: 0.6; }
+.k-slab.fd-map:disabled { --b: var(--k-plum); --c: var(--k-cream); }
+.k-slab.fd-map.is-next:disabled { --b: var(--k-paper); --h: var(--k-paper); --c: var(--k-ink); }
+.k-slab.fd-map.is-off { opacity: 0.3; }
+.fd-x.k-sym { grid-area: 1 / 1 / 2 / -1; place-self: center; z-index: 1; width: calc(92 * var(--u)); height: calc(92 * var(--u)); color: var(--k-red, #e0523f); --ac: currentColor; }
+
+.is-full > footer { position: absolute; left: calc(340 * var(--u)); right: calc(340 * var(--u)); bottom: calc(96 * var(--u)); display: flex; flex-wrap: wrap; justify-content: center; align-items: stretch; gap: calc(18 * var(--u)); }
+.is-full > footer > p { width: 100%; margin: 0 0 calc(6 * var(--u)); text-align: center; font: var(--k-bold) var(--k-label-l) / 1.1 var(--k-font); }
+.is-full .fd-go { min-width: calc(360 * var(--u)); min-height: calc(92 * var(--u)); justify-content: center; font-size: calc(38 * var(--u)); }
+.is-full .fd-go:disabled { font-size: var(--k-label-l); }
+.fd-go > .k-name { display: flex; align-items: center; gap: 0.5em; }
+.fd-go .k-cap { font-size: max(14px, 0.5em); }
+
+/* Over a match: right edge, under the kills and above the gun. */
+.fd.is-small { --fd-gold: var(--k-yellow); position: fixed; z-index: 75; right: calc(36 * var(--u)); top: 21%; width: max(230px, calc(320 * var(--u))); overflow: hidden; padding: calc(14 * var(--u)) calc(14 * var(--u)) calc(20 * var(--u)); border-radius: var(--k-round); background: rgba(var(--k-shade), 0.95); animation: fd-in 160ms ease-out; }
+.fd.is-small.is-match { --fd-gold: var(--hud-gold); background: rgba(var(--hud-rgb), 0.86); }
+.is-small > header { display: flex; align-items: center; gap: 0.45em; margin-bottom: calc(10 * var(--u)); font: var(--k-bold) var(--k-label) / 1.1 var(--k-font); }
+.is-small > header > .k-sym { flex: none; color: var(--fd-gold); }
+.is-small > header > b:first-of-type { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.is-small > header > span { flex: 1; opacity: 0.7; font-weight: 500; }
+.is-small > header > .k-big { font-size: calc(34 * var(--u)); font-feature-settings: 'tnum'; }
+.is-small > .fd-maps > p { margin: 0 0 calc(6 * var(--u)); text-align: left; font: var(--k-medium) var(--k-cell-s) / 1.2 var(--k-font); }
+.is-small > .fd-maps > ol { grid-auto-flow: row; gap: calc(5 * var(--u)); }
+.is-small .fd-map { min-height: 0; padding: calc(4 * var(--u)) calc(8 * var(--u)) calc(4 * var(--u)) calc(4 * var(--u)); }
+.is-small .fd-map > .k-name { grid-template-columns: calc(74 * var(--u)) 1fr auto; }
+.is-small .fd-map img { grid-area: 1 / 1; height: calc(38 * var(--u)); }
+.is-small .fd-map span { font-size: var(--k-control); }
+.is-small .fd-x.k-sym { grid-area: 1 / 1; width: calc(34 * var(--u)); height: calc(34 * var(--u)); }
+.is-small > footer { margin-top: calc(12 * var(--u)); }
+.is-small > footer > p { margin: 0 0 calc(8 * var(--u)); font: var(--k-medium) var(--k-cell-s) / 1.2 var(--k-font); }
+.is-small .fd-go { width: 100%; justify-content: center; }
+.is-small > .fd-run { height: max(3px, calc(5 * var(--u))); background: var(--fd-gold); }
+/* A duel asked for, the wait for one, a search */
+.is-small:is(.is-asked, .is-waiting, .is-looking) { padding-bottom: calc(14 * var(--u)); }
+.is-small.is-asked { padding-bottom: calc(20 * var(--u)); }
+.is-small:is(.is-asked, .is-waiting, .is-looking) > header { margin: 0; }
+.is-small.is-looking > header > .k-big { margin-left: auto; }
+.is-small:is(.is-asked, .is-waiting, .is-looking) > footer { display: flex; gap: calc(8 * var(--u)); }
+.is-small:is(.is-asked, .is-waiting, .is-looking) > footer > .k-slab { flex: 1; justify-content: center; }
+.fd-esc { display: flex; align-items: center; gap: 0.5em; margin: calc(10 * var(--u)) 0 0; font: var(--k-medium) var(--k-cell-s) / 1.2 var(--k-font); }
+/* In the pause menu it is one line under the scores, on the results one under the coins. */
+body:has(:is(.m-menu, [data-results])) .fd:is(.is-asked, .is-waiting, .is-looking) { display: flex; align-items: center; gap: calc(18 * var(--u)); width: auto; padding: calc(9 * var(--u)) calc(14 * var(--u)) calc(12 * var(--u)); }
+body:has(:is(.m-menu, [data-results])) .fd:is(.is-asked, .is-waiting, .is-looking) > footer { margin: 0; }
+body:has(.m-menu) .fd:is(.is-asked, .is-waiting, .is-looking) { top: auto; bottom: calc(32 * var(--u)); }
+body:has([data-results]) .fd:is(.is-asked, .is-waiting, .is-looking) { top: calc(98 * var(--u)); }
+body:has([data-results] [data-feats]) .fd:is(.is-asked, .is-waiting, .is-looking) { top: calc(176 * var(--u)); } /* under what was won */
+body:has([data-finds]) .fd.is-looking, body:has(.f-page) .fd.is-waiting { display: none; } /* the button there says it */
+
+@media (max-width: 700px) and (orientation: portrait) {
+  .is-full > header { top: 22px; }
+  .is-full h1, .fd-left > b { font-size: 34px; }
+  .fd-who { bottom: auto; top: 84px; width: 46vw; }
+  .fd-robot { height: 190px; }
+  .fd-who > b { font-size: 20px; }
+  .is-full > .fd-maps { left: var(--k-edge); right: var(--k-edge); top: 352px; }
+  .is-full > .fd-maps > ol { grid-auto-flow: row; gap: 12px; }
+  .is-full .fd-map > .k-name { grid-template-columns: 74px 1fr auto; }
+  .is-full .fd-map img { grid-area: 1 / 1; height: 44px; }
+  .is-full .fd-x.k-sym { grid-area: 1 / 1; width: 40px; height: 40px; }
+  .is-full > footer { left: var(--k-edge); right: var(--k-edge); bottom: 34px; }
+  .is-full .fd-go { min-width: 0; min-height: 56px; flex: 1; font-size: 22px; }
+}
+@media (prefers-reduced-motion: reduce) { .fd.is-full, .fd.is-small, .fd-robot > img { animation: none; } }

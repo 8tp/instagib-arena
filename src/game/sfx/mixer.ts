@@ -1,10 +1,15 @@
 // ── Mixer: buses, reverb, master limiter, voice pool, 3D routing ─────────────
 //
-//   world (dry) ─┐
-//   hud (dry)  ──┤                                  ┌─ announcerBus ─┐
-//   reverb wet ──┼─ sfxBus (SFX vol) ───────────────┤                ├─ mix → limiter → safety clip → out (master vol) → destination
-//   ambience → duck ┘                               └────────────────┘
+//   own (dry) → ownDuck ─┐
+//   others (dry, 3D)  ───┤
+//   reverb wet ──────────┼─ medium (water) ─┬─ sfxBus (SFX vol) ─┬─ mix → limiter → safety clip → out (master vol) → destination
+//   ambience → duck ─────┘                  │                    │
+//   hud (dry)  ─────────────────────────────┘                    │
+//   voiceIn → dry + short arena tail → announcerBus ─────────────┘
 //   sends (lo/mid/hi, per-voice for 3D) → reverbIn → convolver → wet
+//
+// The announcer ducks the ambience and your own gun and body, never `others` or
+// `hud`: another player's rail or footsteps carry exactly as far with it on or off.
 //
 // The limiter + soft safety clip sit BEFORE the master volume, so the mix never
 // exceeds -1 dBFS at any volume and the balance doesn't change with the slider.
@@ -12,6 +17,10 @@
 // the oldest voice in that category is stolen (12 ms fade + stop), so a busy
 // 8-player FFA can't pile up nodes.
 import { clamp, rnd, type AC, type Voice, type VoiceCat } from './core';
+
+// Announcer level into its bus, and how much of it reaches the arena tail.
+const VOICE_TRIM = 0.88;
+const VOICE_TAIL = 0.16;
 
 // Max concurrent voices per category (worst case ≈ 30 voices, ~350 nodes).
 const CAPS: Record<VoiceCat, number> = {
@@ -52,16 +61,23 @@ export class Mixer {
   readonly out: GainNode; // master volume
   readonly sfxBus: GainNode;
   readonly announcerBus: GainNode;
-  readonly world: GainNode; // dry world SFX (local + 3D)
+  readonly world: GainNode; // dry, non-positional: your own gun and body
+  readonly others: GainNode; // dry, 3D: everything at a place in the world. Never ducked.
+  readonly voiceIn: GainNode; // announcer lines go in here
   readonly hud: GainNode; // dry interface-like SFX (tick, ready, stings) — never reverbed
   readonly ambience: GainNode;
   readonly sendLo: GainNode;
   readonly sendMid: GainNode;
   readonly sendHi: GainNode;
-  private readonly reverbIn: GainNode;
-  private readonly convolver: ConvolverNode;
-  private readonly wet: GainNode;
+  readonly reverbIn: GainNode;
+  readonly convolver: ConvolverNode;
+  readonly wet: GainNode;
   private readonly duckGain: GainNode;
+  private readonly ownDuck: GainNode;
+  private readonly voiceTail: GainNode;
+  // The air (or water) between you and the world: the interface and the announcer
+  // don't pass through it. Wide open it changes nothing at all.
+  private readonly medium: BiquadFilterNode;
   private readonly mix: GainNode;
   // Replay treatment (killcam / Play of the Match): SFX only (the announcer stays
   // clean) → a fade gain + a low-pass that is transparent (20 kHz) until a replay
@@ -90,9 +106,13 @@ export class Mixer {
     this.sfxBus = g(1);
     this.announcerBus = g(1);
     this.world = g(1);
+    this.others = g(1);
+    this.voiceIn = g(VOICE_TRIM);
     this.hud = g(1);
     this.ambience = g(1);
     this.duckGain = g(1);
+    this.ownDuck = g(1);
+    this.voiceTail = g(VOICE_TAIL);
     this.reverbIn = g(1);
     this.wet = g(0.25);
     this.sendLo = g(0.08);
@@ -119,13 +139,24 @@ export class Mixer {
     clip.curve = safetyCurve();
     clip.oversample = 'none';
 
-    this.world.connect(this.sfxBus);
+    this.medium = ctx.createBiquadFilter();
+    this.medium.type = 'lowpass';
+    this.medium.frequency.value = ctx.sampleRate / 2; // at Nyquist the filter is an exact pass-through
+    this.medium.connect(this.sfxBus);
+    this.world.connect(this.ownDuck).connect(this.medium);
+    this.others.connect(this.medium);
+    // The voice: dry and up front, plus a short tail that puts it in an arena.
+    this.voiceIn.connect(this.announcerBus);
+    const hall = ctx.createConvolver();
+    hall.buffer = makeImpulse(ctx, 0.9, 0.035, 0.5);
+    this.voiceTail.connect(hall).connect(this.announcerBus);
+    this.voiceIn.connect(this.voiceTail);
     this.hud.connect(this.sfxBus);
-    this.ambience.connect(this.duckGain).connect(this.sfxBus);
+    this.ambience.connect(this.duckGain).connect(this.medium);
     this.sendLo.connect(this.reverbIn);
     this.sendMid.connect(this.reverbIn);
     this.sendHi.connect(this.reverbIn);
-    this.reverbIn.connect(this.convolver).connect(this.wet).connect(this.sfxBus);
+    this.reverbIn.connect(this.convolver).connect(this.wet).connect(this.medium);
     this.sfxBus.connect(this.replayGain).connect(this.replayLP).connect(this.mix);
     this.announcerBus.connect(this.mix);
     this.mix.connect(lim).connect(clip).connect(this.out).connect(dest);
@@ -206,11 +237,16 @@ export class Mixer {
 
   /**
    * 3D sound at (x,y,z), `dist` metres away: air-absorption low-pass (darker
-   * with distance) → HRTF panner (equal-power on low-spec) → world, plus a
+   * with distance) → HRTF panner (equal-power on low-spec) → others, plus a
    * reverb send that falls off slower than the dry signal, so far sounds read
    * as more reverberant.
    */
   spatial(v: Voice, x: number, y: number, z: number, dist: number, o: SpatialOpts) {
+    this.place(v.out, x, y, z, dist, o);
+  }
+
+  /** The same for any node (loops); returns the panner so it can move. */
+  place(from: AudioNode, x: number, y: number, z: number, dist: number, o: SpatialOpts): PannerNode {
     const ctx = this.ctx;
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
@@ -229,12 +265,13 @@ export class Mixer {
     } else {
       (p as unknown as { setPosition: (x: number, y: number, z: number) => void }).setPosition(x, y, z);
     }
-    v.out.connect(lp).connect(p).connect(this.world);
+    from.connect(lp).connect(p).connect(this.others);
     if (o.send > 0) {
       const s = ctx.createGain();
       s.gain.value = o.send * clamp(Math.sqrt(o.ref / Math.max(dist, o.ref)), 0.3, 1);
-      v.out.connect(s).connect(this.reverbIn);
+      from.connect(s).connect(this.reverbIn);
     }
+    return p;
   }
 
   // ── Room / ducking ─────────────────────────────────────────────────────────
@@ -250,6 +287,9 @@ export class Mixer {
   setLowSpec(on: boolean) {
     if (on === this.lowSpec) return;
     this.lowSpec = on;
+    // No announcer tail on low-spec: an unconnected convolver costs nothing.
+    if (on) this.voiceIn.disconnect(this.voiceTail);
+    else this.voiceIn.connect(this.voiceTail);
     if (this.room) this.setRoom(this.room); // shorter IR on low-spec
   }
 
@@ -283,14 +323,26 @@ export class Mixer {
     }
   }
 
-  /** Duck the ambience under an announcer line for `sec` seconds. */
+  /** Head under water: the world goes dull. The interface and the announcer stay clear. */
+  setUnderwater(on: boolean) {
+    const now = this.ctx.currentTime;
+    const f = this.medium.frequency;
+    f.cancelScheduledValues(now);
+    f.setValueAtTime(f.value, now);
+    f.exponentialRampToValueAtTime(on ? 850 : this.ctx.sampleRate / 2, now + (on ? 0.09 : 0.14));
+  }
+
+  /** Make room for an announcer line of `sec` seconds. */
   duck(sec: number) {
     const now = this.ctx.currentTime;
-    const p = this.duckGain.gain;
-    p.cancelScheduledValues(now);
-    p.setValueAtTime(p.value, now);
-    p.setTargetAtTime(0.3, now, 0.05);
-    p.setTargetAtTime(1, now + sec, 0.35);
+    const dip = (p: AudioParam, to: number, back: number) => {
+      p.cancelScheduledValues(now);
+      p.setValueAtTime(p.value, now);
+      p.setTargetAtTime(to, now, 0.03);
+      p.setTargetAtTime(1, now + sec, back);
+    };
+    dip(this.duckGain.gain, 0.25, 0.35);
+    dip(this.ownDuck.gain, 0.62, 0.12); // about −4 dB
   }
 }
 
@@ -311,7 +363,7 @@ function safetyCurve(): Float32Array<ArrayBuffer> {
 // Stereo impulse response: sparse early reflections (different per ear →
 // width) then an exponentially decaying noise tail whose high end dies faster
 // than its low end (a one-pole low-pass that closes over the decay).
-function makeImpulse(ctx: AC, seconds: number, predelay: number, damp: number): AudioBuffer {
+export function makeImpulse(ctx: AC, seconds: number, predelay: number, damp: number): AudioBuffer {
   const sr = ctx.sampleRate;
   const len = Math.max(1, Math.floor(sr * (predelay + seconds)));
   const buf = ctx.createBuffer(2, len, sr);

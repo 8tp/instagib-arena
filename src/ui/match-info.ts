@@ -6,8 +6,6 @@ import {
   MATCH_FRAG_LIMIT,
   RANKED_DUEL_FRAG_LIMIT,
   TDM_FRAG_LIMIT,
-  TEAM_NAMES,
-  WEEKLY_CHALLENGE_FRAG_LIMIT,
   type GameMode,
 } from '../game/constants';
 import { MAPS } from '../game/map';
@@ -16,7 +14,7 @@ import type { PlayerScore } from '../game/types';
 export type MatchFlavor = {
   mode: GameMode;
   training?: boolean;
-  challenge?: boolean;
+  weekly?: boolean; // training: this week's challenge
   ranked?: boolean;
 };
 
@@ -26,22 +24,7 @@ export function fragLimitFor(f: MatchFlavor): number | null {
   if (f.training) return null;
   if (f.mode === 'tdm') return TDM_FRAG_LIMIT;
   if (f.mode === 'duel') return f.ranked ? RANKED_DUEL_FRAG_LIMIT : DUEL_FRAG_LIMIT;
-  return f.challenge ? WEEKLY_CHALLENGE_FRAG_LIMIT : MATCH_FRAG_LIMIT;
-}
-
-export function modeTitle(f: MatchFlavor): string {
-  if (f.training) return 'Training range';
-  if (f.challenge) return 'Weekly challenge';
-  if (f.mode === 'tdm') return 'Team deathmatch';
-  if (f.mode === 'duel') return f.ranked ? 'Ranked duel' : 'Duel';
-  return 'Free-for-all';
-}
-
-// "Free-for-all · first to 25 frags"
-export function modeLine(f: MatchFlavor): string {
-  const limit = fragLimitFor(f);
-  if (limit == null) return `${modeTitle(f)} · free practice`;
-  return `${modeTitle(f)} · first to ${limit} ${f.mode === 'tdm' ? 'team frags' : 'frags'}`;
+  return MATCH_FRAG_LIMIT;
 }
 
 export function ordinal(n: number): string {
@@ -84,25 +67,6 @@ export function standingOf(scores: readonly PlayerScore[]): Standing | null {
     leaderFrags: leader?.frags ?? 0,
     leaderName: leader?.name ?? '',
   };
-}
-
-// The Q3 centre-print's second line: "1st place with 12", "Tied for 2nd
-// place with 9"; in TDM "Red leads 12 to 9" / "Teams are tied at 5".
-export function placementLine(
-  scores: readonly PlayerScore[],
-  mode: GameMode,
-  teamScores: [number, number] | null,
-): string | null {
-  if (mode === 'tdm' && teamScores) {
-    const [r, b] = teamScores;
-    if (r === b) return `Teams are tied at ${r}`;
-    const lead = r > b ? 0 : 1;
-    return `${TEAM_NAMES[lead]} leads ${Math.max(r, b)} to ${Math.min(r, b)}`;
-  }
-  const st = standingOf(scores);
-  if (!st || st.of < 2) return null;
-  const p = `${ordinal(st.place)} place with ${st.frags}`;
-  return st.tied ? `Tied for ${p}` : p.charAt(0).toUpperCase() + p.slice(1);
 }
 
 // Map display name ↔ id (the engine announces joins/next-map by name).

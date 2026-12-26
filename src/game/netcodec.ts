@@ -16,6 +16,11 @@ export const BIN_POS = 2; // client → server: a position update (legacy, no si
 export const BIN_STATE = 3; // quantized server → client state snapshot
 export const BIN_POS_TICK = 4; // client → server: a position update stamped with its sim tick
 
+// The same snapshot in about half the bytes, with the same values: seat numbers for ids
+// (they come with the names, in `meta`), counters as long as they need to be. Only for
+// a client that asked for it (`hello`).
+export const BIN_STATE_SEATS = 5;
+
 // BIN_POS_TICK flags.
 // HOLD: every sim tick between the previous upload and this one had the
 // previous upload's pose (the client skipped sends because nothing changed, or
@@ -35,11 +40,22 @@ export type BinStatePlayer = {
   deaths: number;
   invulnMs: number;
   ping: number;
+  seat?: number; // this player's number in the room, 0–255
 };
 
 const STATE_HEADER = 1 + 8 + 8 + 1; // tag + t(f64) + resumeAt(f64) + count(u8)
 const POS_BYTES = 1 + 5 * 4; // tag + 5×f32
 const POS_TICK_BYTES = POS_BYTES + 4 + 1; // + sim tick (u32) + flags (u8)
+// Behind it, when nothing but a stick turned the view (server/stick-check.ts): where the
+// stick was since the last upload. A server that knows nothing of it reads past it.
+const STICK_BYTES = 2 + 2 + 2 + 1 + 1;
+export type StickSample = {
+  x: number; // right, -1 to 1, on average …
+  y: number; // … and down
+  took: number; // s, of the frames it is the average of
+  zoom: number; // how far in, 0 to 1
+  level: boolean; // "Center view" was on its way: up and down without the stick
+};
 const STATE_COORD_SCALE = 256; // 3.9mm precision, ±128m range (online maps are within ±40m)
 const STATE_ANGLE_SCALE = 32767 / Math.PI;
 
@@ -94,9 +110,84 @@ export function encodeState(t: number, players: BinStatePlayer[], resumeAt: numb
   return new Uint8Array(dv.buffer);
 }
 
-export function decodeState(
-  dv: DataView,
-): { t: number; resumeAt: number; players: BinStatePlayer[] } | null {
+// tag · t as u48 ms · count, its top bit saying whether resumeAt (f64) follows · rows of
+// seat, five i16 and four numbers of 7 bits a byte.
+const SEATS_HEADER = 1 + 6 + 1;
+const RESUME_BIT = 0x80;
+
+export function encodeStateSeats(t: number, players: BinStatePlayer[], resumeAt: number): Uint8Array<ArrayBuffer> {
+  const n = Math.min(players.length, 127);
+  const dv = new DataView(new ArrayBuffer(SEATS_HEADER + 8 + n * (1 + 5 * 2 + 4 * 3)));
+  let o = 0;
+  const count = (value: number) => {
+    let left = clampU16(value);
+    while (left > 127) { dv.setUint8(o++, (left & 127) | 128); left >>= 7; }
+    dv.setUint8(o++, left);
+  };
+  dv.setUint8(o, BIN_STATE_SEATS); o += 1;
+  dv.setUint32(o, t % 2 ** 32, true); o += 4;
+  dv.setUint16(o, Math.floor(t / 2 ** 32), true); o += 2;
+  dv.setUint8(o, resumeAt ? n | RESUME_BIT : n); o += 1;
+  if (resumeAt) { dv.setFloat64(o, resumeAt, true); o += 8; }
+  for (let i = 0; i < n; i++) {
+    const p = players[i];
+    dv.setUint8(o, p.seat ?? 255); o += 1;
+    dv.setInt16(o, encodeStateCoord(p.x), true); o += 2;
+    dv.setInt16(o, encodeStateCoord(p.y), true); o += 2;
+    dv.setInt16(o, encodeStateCoord(p.z), true); o += 2;
+    dv.setInt16(o, encodeStateAngle(p.yaw), true); o += 2;
+    dv.setInt16(o, encodeStateAngle(p.pitch), true); o += 2;
+    count(p.frags);
+    count(p.deaths);
+    count(p.invulnMs);
+    count(p.ping);
+  }
+  return new Uint8Array(dv.buffer, 0, o);
+}
+
+type DecodedState = { t: number; resumeAt: number; players: BinStatePlayer[] };
+
+function decodeStateSeats(dv: DataView, seats: ReadonlyMap<number, string>): DecodedState | null {
+  const end = dv.byteLength;
+  if (end < SEATS_HEADER) return null;
+  const t = dv.getUint32(1, true) + dv.getUint16(5, true) * 2 ** 32;
+  const head = dv.getUint8(7);
+  let o = SEATS_HEADER;
+  let resumeAt = 0;
+  if (head & RESUME_BIT) {
+    if (o + 8 > end) return null;
+    resumeAt = dv.getFloat64(o, true); o += 8;
+  }
+  const count = (): number => {
+    let value = 0;
+    for (let shift = 0; shift < 21 && o < end; shift += 7) {
+      const byte = dv.getUint8(o++);
+      value |= (byte & 127) << shift;
+      if (byte < 128) return value;
+    }
+    return -1;
+  };
+  const players: BinStatePlayer[] = [];
+  for (let left = head & ~RESUME_BIT; left > 0; left--) {
+    if (o + 1 + 5 * 2 > end) return null;
+    const seat = dv.getUint8(o); o += 1;
+    const x = decodeStateCoord(dv.getInt16(o, true)); o += 2;
+    const y = decodeStateCoord(dv.getInt16(o, true)); o += 2;
+    const z = decodeStateCoord(dv.getInt16(o, true)); o += 2;
+    const yaw = decodeStateAngle(dv.getInt16(o, true)); o += 2;
+    const pitch = decodeStateAngle(dv.getInt16(o, true)); o += 2;
+    const frags = count(), deaths = count(), invulnMs = count(), ping = count();
+    if (ping < 0) return null; // cut short
+    const id = seats.get(seat);
+    if (id !== undefined) players.push({ id, x, y, z, yaw, pitch, frags, deaths, invulnMs, ping });
+  }
+  return { t, resumeAt, players };
+}
+
+const NO_SEATS: ReadonlyMap<number, string> = new Map();
+
+export function decodeState(dv: DataView, seats = NO_SEATS): DecodedState | null {
+  if (dv.byteLength > 0 && dv.getUint8(0) === BIN_STATE_SEATS) return decodeStateSeats(dv, seats);
   if (dv.byteLength < STATE_HEADER) return null;
   const tag = dv.getUint8(0);
   const quantized = tag === BIN_STATE;
@@ -153,8 +244,9 @@ export function encodePosTick(
   pitch: number,
   tick: number,
   flags: number,
+  stick?: StickSample | null,
 ): Uint8Array<ArrayBuffer> {
-  const dv = new DataView(new ArrayBuffer(POS_TICK_BYTES));
+  const dv = new DataView(new ArrayBuffer(POS_TICK_BYTES + (stick ? STICK_BYTES : 0)));
   dv.setUint8(0, BIN_POS_TICK);
   dv.setFloat32(1, x, true);
   dv.setFloat32(5, y, true);
@@ -163,12 +255,19 @@ export function encodePosTick(
   dv.setFloat32(17, pitch, true);
   dv.setUint32(21, tick >>> 0, true);
   dv.setUint8(25, flags & 0xff);
+  if (stick) {
+    dv.setInt16(26, clampI16(Math.round(stick.x * 32767)), true);
+    dv.setInt16(28, clampI16(Math.round(stick.y * 32767)), true);
+    dv.setUint16(30, clampU16(Math.round(stick.took * 1e5)), true);
+    dv.setUint8(32, Math.round(Math.min(1, Math.max(0, stick.zoom)) * 255));
+    dv.setUint8(33, stick.level ? 1 : 0);
+  }
   return new Uint8Array(dv.buffer);
 }
 
 export function decodePos(
   dv: DataView,
-): { x: number; y: number; z: number; yaw: number; pitch: number; tick?: number; flags?: number } | null {
+): { x: number; y: number; z: number; yaw: number; pitch: number; tick?: number; flags?: number; stick?: StickSample } | null {
   if (dv.byteLength < POS_BYTES) return null;
   const tag = dv.getUint8(0);
   if (tag === BIN_POS_TICK) {
@@ -181,6 +280,15 @@ export function decodePos(
       pitch: dv.getFloat32(17, true),
       tick: dv.getUint32(21, true),
       flags: dv.getUint8(25),
+      ...(dv.byteLength >= POS_TICK_BYTES + STICK_BYTES && {
+        stick: {
+          x: dv.getInt16(26, true) / 32767,
+          y: dv.getInt16(28, true) / 32767,
+          took: dv.getUint16(30, true) / 1e5,
+          zoom: dv.getUint8(32) / 255,
+          level: (dv.getUint8(33) & 1) === 1,
+        },
+      }),
     };
   }
   if (tag !== BIN_POS) return null;

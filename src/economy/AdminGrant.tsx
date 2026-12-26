@@ -5,8 +5,6 @@
 // server before minting. Session-only routes (docs/economy.md §7). The spec
 // builder is src/admin/ItemSpecEditor.tsx (the Codes / Gifts bundles reuse it).
 import { useCallback, useEffect, useState } from 'react';
-import '../locker/locker.css';
-import './economy.css';
 import type { ItemInstanceWire } from '../game/items/types';
 import { ItemSpecEditor } from '../admin/ItemSpecEditor';
 import { PlayerPicker, PlayerSummary } from '../admin/PlayerPicker';
@@ -50,7 +48,7 @@ export function AdminGrantTab({ initialPlayer, onInventory }: { initialPlayer?: 
     <div className='flex flex-col gap-5'>
       <Plate
         title='Player'
-        sub='Everything on this tab grants to the player you pick here.'
+        sub='What you give here goes to them.'
         right={
           player && (
             <button type='button' className='adm-btn sm' onClick={() => onInventory(player.id)} data-action='open-inventory'>
@@ -67,7 +65,7 @@ export function AdminGrantTab({ initialPlayer, onInventory }: { initialPlayer?: 
               <GrantRow player={player} onDone={(m) => { setMsg(m); void refresh(); }} />
             </>
           ) : (
-            <p className='text-[13px] text-[var(--adm-ink-3)]'>Pick a player to grant currency or mint items to them.</p>
+            <p className='text-[14px] text-[var(--adm-ink-3)]'>Pick a player to give them coins or items.</p>
           )}
           <Banner msg={msg} onClose={() => setMsg(null)} />
         </div>
@@ -91,23 +89,23 @@ function GrantRow({ player, onDone }: { player: AdminPlayer; onDone: (m: Msg) =>
     const res = await econ.adminGrant(player.id, cn || undefined, rn || undefined);
     setBusy(false);
     if (!res.ok) return onDone({ tone: 'err', text: res.reason === 'insufficient' ? `${player.userName} doesn’t have that much to take.` : reasonText(res) });
-    onDone({ tone: 'ok', text: `${player.userName} now has ⛁ ${res.credits.toLocaleString()} and ${res.freeRolls} free rolls.` });
+    onDone({ tone: 'ok', text: `${player.userName} now has ⛁ ${res.credits.toLocaleString()} and ${res.freeRolls} free cases.` });
     setC('');
     setR('');
   };
   const signed = (s: string) => s.replace(/[^0-9-]/g, '').replace(/(?!^)-/g, '').slice(0, 8);
   return (
     <div className='flex flex-wrap items-end gap-3 border-t border-[var(--adm-line)] pt-3'>
-      <Field label='Credits' hint='negative takes'>
+      <Field label='Coins' hint='negative takes'>
         <input className='adm-input mono w-32' inputMode='numeric' placeholder='+500' value={c} onChange={(e) => setC(signed(e.target.value))} data-field='grant-credits' />
       </Field>
-      <Field label='Free rolls' hint='negative takes'>
+      <Field label='Free cases' hint='negative takes'>
         <input className='adm-input mono w-28' inputMode='numeric' placeholder='+3' value={r} onChange={(e) => setR(signed(e.target.value))} data-field='grant-rolls' />
       </Field>
       <button type='button' className='adm-btn' style={{ height: 34 }} disabled={busy || (!cn && !rn)} onClick={() => void grant()} data-action='admin-grant'>
         {busy ? 'Granting…' : cn < 0 || rn < 0 ? `Adjust ${player.userName}` : `Grant to ${player.userName}`}
       </button>
-      <span className='pb-2 text-[12px] text-[var(--adm-ink-3)]'>Audit-logged.</span>
+      <span className='pb-2 text-[14px] text-[var(--adm-ink-3)]'>It goes into the log.</span>
     </div>
   );
 }
@@ -131,14 +129,14 @@ function MintForm({ player, onMinted }: { player: AdminPlayer | null; onMinted: 
     const r = await econ.adminMint({ player: player.id, def: spec.def, quality: spec.quality, attrs: spec.attrs, tier: spec.tier, bound: spec.bound, count });
     setBusy(false);
     if (!r.ok) return setMsg({ tone: 'err', text: r.status === 404 ? `${player.userName} no longer exists.` : reasonText(r, 'admin') + (r.reason ? ` (${r.reason})` : '') });
-    setMsg({ tone: 'ok', text: `Minted ${r.items.length}× ${instFullName(r.items[0])} to ${player.userName}.` });
+    setMsg({ tone: 'ok', text: `Gave ${player.userName} ${r.items.length > 1 ? `${r.items.length}× ` : ''}${instFullName(r.items[0])}.` });
     setLog((l) => [{ at: Date.now(), who: player.userName, items: r.items }, ...l].slice(0, 20));
     onMinted();
   };
 
   return (
     <Plate
-      title='Item generator'
+      title='Give an item'
       sub='Only the fields the chosen item’s slot can carry are shown.'
       right={
         <button type='button' className='adm-btn sm' onClick={() => setDraft(newDraft(draft.def))}>
@@ -169,10 +167,10 @@ function MintForm({ player, onMinted }: { player: AdminPlayer | null; onMinted: 
         </Field>
         <div className='flex min-w-0 flex-1 flex-col gap-1'>
           <CheckLine check={check} emptyText='' />
-          {!player && <span className='text-[12px] text-[var(--adm-warn)]'>Pick a player at the top of the page to mint to.</span>}
+          {!player && <span className='text-[14px] text-[var(--adm-warn)]'>Pick a player at the top of the page first.</span>}
         </div>
         <button type='button' className='adm-btn primary' disabled={busy || !player || check.state !== 'ok'} onClick={() => void mint()} data-action='admin-mint'>
-          {busy ? 'Minting…' : `Mint ${count > 1 ? `${count}× ` : ''}to ${player?.userName ?? '…'}`}
+          {busy ? 'Giving…' : `Give ${count > 1 ? `${count}× ` : ''}to ${player?.userName ?? '…'}`}
         </button>
       </div>
       {msg && (
@@ -182,21 +180,21 @@ function MintForm({ player, onMinted }: { player: AdminPlayer | null; onMinted: 
       )}
       {log.length > 0 && (
         <div className='mt-5 flex flex-col gap-2'>
-          <span className='adm-section-label'>Minted this session</span>
-          <ul className='flex flex-col border border-[var(--adm-line)]' data-mint-log>
+          <span className='adm-section-label'>Given this session</span>
+          <ul className='flex flex-col rounded-[5px] bg-[var(--adm-void)]' data-mint-log>
             {log.map((m) => (
-              <li key={`${m.at}-${m.items[0]?.uid}`} className='flex flex-wrap items-center gap-3 border-b border-[var(--adm-line)] px-3 py-2 text-[13px] last:border-b-0'>
+              <li key={`${m.at}-${m.items[0]?.uid}`} className='flex flex-wrap items-center gap-3 border-b border-[var(--adm-line)] px-3 py-2 text-[14px] last:border-b-0'>
                 <InstTile inst={m.items[0]} size={44} fluid={false} label={false} />
                 <span className='min-w-0 flex-1'>
                   <span className='font-medium' style={{ color: TIER_COLOR[instTier(m.items[0])].text }}>
                     {m.items.length > 1 ? `${m.items.length}× ` : ''}
                     {instFullName(m.items[0])}
                   </span>
-                  <span className='block text-[12px] text-[var(--adm-ink-3)]'>
+                  <span className='block text-[14px] text-[var(--adm-ink-3)]'>
                     → {m.who} · #{m.items.map((i) => i.mint).join(', #')} · {m.items[0].tradable ? 'tradable' : 'bound'} · {ago(m.at)}
                   </span>
                 </span>
-                <span className='font-mono text-[11px] text-[var(--adm-ink-3)]'>{m.items.map((i) => i.uid).join(' ')}</span>
+                <span className='font-mono text-[14px] text-[var(--adm-ink-3)]'>{m.items.map((i) => i.uid).join(' ')}</span>
               </li>
             ))}
           </ul>

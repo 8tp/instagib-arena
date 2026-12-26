@@ -22,6 +22,7 @@ export const CELL = {
   bubble: 12, // soap bubble: thin rim, faint fill, specular glints
   petal: 13, // blossom petal with a notch (rotate + squash to flutter)
   snow: 14, // six-armed snowflake
+  planet: 15, // banded ball, lit from the upper left (the only shaded cell)
 } as const;
 
 const N = 4;
@@ -243,6 +244,31 @@ export function unusualAtlas(): THREE.Texture {
     }
     ctx.shadowBlur = 0;
     radial(cx, cy, 7, [[0, 1], [1, 0]]);
+  });
+
+  cell(CELL.planet, (cx, cy) => {
+    const R = 27;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-0.35);
+    ctx.fillStyle = '#9a9a9a';
+    ctx.fillRect(-R, -15, R * 2, 6);
+    ctx.fillRect(-R, 1, R * 2, 10);
+    ctx.fillStyle = '#c8c8c8';
+    ctx.fillRect(-R, -5, R * 2, 3);
+    ctx.fillRect(-R, 17, R * 2, 4);
+    ctx.restore();
+    const g = ctx.createRadialGradient(cx - 9, cy - 11, 6, cx - 4, cy - 5, 34);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(0.55, 'rgba(0,0,0,0.12)');
+    g.addColorStop(1, 'rgba(0,0,0,0.72)');
+    ctx.fillStyle = g;
+    ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
   });
 
   const t = new THREE.CanvasTexture(cv);

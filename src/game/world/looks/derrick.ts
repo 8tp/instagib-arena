@@ -172,7 +172,7 @@ const HALF_LIGHTS: LightDef[] = [
   downLight([0, 9.5, 6.5], FLOOD, 110, 17, { size: [0.6, 1.2], angle: 1.2 }),
   wallLamp([0, 4.2, 3], '+z', FLOOD, 60, 14, { size: [1.0, 0.5], down: 0.6, angle: 1.1 }),
   // Under the east pipe rack.
-  downLight([14, 5.5, 12], SODIUM, 55, 12, { size: [1.0, 0.5] }),
+  downLight([14, 5.5, 16.5], SODIUM, 55, 12, { size: [1.0, 0.5] }),
   downLight([14, 5.5, -12], SODIUM, 55, 12, { size: [1.0, 0.5] }),
   // NE control building: yard face, rack face, pass-through, back lane.
   wallLamp([19, 3.4, 12], '-z', SODIUM, 45, 12, { size: [0.9, 0.45], down: 0.7 }),
@@ -386,6 +386,11 @@ export const RUSTDUSK: WorldTheme = {
   },
   inlays: [
     ...hazardRing(box(-3, 0, -3, 3, 6, 3), 0.6, 0.4),
+    // the lips of the missing bay in each pipe rack (the speed gap)
+    ...[4.05, 13.5].flatMap((z) => [
+      { min: [12.5, 6, z] as V3, max: [15, 6, z + 0.45] as V3, color: 0xc9a227, hazard: true },
+      { min: [-15, 6, -z - 0.45] as V3, max: [-12.5, 6, -z] as V3, color: 0xc9a227, hazard: true },
+    ]),
   ],
   skyline: SKYLINE.props,
   lights: [...LIGHTS, ...SKYLINE.lamps],

@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
+import { SHINE, SHINE_END, SHINE_PARS } from '../shine';
+import { FAR_EDGE_INK, FAR_EDGE_SIZE, NO_FAR_EDGE } from './far-edge';
 import { B, BONE_COUNT, REST_ABS } from './rig';
+import { CLASSIC, loadBody, robotDef, type BodyId } from './robots/registry';
 
 // ── The arena combatant's body, built in code ────────────────────────────────
 //
@@ -24,7 +27,11 @@ import { B, BONE_COUNT, REST_ABS } from './rig';
 type V3 = readonly [number, number, number];
 
 // ── Surface kinds ────────────────────────────────────────────────────────────
-type Surface = { color: number; tint: number; rough: number; metal: number; emit: number; edges: boolean };
+// When a body is drawn: after the map and after paint and pieces (fx-pool.ts), which never
+// hide a robot that is alive. Its outline comes just before it.
+export const BODY_ORDER = 9;
+
+export type Surface = { color: number; tint: number; rough: number; metal: number; emit: number; edges: boolean };
 const S = {
   // Dark flexible under-suit (fabric sheen in the material).
   suit: { color: 0x1a1d23, tint: 0, rough: 0.62, metal: 0.12, emit: 0, edges: false },
@@ -40,7 +47,9 @@ const S = {
   light: { color: 0x0c0c0c, tint: 0, rough: 0.3, metal: 0.0, emit: 0.7, edges: false },
 } satisfies Record<string, Surface>;
 
-type Part = { bone: number; geo: THREE.BufferGeometry; s: Surface };
+// `geo` may carry aEye (per vertex, 0 = hot core … 1 = rim): a shaped eye instead
+// of the stock visor band.
+export type Part = { bone: number; geo: THREE.BufferGeometry; s: Surface };
 
 // ── Geometry helpers ─────────────────────────────────────────────────────────
 
@@ -105,7 +114,8 @@ function ball(x: number, y: number, z: number, r: number, sy = 1): THREE.BufferG
 }
 
 // Lathe from [radius, y] pairs, around the Y axis. phi = 0 points at +Z (the
-// character's back); the front (−Z) is phi = π.
+// character's back); the front (−Z) is phi = π. List the profile bottom → top:
+// top → bottom turns the surface inside-out.
 function lathe(profile: ReadonlyArray<readonly [number, number]>, seg: number, phiStart = 0, phiLen = Math.PI * 2): THREE.BufferGeometry {
   return new THREE.LatheGeometry(
     profile.map(([r, y]) => new THREE.Vector2(r, y)),
@@ -285,15 +295,15 @@ function buildParts(): Part[] {
   const zs = 1.13; // helmet is deeper than wide
   const dome = lathe(
     [
-      [0.0, 1.794],
-      [0.06, 1.79],
-      [0.1, 1.772],
-      [0.125, 1.742],
-      [0.137, 1.708],
-      [0.143, 1.686],
-      [0.146, 1.68],
-      [0.13, 1.677],
       [0.0, 1.677],
+      [0.13, 1.677],
+      [0.146, 1.68],
+      [0.143, 1.686],
+      [0.137, 1.708],
+      [0.125, 1.742],
+      [0.1, 1.772],
+      [0.06, 1.79],
+      [0.0, 1.794],
     ],
     14,
   );
@@ -302,14 +312,14 @@ function buildParts(): Part[] {
   add(B.head, dome, S.armor);
   const jaw = lathe(
     [
-      [0.0, 1.683],
-      [0.134, 1.683],
-      [0.139, 1.655],
-      [0.137, 1.625],
-      [0.129, 1.595],
-      [0.113, 1.568],
-      [0.09, 1.552],
       [0.0, 1.55],
+      [0.09, 1.552],
+      [0.113, 1.568],
+      [0.129, 1.595],
+      [0.137, 1.625],
+      [0.139, 1.655],
+      [0.134, 1.683],
+      [0.0, 1.683],
     ],
     14,
   );
@@ -345,10 +355,10 @@ function buildParts(): Part[] {
   add(B.head, cbox(0, 1.585, -0.164, 0.045, 0.008, 0.01, 0.002), S.trimDark);
   // Crest fin (light stripe over the crown).
   add(B.crest, hull([
-    [-0.017, 1.77, -0.13], [0.017, 1.77, -0.13],
-    [-0.017, 1.788, 0.1], [0.017, 1.788, 0.1],
-    [0, 1.791, -0.1], [0, 1.804, -0.02], [0, 1.804, 0.07],
-    [-0.017, 1.733, 0.155], [0.017, 1.733, 0.155],
+    [-0.017, 1.776, -0.13], [0.017, 1.776, -0.13],
+    [-0.017, 1.794, 0.1], [0.017, 1.794, 0.1],
+    [0, 1.797, -0.1], [0, 1.81, -0.02], [0, 1.81, 0.07],
+    [-0.017, 1.739, 0.155], [0.017, 1.739, 0.155],
   ]), S.trimLight);
   // Ear pods with a glowing core.
   const pod = new THREE.CylinderGeometry(0.043, 0.047, 0.03, 10);
@@ -500,7 +510,7 @@ export type BodyGeometry = {
   triangles: number;
 };
 
-let cached: BodyGeometry | null = null;
+const cached = new Map<BodyId, BodyGeometry>();
 
 // Hard-edge mask for one flat part (non-indexed). For every triangle, flags
 // which of its three edges is a HARD crease (neighbour face bends > ~18°, or
@@ -508,10 +518,24 @@ let cached: BodyGeometry | null = null;
 // splits and smooth-shaded surfaces stay soft, so the bevel highlight traces
 // the machined plate edges only — never the triangulation.
 const HARD_COS = Math.cos((18 * Math.PI) / 180);
-function hardEdges(pos: THREE.BufferAttribute, nor: THREE.BufferAttribute, out: Float32Array, o: number): void {
+// A position as one whole number (0.1 mm steps, ±3 m).
+export function positionKey(pos: THREE.BufferAttribute, i: number): number {
+  const q = (v: number) => Math.round(v * 1e4) + 32768;
+  return (q(pos.getX(i)) * 65536 + q(pos.getY(i))) * 65536 + q(pos.getZ(i));
+}
+// `rounded` (the smooth-shaded robots): plate borders and sharp bends count too.
+const BEND_COS = Math.cos((50 * Math.PI) / 180);
+export function hardEdges(pos: THREE.BufferAttribute, nor: THREE.BufferAttribute, out: Float32Array, o: number, rounded: boolean): void {
   const tris = pos.count / 3;
-  const key = (i: number) =>
-    `${Math.round(pos.getX(i) * 1e4)},${Math.round(pos.getY(i) * 1e4)},${Math.round(pos.getZ(i) * 1e4)}`;
+  // One number per position (0.1 mm steps), then one per edge.
+  const idOf = new Map<number, number>();
+  const vid = new Int32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    const k = positionKey(pos, i);
+    let v = idOf.get(k);
+    if (v === undefined) idOf.set(k, (v = idOf.size));
+    vid[i] = v;
+  }
   const fn: THREE.Vector3[] = [];
   const smooth: boolean[] = [];
   const a = new THREE.Vector3();
@@ -529,12 +553,8 @@ function hardEdges(pos: THREE.BufferAttribute, nor: THREE.BufferAttribute, out: 
     const n2 = new THREE.Vector3().fromBufferAttribute(nor, t * 3 + 2);
     smooth.push(n0.dot(n1) < 0.999 || n0.dot(n2) < 0.999);
   }
-  const edgeMap = new Map<string, number[]>();
-  const ek = (i: number, j: number) => {
-    const ka = key(i);
-    const kb = key(j);
-    return ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
-  };
+  const edgeMap = new Map<number, number[]>();
+  const ek = (i: number, j: number) => Math.min(vid[i], vid[j]) * pos.count + Math.max(vid[i], vid[j]);
   for (let t = 0; t < tris; t++) {
     for (let j = 0; j < 3; j++) {
       const k = ek(t * 3 + ((j + 1) % 3), t * 3 + ((j + 2) % 3));
@@ -546,28 +566,96 @@ function hardEdges(pos: THREE.BufferAttribute, nor: THREE.BufferAttribute, out: 
   for (let t = 0; t < tris; t++) {
     for (let j = 0; j < 3; j++) {
       let hard = 0;
-      if (!smooth[t]) {
+      if (rounded || !smooth[t]) {
         const list = edgeMap.get(ek(t * 3 + ((j + 1) % 3), t * 3 + ((j + 2) % 3))) ?? [];
         let neighbour = -1;
         for (const u of list) if (u !== t) neighbour = u;
-        hard = neighbour < 0 || fn[t].dot(fn[neighbour]) < HARD_COS ? 1 : 0;
+        hard = neighbour < 0 || fn[t].dot(fn[neighbour]) < (smooth[t] ? BEND_COS : HARD_COS) ? 1 : 0;
       }
       for (let v = 0; v < 3; v++) out[(o + t * 3 + v) * 3 + j] = hard;
     }
   }
 }
 
-export function getBodyGeometry(): BodyGeometry {
-  if (cached) return cached;
-  const parts = buildParts();
+// Robots under construction: getBodyGeometry and prepareBody share the work.
+const building = new Map<BodyId, Generator<void, BodyGeometry>>();
+function builder(id: BodyId): Generator<void, BodyGeometry> {
+  let b = building.get(id);
+  if (!b) {
+    b = (function* () {
+      try {
+        return yield* build(id);
+      } finally {
+        building.delete(id);
+      }
+    })();
+    building.set(id, b);
+  }
+  return b;
+}
+
+// `id` must be loaded (registry.ts bodyReady); anything else is Classic.
+export function getBodyGeometry(want: BodyId = CLASSIC): BodyGeometry {
+  const id = robotDef(want) ? want : CLASSIC;
+  const have = cached.get(id);
+  if (have) return have;
+  return finish(builder(id));
+}
+
+export function finish<T>(work: Generator<void, T>): T {
+  let step = work.next();
+  while (!step.done) step = work.next();
+  return step.value;
+}
+
+export const bodyBuilt = (id: BodyId): boolean => cached.has(id);
+
+// Loads and builds a robot a few milliseconds per frame, one robot at a time, so
+// one that first shows up in the middle of a fight costs nobody a frame. False if
+// it never loaded.
+const STEP_MS = 2;
+let queue: Promise<unknown> = Promise.resolve();
+const preparing = new Map<BodyId, Promise<boolean>>();
+export function prepareBody(id: BodyId): Promise<boolean> {
+  let p = preparing.get(id);
+  if (!p) {
+    p = queue.then(() => prepare(id)).finally(() => preparing.delete(id));
+    queue = p.catch(() => undefined);
+    preparing.set(id, p);
+  }
+  return p;
+}
+// More one-off work a new robot brings along (the outline's hull), or null.
+export const alsoPrepare = new Set<(id: BodyId) => Generator<void, unknown> | null>();
+async function prepare(id: BodyId): Promise<boolean> {
+  if (!(await loadBody(id))) return false;
+  if (!cached.has(id)) await spread(builder(id));
+  for (const f of alsoPrepare) {
+    const more = f(id);
+    if (more) await spread(more);
+  }
+  return true;
+}
+export async function spread(work: Generator<void, unknown>): Promise<void> {
+  for (;;) {
+    const until = performance.now() + STEP_MS;
+    while (performance.now() < until) if (work.next().done) return nextFrame();
+    await nextFrame();
+  }
+}
+export const nextFrame = (): Promise<void> => new Promise((r) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => r()) : setTimeout(r, 0)));
+
+function* build(id: BodyId): Generator<void, BodyGeometry> {
+  const def = robotDef(id);
+  const parts = def ? yield* def.parts() : buildParts();
   let total = 0;
-  const flat: { p: Part; pos: THREE.BufferAttribute; nor: THREE.BufferAttribute }[] = [];
+  const flat: { p: Part; pos: THREE.BufferAttribute; nor: THREE.BufferAttribute; eye?: THREE.BufferAttribute }[] = [];
   for (const p of parts) {
     const g = p.geo.index ? p.geo.toNonIndexed() : p.geo;
     if (!g.getAttribute('normal')) g.computeVertexNormals();
     const pos = g.getAttribute('position') as THREE.BufferAttribute;
     const nor = g.getAttribute('normal') as THREE.BufferAttribute;
-    flat.push({ p, pos, nor });
+    flat.push({ p, pos, nor, eye: g.getAttribute('aEye') as THREE.BufferAttribute | undefined });
     total += pos.count;
   }
   const position = new Float32Array(total * 3);
@@ -581,10 +669,10 @@ export function getBodyGeometry(): BodyGeometry {
   const comN = new Float64Array(BONE_COUNT);
   const c = new THREE.Color();
   let o = 0;
-  for (const { p, pos, nor } of flat) {
+  for (const { p, pos, nor, eye } of flat) {
     c.setHex(p.s.color); // sRGB hex → linear working colour
     // Creases only on hard-surface kinds (armour, trim) — not the suit/visor.
-    if (p.s.edges) hardEdges(pos, nor, edge, o);
+    if (p.s.edges) hardEdges(pos, nor, edge, o, def !== null);
     for (let i = 0; i < pos.count; i++, o++) {
       const x = pos.getX(i);
       const y = pos.getY(i);
@@ -601,7 +689,7 @@ export function getBodyGeometry(): BodyGeometry {
       mat[o * 4] = p.s.tint;
       mat[o * 4 + 1] = p.s.rough;
       mat[o * 4 + 2] = p.s.metal;
-      mat[o * 4 + 3] = p.s.emit;
+      mat[o * 4 + 3] = eye ? 2 + eye.getX(i) : p.s.emit;
       skinIndex[o * 4] = p.bone;
       skinWeight[o * 4] = 1;
       comSum[p.bone * 3] += x;
@@ -609,6 +697,7 @@ export function getBodyGeometry(): BodyGeometry {
       comSum[p.bone * 3 + 2] += z;
       comN[p.bone] += 1;
     }
+    yield;
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
@@ -639,8 +728,9 @@ export function getBodyGeometry(): BodyGeometry {
     if (d > radius[b]) radius[b] = d;
   }
   for (const f of flat) f.p.geo.dispose();
-  cached = { geometry, com, radius, hasGeo, triangles: total / 3 };
-  return cached;
+  const body = { geometry, com, radius, hasGeo, triangles: total / 3 };
+  cached.set(id, body);
+  return body;
 }
 
 // ── Material ────────────────────────────────────────────────────────────────
@@ -697,6 +787,7 @@ export type CharacterUniforms = {
   // Fairness: after 0.5 s nothing on a dying body glows above this world
   // height (the victim's knee), so no emissive debris hangs on the crosshair line.
   uKneeY: { value: number };
+  uHat: { value: THREE.Vector4 }; // presses the head flat inside a hat (wearables/form.ts pressOf)
   // Directional dissolve (vaporize's ash sheet): xyz = wind in rest model
   // space, w = weight of the directional term vs noise (0 = off).
   uDissolveDir: { value: THREE.Vector4 };
@@ -708,6 +799,7 @@ export type CharacterUniforms = {
   uDyeC: { value: THREE.Color };
   uDyeTime: { value: number }; // SHARED by every character (DYE_TIME)
   uDyeCalm: { value: number }; // SHARED (DYE_CALM): 1 = reduced effects — slow, no flicker
+  uFarEdge: { value: THREE.Vector3 }; // the rim of far robots, lowest graphics only (far-edge.ts)
 };
 
 // Dye pattern → shader mode (0 = the plain tint path; solids never branch).
@@ -726,6 +818,8 @@ export const DYE_MODE = {
   void: 11,
   nebula: 12,
   horizon: 13,
+  kintsugi: 14,
+  koi: 15,
 } as const;
 
 // One clock for every animated dye, advanced as bodies render (wall time, so
@@ -765,11 +859,21 @@ float igNoise(vec3 x) {
 }
 `;
 
+// Presses the head flat inside a hat (uHat, wearables/form.ts pressOf): brow corners in
+// under the rim, then everything above the rim down to it.
+export const HAT_PRESS = `if (int(skinIndex.x) == ${B.head}) {
+  float hatR = sqrt(transformed.x * transformed.x + transformed.z * transformed.z);
+  float hatK = mix(1.0, min(1.0, uHat.w / max(hatR, 0.001)), smoothstep(uHat.x - 0.007, uHat.x + 0.008, transformed.y));
+  transformed.x *= hatK;
+  transformed.z *= hatK;
+  transformed.y = min(transformed.y, uHat.x - transformed.z * (transformed.z < 0.0 ? uHat.y : uHat.z));
+}`;
+
 // Defined once at module scope so every character material hashes to the same
 // compiled program (three keys custom programs on onBeforeCompile's source).
 function injectCharacterShader(this: THREE.MeshPhysicalMaterial, shader: THREE.WebGLProgramParametersWithUniforms) {
   const u = (this.userData as { charUniforms: CharacterUniforms }).charUniforms;
-  Object.assign(shader.uniforms, u);
+  Object.assign(shader.uniforms, u, { uShine: SHINE });
   shader.vertexShader = shader.vertexShader
     .replace(
       '#include <common>',
@@ -783,6 +887,7 @@ function injectCharacterShader(this: THREE.MeshPhysicalMaterial, shader: THREE.W
         'varying vec3 vRest;',
         'varying float vBone;',
         'varying float vIgWorldY;',
+        'uniform vec4 uHat;',
         'uniform vec2 uBands;',
         'uniform vec3 uBandDir;',
         `uniform float uBandO[${DEREZ_BANDS}];`,
@@ -796,6 +901,7 @@ function injectCharacterShader(this: THREE.MeshPhysicalMaterial, shader: THREE.W
         'vEdge = aEdge;',
         'vRest = position;',
         'vBone = skinIndex.x;',
+        HAT_PRESS,
         'int igK = gl_VertexID % 3;',
         'vBary = vec3(igK == 0 ? 1.0 : 0.0, igK == 1 ? 1.0 : 0.0, igK == 2 ? 1.0 : 0.0);',
       ].join('\n'),
@@ -856,7 +962,9 @@ function injectCharacterShader(this: THREE.MeshPhysicalMaterial, shader: THREE.W
         'uniform vec3 uDyeC;',
         'uniform float uDyeTime;',
         'uniform float uDyeCalm;',
+        'uniform vec3 uFarEdge;',
         NOISE_GLSL,
+        SHINE_PARS,
         'vec3 igHue3(float h) { return clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); }',
       ].join('\n'),
     )
@@ -899,6 +1007,7 @@ function injectCharacterShader(this: THREE.MeshPhysicalMaterial, shader: THREE.W
         'float igM = min(min(igD.x, igD.y), igD.z);',
         'float igW = max(fwidth(igM), 1e-4);',
         'float igEdgeRaw = 1.0 - smoothstep(igW * 0.6, igW * 1.8, igM);',
+        ...FAR_EDGE_SIZE,
         // Bevel catch-light fades out with distance (sub-pixel noise at range).
         'float igEdge = igEdgeRaw * (1.0 - smoothstep(6.0, 14.0, length(vViewPosition)));',
         // ── Dye: the armour tint (uPlayer for plain skins / solid dyes), or a
@@ -939,13 +1048,47 @@ function injectCharacterShader(this: THREE.MeshPhysicalMaterial, shader: THREE.W
         '    igTint = mix(uDyeA, uDyeB * 0.8, igLine * 0.5);',
         '    igDyeRough = 0.3; igDyeMetal = 0.5;',
         '  }',
-        '  else if (igDM < 10.5) { igTint = uDyeA * 0.1; igDyeBody = 1.0; igDyeRough = 0.5; igDyeMetal = 0.0; }',
+        '  else if (igDM < 10.5) { igTint = uDyeA * 0.1; igDyeBody = 1.0 - igFar; igDyeRough = 0.5; igDyeMetal = 0.0; }',
         '  else if (igDM < 11.5) { igTint = vec3(0.012); igDyeBody = 1.0; igDyeRough = 0.95; igDyeMetal = 0.0; }',
         '  else if (igDM < 12.5) {',
         '    float igN1 = igNoise(vRest * 3.0 + vec3(igDT * 0.05, igDT * 0.03, 0.0));',
         '    float igN2 = igNoise(vRest * 5.0 - vec3(0.0, igDT * 0.04, igDT * 0.05));',
         '    igTint = uDyeA + uDyeB * smoothstep(0.45, 0.85, igN1) * 0.8 + uDyeC * smoothstep(0.5, 0.9, igN2) * 0.7;',
         '    igDyeBody = 0.6; igDyeRough = 0.45; igDyeMetal = 0.1;',
+        '  }',
+        '  else if (igDM > 14.5) {',
+        // Koi: red laid on white lacquer in patches with a clean edge, one always on the crown.
+        // Close up the red has scales. uDyeP.w: whose robot it is.
+        '    vec3 igP = vRest * uDyeP.z + vec3(uDyeP.w * 13.0, uDyeP.w * 7.0, uDyeP.w * 29.0);',
+        '    float igK = igNoise(igP) * 0.72 + igNoise(igP * 2.3 + 4.0) * 0.28;',
+        '    igK += 0.5 * (1.0 - smoothstep(0.02, 0.13, length(vRest - vec3(0.05 * (uDyeP.w - 0.5), 1.8, 0.02))));',
+        '    float igKw = max(0.004, fwidth(igK) * 0.8);',
+        '    igDN = smoothstep(0.545 - igKw, 0.545 + igKw, igK);',
+        '    vec2 igSc = vec2(atan(vRest.x, vRest.z) * 7.0, vRest.y * 44.0);',
+        '    igSc.x += 0.5 * mod(floor(igSc.y), 2.0);',
+        '    float igSd = length(vec2(fract(igSc.x) - 0.5, (1.0 - fract(igSc.y)) * 0.8));',
+        '    float igScale = smoothstep(0.4, 0.5, igSd) * (1.0 - smoothstep(0.03, 0.09, fwidth(igSc.y)));',
+        '    vec3 igRed = uDyeB * (1.0 - 0.2 * igScale) * (0.92 + 0.16 * igNoise(vRest * 6.0));',
+        '    igTint = mix(uDyeA, mix(uDyeC, igRed, smoothstep(0.545, 0.565, igK)), igDN) * 1.05;',
+        '    igDyeRough = 0.14; igDyeMetal = 0.0;',
+        '  }',
+        '  else if (igDM > 13.5) {',
+        // Shards in the glaze (eight cells, their borders one line wide at any distance), mended with gold.
+        '    vec3 igP = vRest * uDyeP.z + (igNoise(vRest * 9.0) - 0.5) * 0.45;',
+        '    vec3 igC = floor(igP - 0.5);',
+        '    vec2 igF = vec2(9.0);',
+        '    for (int i = 0; i < 8; i++) {',
+        '      vec3 igO = igC + vec3(float(i & 1), float((i >> 1) & 1), float((i >> 2) & 1));',
+        '      vec3 igJ = igO + 0.5 + 0.34 * (2.0 * vec3(igHash(igO), igHash(igO + 17.0), igHash(igO + 31.0)) - 1.0) - igP;',
+        '      float igQ = dot(igJ, igJ);',
+        '      if (igQ < igF.x) igF = vec2(igQ, igF.x); else if (igQ < igF.y) igF.y = igQ;',
+        '    }',
+        '    float igLn = sqrt(igF.y) - sqrt(igF.x);',
+        '    float igLw = 0.013 + 0.03 * igNoise(vRest * 13.0);',
+        '    igDN = 1.0 - smoothstep(igLw, igLw + max(0.012, fwidth(igLn) * 1.2), igLn);',
+        '    float igWash = smoothstep(0.52, 0.8, igNoise(vRest * 4.3 + 5.0)) * 0.4;',
+        '    igTint = mix(mix(uDyeA, uDyeC, igWash), uDyeB, igDN) * 1.06;',
+        '    igDyeRough = mix(0.16, 0.3, igDN); igDyeMetal = igDN * 0.75;',
         '  }',
         '  else { igTint = vec3(0.015); igDyeBody = 1.0; igDyeRough = 0.9; igDyeMetal = 0.0; }',
         '}',
@@ -993,14 +1136,17 @@ function injectCharacterShader(this: THREE.MeshPhysicalMaterial, shader: THREE.W
         '#ifdef USE_CLEARCOAT',
         'clearcoatSpecularDirect = min(clearcoatSpecularDirect, vec3(0.6));',
         '#endif',
+        SHINE_END,
       ].join('\n'),
     )
+    .replace('#include <opaque_fragment>', FAR_EDGE_INK.join('\n'))
     .replace(
       '#include <emissivemap_fragment>',
       [
         '#include <emissivemap_fragment>',
         // Visor: hot core → coloured edge across the band; slits: player colour.
         `float igVy = clamp(abs(vRest.y - ${VISOR_Y.toFixed(3)}) / ${VISOR_HALF.toFixed(3)}, 0.0, 1.0);`,
+        'if (vMat.w > 1.5) igVy = clamp(vMat.w - 2.0, 0.0, 1.0);', // a shaped eye brings its own
         'float igCore = 1.0 - smoothstep(0.08, 0.6, igVy);',
         'vec3 igVisor = mix(uVisorEdge * (1.0 - 0.45 * igVy * igVy), uVisorCore, igCore);',
         'float igIsVisor = step(0.95, vMat.w);',
@@ -1036,6 +1182,8 @@ function injectCharacterShader(this: THREE.MeshPhysicalMaterial, shader: THREE.W
         '    float igStar = step(0.972, igHash(igSc)) * (0.5 + 0.5 * sin(igDT * 3.0 + igHash(igSc + 7.0) * 40.0));',
         '    igDE = (vec3(1.4) * igStar + igTint * 0.24 + (uDyeB + uDyeC) * 0.5 * igFr2 * 1.2) * igDyeW;',
         '  }',
+        '  else if (igDM > 14.5) {}', // koi: lacquer, no light of its own
+        '  else if (igDM > 13.5) igDE = uDyeB * igDN * (0.22 + 0.5 * igFr2) * vMat.x;',
         '  else {',
         '    float igAng = atan(vRest.x, vRest.z);',
         '    float igRing = smoothstep(0.55, 1.0, sin(igAng * 2.0 + vRest.y * 7.0 - igDT * 2.2));',
@@ -1087,7 +1235,7 @@ function injectCharacterShader(this: THREE.MeshPhysicalMaterial, shader: THREE.W
     );
 }
 
-export function createCharacterMaterial(): { material: THREE.MeshPhysicalMaterial; uniforms: CharacterUniforms } {
+export function createCharacterMaterial(far = NO_FAR_EDGE): { material: THREE.MeshPhysicalMaterial; uniforms: CharacterUniforms } {
   const uniforms: CharacterUniforms = {
     uPlayer: { value: new THREE.Color(1, 0.4, 0.2) },
     uVisorCore: { value: new THREE.Color(1, 0.9, 0.8) },
@@ -1116,6 +1264,7 @@ export function createCharacterMaterial(): { material: THREE.MeshPhysicalMateria
     uRainbow: { value: 0 },
     uFlash: { value: new THREE.Color(0, 0, 0) },
     uKneeY: { value: -1e4 },
+    uHat: { value: new THREE.Vector4(1e3, 0, 0, 1) },
     uDissolveDir: { value: new THREE.Vector4(0, 0, 0, 0) },
     uDyeP: { value: new THREE.Vector4(0, 1, 1, 0) },
     uDyeF: { value: new THREE.Vector2(-1, -1) },
@@ -1124,6 +1273,7 @@ export function createCharacterMaterial(): { material: THREE.MeshPhysicalMateria
     uDyeC: { value: new THREE.Color(1, 1, 1) },
     uDyeTime: DYE_TIME,
     uDyeCalm: DYE_CALM,
+    uFarEdge: far,
   };
   const material = new THREE.MeshPhysicalMaterial({
     vertexColors: true,
@@ -1163,6 +1313,32 @@ export function resetDeathLook(u: CharacterUniforms): void {
   u.uDissolveDir.value.set(0, 0, 0, 0);
 }
 
+// Only the triangles of some bones (B.foreArmR, B.handR, …), e.g. for arms in
+// first person. Same attributes and bone indices as the whole body, still in rest
+// model space (joints at REST_ABS), so it takes createCharacterMaterial, every dye
+// and any Rig's skeleton. Cached and shared: never dispose it.
+const partCache = new Map<string, THREE.BufferGeometry>();
+export function getPartGeometry(id: BodyId, bones: readonly number[]): THREE.BufferGeometry {
+  const key = `${robotDef(id) ? id : CLASSIC}|${bones.join()}`;
+  const have = partCache.get(key);
+  if (have) return have;
+  const src = getBodyGeometry(id).geometry;
+  const skin = src.getAttribute('skinIndex');
+  const keep: number[] = [];
+  for (let i = 0; i < skin.count; i++) if (bones.includes(skin.getX(i))) keep.push(i);
+  const g = new THREE.BufferGeometry();
+  for (const [name, a] of Object.entries(src.attributes)) {
+    const n = a.itemSize;
+    const from = a.array;
+    const to = new (from.constructor as Float32ArrayConstructor)(keep.length * n);
+    for (let k = 0; k < keep.length; k++) for (let j = 0; j < n; j++) to[k * n + j] = from[keep[k] * n + j];
+    g.setAttribute(name, new THREE.BufferAttribute(to, n));
+  }
+  g.boundingSphere = src.boundingSphere!.clone();
+  partCache.set(key, g);
+  return g;
+}
+
 // ── Surface samples (finisher particles) ─────────────────────────────────────
 // Area-weighted random points on the body's surface in REST model space, with
 // the owning bone and a surface class, so a death can spawn voxels / shards /
@@ -1179,11 +1355,12 @@ export type BodySamples = {
   kind: Uint8Array;
 };
 
-let samples: BodySamples | null = null;
+const samples = new Map<BodyId, BodySamples>();
 
-export function getBodySamples(): BodySamples {
-  if (samples) return samples;
-  const g = getBodyGeometry().geometry;
+export function getBodySamples(id: BodyId = CLASSIC): BodySamples {
+  const have = samples.get(id);
+  if (have) return have;
+  const g = getBodyGeometry(id).geometry;
   const pos = g.getAttribute('position') as THREE.BufferAttribute;
   const skin = g.getAttribute('skinIndex') as THREE.BufferAttribute;
   const mat = g.getAttribute('aMat') as THREE.BufferAttribute;
@@ -1238,6 +1415,6 @@ export function getBodySamples(): BodySamples {
     const tb = out.bone[i]; out.bone[i] = out.bone[j]; out.bone[j] = tb;
     const tk = out.kind[i]; out.kind[i] = out.kind[j]; out.kind[j] = tk;
   }
-  samples = out;
+  samples.set(id, out);
   return out;
 }

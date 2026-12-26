@@ -102,7 +102,7 @@ export const CAUSEWAY: ArenaMap = (() => {
     [
       spawnAt(32, 21), // pod (under the island)
       spawnAt(22, 28, RING), // island top
-      spawnAt(18, 8), // lobe pit
+      spawnAt(21, 15), // lobe pit, back edge
       spawnAt(45, 13), // rim alley
     ],
     'quad',

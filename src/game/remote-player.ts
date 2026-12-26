@@ -8,18 +8,22 @@ import { probeGibFloor } from './character/gibs';
 import type { FootfallListener } from './locomotion';
 import { BodyGear, applyFinishLook, asV3, createTauntAura, emoteKindOfLook, resolveCosmetics, vfxHooks, type EyesLike, type ResolvedCosmetics, type TauntAuraLike } from './look-runtime';
 import type { AnyEmoteKind } from './emotes';
+import { emoteClip } from './emotes';
+import type { PairPose } from './hub/pair-poses';
+import type { SeatPose } from './hub/seat-poses';
 import type { Loadout, Look } from './items/types';
 import {
   DEFAULT_RAILGUN_FINISH,
   isRailgunFinish,
   nameColorById,
   railgunFinishById,
-  titleById,
   type KillEffectStyle,
 } from './cosmetics';
 import type { RemotePlayerSnapshot } from './net';
-import { BOT_HEADSHOT_THRESHOLD, BOT_HEIGHT, BOT_RADIUS } from './constants';
+import { BOT_HEADSHOT_THRESHOLD, BOT_HEIGHT, BOT_RADIUS, HIT_HEIGHT, HIT_RADIUS } from './constants';
 import type { AABB } from './types';
+import type { Carry } from './carry';
+import { NameTag, type NameSide } from './name-tag';
 
 // The combatant faces -Z at identity. A remote player at yaw=0 is looking down
 // -Z too (forward = (-sin yaw, -cos yaw)), so the model already matches with
@@ -27,76 +31,6 @@ import type { AABB } from './types';
 // +π offset, but only because they're fed atan2(dx,dz) of their MOVEMENT
 // vector, a different angle convention — don't copy that offset here.)
 const MODEL_YAW_OFFSET = 0;
-
-const NAME_FONT = 'bold 28px ui-monospace, SFMono-Regular, Menlo, monospace';
-const TITLE_FONT = '600 18px ui-monospace, SFMono-Regular, Menlo, monospace';
-
-// The floating nameplate: the player's name, plus — when they have an equipped
-// title — a smaller, fainter flair line UNDER the name. The canvas grows taller
-// when a title is present; the sprite's Y scale tracks the canvas aspect so the
-// on-screen text size stays constant (the plate just gets taller).
-function makeNameSprite(name: string, color: string, title = ''): THREE.Sprite {
-  const hasTitle = title.length > 0;
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = hasTitle ? 96 : 64;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    // Size the box to the wider of the two lines.
-    ctx.font = NAME_FONT;
-    const nameW = ctx.measureText(name).width;
-    const flair = hasTitle ? title.toUpperCase() : '';
-    let titleW = 0;
-    if (hasTitle) {
-      ctx.font = TITLE_FONT;
-      titleW = ctx.measureText(flair).width;
-    }
-    const padding = 16;
-    const boxW = Math.min(canvas.width - 4, Math.max(nameW, titleW) + padding * 2);
-    const boxH = hasTitle ? 72 : 40;
-    const r = 8;
-    const x = (canvas.width - boxW) / 2;
-    const y = (canvas.height - boxH) / 2;
-    ctx.fillStyle = 'rgba(8,10,14,0.7)';
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.arcTo(x + boxW, y, x + boxW, y + boxH, r);
-    ctx.arcTo(x + boxW, y + boxH, x, y + boxH, r);
-    ctx.arcTo(x, y + boxH, x, y, r);
-    ctx.arcTo(x, y, x + boxW, y, r);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = `${color}59`;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    // Name (primary line).
-    ctx.font = NAME_FONT;
-    ctx.fillStyle = color;
-    ctx.fillText(name, canvas.width / 2, hasTitle ? canvas.height / 2 - 11 : canvas.height / 2 + 1);
-    // Title flair (secondary line) — smaller, fainter, tracked uppercase.
-    if (hasTitle) {
-      ctx.font = TITLE_FONT;
-      ctx.fillStyle = 'rgba(214,224,255,0.66)';
-      ctx.fillText(flair, canvas.width / 2, canvas.height / 2 + 17);
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const mat = new THREE.SpriteMaterial({
-    map: tex,
-    depthTest: true,
-    depthWrite: false,
-    transparent: true,
-  });
-  const sprite = new THREE.Sprite(mat);
-  // Base plate is 2.0 × 0.5 for a 256×64 canvas; scale Y by the aspect so a
-  // taller (title) canvas keeps the same world-units-per-pixel.
-  sprite.scale.set(2.0, 0.5 * (canvas.height / 64), 1);
-  return sprite;
-}
 
 // Window after a kill during which this avatar is "dead": the body bursts into
 // gibs in place (see character/gibs.ts), hides once they've shrunk away, and
@@ -114,18 +48,15 @@ export class RemotePlayer {
     ai.yaw = yaw;
     ai.pitch = pitch;
     ai.pos = this.group.position;
+    ai.floor = this.floor;
     return ai;
   }
   id: string;
   name: string;
   team: number | null = null; // TDM team index; null otherwise (set by Game)
+  floor: Carry | null = null; // what they stand on carries them (set by Game, only on the Plaza)
   group: THREE.Group;
-  // Nameplate color is resolved from two sources: a TDM team override (set by
-  // Game, takes precedence so teams stay readable) and the player's equipped
-  // name-color cosmetic (from the snapshot). `appliedNameColor` is what's drawn.
-  private appliedNameColor = DEFAULT_NAME_COLOR;
   private teamColor: string | null = null;
-  private cosmeticColor = DEFAULT_NAME_COLOR;
   // When > 0, the player is visually "dead" until it ticks down: the body plays
   // its death in place, then hides. Set by Game on a server `kill` broadcast.
   deadTimer = 0;
@@ -163,16 +94,14 @@ export class RemotePlayer {
   private tauntAura: TauntAuraLike | null = null;
   private nameColorId = 'name.default';
   private spawnEffectId = 'spawn.beam';
-  private titleId = 'title.none';
-  private titleText = ''; // resolved flair text drawn under the name ('' = none)
   // Shared third-person animator (gait, aim, jump/land, gibs). Null on the
   // capsule fallback, which has nothing to animate.
   private anim: CharacterAnimator | null = null;
-  private nameSprite: THREE.Sprite;
+  private readonly nameTag: NameTag;
   // The in-world nameplate (Game hides an enemy's plate for a frame when no
   // part of the body is in line of sight — see Game.gateEnemyPlates).
   get plate(): THREE.Sprite {
-    return this.nameSprite;
+    return this.nameTag.sprite;
   }
   private fallbackBody: THREE.Mesh | null = null;
   private shieldMesh: THREE.Mesh;
@@ -186,9 +115,8 @@ export class RemotePlayer {
     this.group = new THREE.Group();
     if (model) this.installModel(model);
     else this.installFallback();
-    this.nameSprite = makeNameSprite(name, this.appliedNameColor);
-    this.nameSprite.position.y = BOT_HEIGHT + 0.35;
-    this.group.add(this.nameSprite);
+    this.nameTag = new NameTag({ name, pointer: skinColorFor(name) });
+    this.group.add(this.nameTag.sprite);
 
     // Spawn-protection shield bubble — visible only during invuln window.
     // depthTest:true so walls hide it correctly; depthWrite:false so it
@@ -246,27 +174,19 @@ export class RemotePlayer {
 
   private setPlateHidden(hidden: boolean) {
     this.plateHidden = hidden;
-    this.nameSprite.visible = !hidden && !this.plateSuppressed;
+    this.plate.visible = !hidden && !this.plateSuppressed;
   }
 
   // Replay framing: a compact plate (`k` × the live size) so first-person
   // cinematics aren't crowded by labels; `setPlateSuppressed` turns it off until
   // cleared (respawns don't bring it back) — replays, and the killcam showcase.
-  private plateScale = 1;
   private plateSuppressed = false;
   setPlateScale(k: number) {
-    this.plateScale = k > 0 ? k : 1;
-    this.applyPlateScale();
+    this.nameTag.setScale(k > 0 ? k : 1);
   }
   setPlateSuppressed(off: boolean) {
     this.plateSuppressed = off;
-    this.nameSprite.visible = !this.plateHidden && !off;
-  }
-  private applyPlateScale() {
-    const k = this.plateScale;
-    const img = (this.nameSprite.material as THREE.SpriteMaterial).map?.image as { height?: number } | undefined;
-    const h = img?.height ?? 64;
-    this.nameSprite.scale.set(2.0 * k, 0.5 * (h / 64) * k, 1);
+    this.plate.visible = !this.plateHidden && !off;
   }
 
   // Hide this avatar because the local viewer is spectating it in first person
@@ -295,9 +215,13 @@ export class RemotePlayer {
   private resolveLook() {
     const ch = this.character;
     if (!ch) return;
-    if (this.teamColor) ch.setLook(this.teamColor, 'natural');
+    if (this.teamColor) ch.setLook(this.teamColor, 'team');
     else if (this.highlight) ch.setLook(this.highlight, 'highlight');
-    else ch.wearDye(dyeById(this.resolved?.looks.dye?.d), skinColorFor(this.name));
+    else ch.wearDye(dyeById(this.resolved?.looks.dye?.d), skinColorFor(this.name), this.name);
+    this.nameTag?.set({ pointer: this.ownColor() }); // (none yet while the constructor runs)
+  }
+  private ownColor(): string {
+    return dyeById(this.resolved?.looks.dye?.d)?.a ?? skinColorFor(this.name);
   }
 
   // Footfall events for synced footstep audio: a monotonically increasing
@@ -353,7 +277,7 @@ export class RemotePlayer {
       if (snapshot.looks !== this.looksRef || !this.resolved) {
         this.looksRef = snapshot.looks;
         this.resolved = resolveCosmetics(snapshot.looks);
-        this.gear?.setLooks(snapshot.looks);
+        this.gear?.setLooks(snapshot.looks, dt > 0); // (0 = made ready out of sight)
         this.hatId = this.resolved.hat;
         this.unusualId = this.resolved.unusual;
         this.finishLook = snapshot.looks.finish;
@@ -379,18 +303,9 @@ export class RemotePlayer {
     // override. No-ops when unchanged so the sprite isn't rebuilt per frame.
     if (cos.nameColor !== this.nameColorId) {
       this.nameColorId = cos.nameColor;
-      this.cosmeticColor = nameColorById(this.nameColorId).color;
-      this.resolveNameColor();
+      this.nameTag.set({ color: this.nameColorId === DEFAULT_NAME_COLOR ? undefined : nameColorById(this.nameColorId).color });
     }
-    // Equipped title flair — prefer the server-resolved text (a dynamic ranked title
-    // keeps the same id while its "#N"/tier text changes), falling back to
-    // the manifest text. Rebuild the plate only when the displayed text changes.
-    const nextTitleText = snapshot.titleText ?? titleById(cos.title).text;
-    if (cos.title !== this.titleId || nextTitleText !== this.titleText) {
-      this.titleId = cos.title;
-      this.titleText = nextTitleText;
-      this.rebuildNameSprite();
-    }
+    this.nameTag.set({ font: snapshot.looks?.nameFont?.d, pad: snapshot.aim === 'pad' }); // draws only when it is another one
     this.spawnEffectId = cos.spawnEffect; // remembered for the spawn-in burst
 
     this.drive(dt);
@@ -472,14 +387,14 @@ export class RemotePlayer {
   bounds(): AABB {
     return {
       min: {
-        x: this.group.position.x - BOT_RADIUS,
+        x: this.group.position.x - HIT_RADIUS,
         y: this.group.position.y,
-        z: this.group.position.z - BOT_RADIUS,
+        z: this.group.position.z - HIT_RADIUS,
       },
       max: {
-        x: this.group.position.x + BOT_RADIUS,
-        y: this.group.position.y + BOT_HEIGHT,
-        z: this.group.position.z + BOT_RADIUS,
+        x: this.group.position.x + HIT_RADIUS,
+        y: this.group.position.y + HIT_HEIGHT,
+        z: this.group.position.z + HIT_RADIUS,
       },
     };
   }
@@ -501,42 +416,17 @@ export class RemotePlayer {
 
   setName(name: string) {
     this.name = name;
-    this.rebuildNameSprite();
+    this.nameTag.set({ name, pointer: this.ownColor() });
     this.resolveLook(); // the natural skin is keyed by name
   }
 
-  // TDM team override (set by Game): a hex that takes precedence over the
-  // cosmetic name color, or null to fall back to the cosmetic/default.
-  setTeamColor(hex: string | null) {
+  // TDM (set by Game): the armour's color, and whose side the name is on; null
+  // for their own colors.
+  setTeamColor(hex: string | null, side: NameSide | null = null) {
+    this.nameTag.set({ side });
     if (hex === this.teamColor) return;
     this.teamColor = hex;
-    this.resolveNameColor();
     this.resolveLook();
-  }
-
-  // Pick the effective nameplate color (team override > cosmetic > default) and
-  // rebuild the sprite only when it actually changes.
-  private resolveNameColor() {
-    const next = this.teamColor ?? this.cosmeticColor;
-    if (next === this.appliedNameColor) return;
-    this.appliedNameColor = next;
-    this.rebuildNameSprite();
-  }
-
-  // Regenerate the nameplate sprite from the current name + color + title flair.
-  // The single rebuild path for every input that changes the plate (name, name
-  // color, team override, title). A taller plate (title present) is nudged up so
-  // the name keeps its screen position and the flair sits beneath it.
-  private rebuildNameSprite() {
-    const smMat = this.nameSprite.material as THREE.SpriteMaterial;
-    smMat.map?.dispose();
-    smMat.dispose();
-    this.group.remove(this.nameSprite);
-    this.nameSprite = makeNameSprite(this.name, this.appliedNameColor, this.titleText);
-    this.nameSprite.position.y = BOT_HEIGHT + 0.35 + (this.titleText ? 0.13 : 0);
-    this.nameSprite.visible = !this.plateHidden && !this.plateSuppressed;
-    if (this.plateScale !== 1) this.applyPlateScale();
-    this.group.add(this.nameSprite);
   }
 
   dispose(scene: THREE.Scene) {
@@ -553,23 +443,21 @@ export class RemotePlayer {
     }
     this.shieldMesh.geometry.dispose();
     this.shieldMaterial.dispose();
-    const smMat = this.nameSprite.material as THREE.SpriteMaterial;
-    smMat.map?.dispose();
-    smMat.dispose();
+    this.nameTag.dispose();
     this.anim?.dispose();
   }
 
   private installModel(_model: BotModel) {
     // The code-built combatant (see character/): one skinned mesh, a clean
     // rig, sockets for the hat (helmet crown) and the railgun (right hand).
-    const ch = new Character({ colorHex: skinColorFor(this.name) });
+    const ch = new Character({ colorHex: skinColorFor(this.name), far: true });
     this.group.add(ch.root);
     this.character = ch;
     this.modelRoot = ch.root;
     this.gear = new BodyGear(ch.sockets.headTop);
     if (this.resolved) this.gear.setLooks(this.resolved.looks);
     else this.gear.setLegacy(this.hatId, this.unusualId);
-    this.weaponGroup = attachRailgun(ch, railgunFinishById(this.railgunFinishId).data);
+    this.weaponGroup = attachRailgun(ch, railgunFinishById(this.railgunFinishId).data, 'far');
     // Gait, aim, gun hold, jumps/landings and gibs all live in the animator —
     // the same implementation bots use.
     this.anim = new CharacterAnimator(ch, { driveYaw: true, holdGun: true });
@@ -583,7 +471,7 @@ export class RemotePlayer {
     const finishId = isRailgunFinish(this.railgunFinishId) ? this.railgunFinishId : DEFAULT_RAILGUN_FINISH;
     const finish = railgunFinishById(finishId).data;
     if (this.weaponGroup) this.weaponGroup.setFinish(finish); // shared geometry: recolour only
-    else this.weaponGroup = attachRailgun(this.character, finish);
+    else this.weaponGroup = attachRailgun(this.character, finish, 'far');
     this.applyFinishLook();
   }
 
@@ -591,7 +479,7 @@ export class RemotePlayer {
   // The setters belong to the VFX track's gun model — optional until it merges.
   private applyFinishLook() {
     if (!this.weaponGroup) return;
-    applyFinishLook(this.weaponGroup, this.finishLook);
+    applyFinishLook(this.weaponGroup, this.finishLook, this.looksRef);
     asV3(this.weaponGroup).setStreak?.(this.streak);
     this.syncEyes();
   }
@@ -654,7 +542,7 @@ export class RemotePlayer {
   }
 
   endTaunt() {
-    if (this.tauntLeft > 0) this.anim?.playEmote(null);
+    this.anim?.playEmote(null); // (also when its time is just up: tauntLeft is 0 or less then)
     this.clearTaunt();
   }
 
@@ -670,6 +558,7 @@ export class RemotePlayer {
   private tickTaunt(dt: number) {
     this.tauntLeft -= dt;
     this.tauntAura?.update(dt);
+    if (this.floor) this.tauntOrigin.add({ x: this.floor.x * dt, y: 0, z: this.floor.z * dt } as THREE.Vector3);
     const p = this.group.position;
     const moved = Math.hypot(p.x - this.tauntOrigin.x, p.z - this.tauntOrigin.z) > 0.6 || p.y - this.tauntOrigin.y > 0.5;
     if (this.tauntLeft <= 0 || moved || this.deadTimer > 0) this.endTaunt();
@@ -694,14 +583,42 @@ export class RemotePlayer {
     this.applyVisibility();
     if (shown) this.anim?.resetMotion(this.group.position);
   }
-  hidePlate() {
-    this.setPlateHidden(true);
+  hidePlate(hidden = true) {
+    if (hidden !== this.plateHidden) this.setPlateHidden(hidden);
+  }
+  // How they stand while they trade (hub/pair-poses.ts) or sit at a machine (hub/seat-poses.ts);
+  // null: as always. `at`: s into it, so that two don't move alike.
+  private posed: PairPose | SeatPose | null = null;
+  setPose(pose: PairPose | SeatPose | null, at = 0): void {
+    if (pose === this.posed || !this.anim || (pose && this.tauntLeft > 0)) return;
+    this.posed = pose;
+    this.anim.playEmote(pose, false, pose && emoteClip(pose).loop ? at : 0);
   }
 
   // Their shot: the 3rd-person gun's claw flashes in their rail colour and its
   // glow refills over the recharge.
   notifyFire(railColor?: number) {
     this.weaponGroup?.notifyFire(railColor);
+  }
+
+  // The muzzle of the gun they hold, in the world (null while there is none).
+  gunMuzzle(out: THREE.Vector3): THREE.Vector3 | null {
+    return this.weaponGroup?.visible ? this.weaponGroup.muzzleWorld(out) : null;
+  }
+  // In a portrait what they wear shows its fine details (look-runtime.ts).
+  setCloseUp(on: boolean): void {
+    this.gear?.setClose(on);
+  }
+  // The pose of the Winner card, `t` seconds in (null = as in a match).
+  setHero(t: number | null): void {
+    if (this.anim) this.anim.hero = t;
+  }
+  warmCloseUp(until: number): boolean {
+    return this.gear?.warmClose(until) ?? false;
+  }
+  // The top of what they wear on their head, above the feet.
+  headTopY(): number {
+    return this.gear?.headTopY() ?? 0;
   }
 
   private disposeWeaponGroup() {

@@ -1,0 +1,81 @@
+/* Mail: the letters, one of them open, and What's new. */
+
+.ml-page .p-tabs .k-slab { width: auto; }
+.ml-page .p-main { top: calc(112 * var(--u)); }
+.ml-page .mk-scroll { padding-top: calc(8 * var(--u)); margin-top: calc(-8 * var(--u)); }
+.ml-page .mk-code { top: auto; bottom: calc(44 * var(--u)); width: calc(300 * var(--u)); }
+.ml-page .mk-stand { bottom: calc(150 * var(--u)); height: calc(400 * var(--u)); }
+
+/* ── The list ─────────────────────────────────────────────────────────── */
+.ml-all { margin-bottom: calc(18 * var(--u)); }
+.ml-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(16 * var(--u)); margin: 0; padding: 0; list-style: none; }
+.ml-line.k-slab { --k-lip: max(4px, calc(5 * var(--u))); height: max(58px, calc(74 * var(--u))); padding: 0 calc(20 * var(--u)) 0 0; box-shadow: 0 var(--k-lip) 0 var(--l), 0 calc(10 * var(--u)) calc(18 * var(--u)) rgba(30, 14, 42, 0.3); }
+.ml-line > .k-name { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: calc(18 * var(--u)); }
+.ml-line .ml-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--k-mid); line-height: 1.25; }
+.ml-line small { flex: none; font: var(--k-medium) var(--k-text) / 1 var(--k-font); opacity: 0.8; }
+.ml-line > .k-count { margin-left: calc(4 * var(--u)); padding: 0; opacity: 1; }
+.ml-line > .k-count > .k-sym { width: calc(28 * var(--u)); height: calc(28 * var(--u)); }
+
+.ml-pic { display: block; flex: none; overflow: hidden; border-radius: var(--k-round); background: var(--k-plum-hi); }
+.ml-pic > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ml-pic.is-thing { display: grid; place-items: center; }
+.ml-pic.is-thing > img { min-height: 0; padding: calc(7 * var(--u)); object-fit: contain; }
+.ml-pic > .k-sym { width: 46%; height: 46%; color: var(--k-cream); --ac: var(--k-yellow); }
+.ml-line .ml-pic { width: calc(118 * var(--u)); height: 100%; border-radius: var(--k-round) 0 0 var(--k-round); }
+
+/* ── One of them: a sheet of paper, its picture on top ────────────────── */
+.ml-ask { background: rgba(var(--k-shade), 0.84); }
+.ml-ask > div, .ml-view > div { display: grid; gap: calc(20 * var(--u)); padding: calc(28 * var(--u)); border-radius: var(--k-round); background: var(--k-paper); box-shadow: 0 max(5px, calc(7 * var(--u))) 0 var(--k-paper-lip), 0 calc(16 * var(--u)) calc(34 * var(--u)) rgba(30, 14, 42, 0.45); color: var(--k-ink); transform-origin: 50% 0; }
+:is(.ml-ask, .ml-view) > div .k-x { color: inherit; text-shadow: none; }
+:is(.ml-ask, .ml-view) h2 { margin: 0; }
+:is(.ml-ask, .ml-view) h2 .ml-pic { height: calc(248 * var(--u)); margin: calc(-28 * var(--u)) calc(-28 * var(--u)) calc(24 * var(--u)); border-radius: var(--k-round) var(--k-round) 0 0; }
+:is(.ml-ask, .ml-view) h2 .ml-pic > img { object-position: 50% 22%; }
+:is(.ml-ask, .ml-view) h2 .ml-pic.is-thing { background: url(/ui/street.webp) 50% 62% / 118% auto; }
+:is(.ml-ask, .ml-view) h2 .ml-pic.is-thing > img { height: calc(248 * var(--u)); padding: calc(20 * var(--u)); object-position: 50% 50%; }
+:is(.ml-ask, .ml-view) h2 > span:last-child { overflow-wrap: anywhere; }
+.ml-text { margin: 0; font: var(--k-medium) var(--k-label-l) / 1.4 var(--k-font); white-space: pre-line; overflow-wrap: anywhere; text-wrap: pretty; }
+.ml-in { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: calc(16 * var(--u)); padding: calc(6 * var(--u)) 0; }
+.ml-in > .mk-bits { gap: calc(16 * var(--u)) calc(26 * var(--u)); }
+.ml-plate { --hud-bg: var(--k-plum); --hud-text: var(--k-cream); --hud-dim: #cdbfd2; display: grid; justify-items: start; gap: calc(8 * var(--u)); font-size: calc(11.5 * var(--u)); }
+.ml-plate > small { font: var(--k-bold) var(--k-text) / 1 var(--k-font); }
+.ml-in > small { display: flex; align-items: center; gap: 0.5em; font: var(--k-bold) var(--k-control) / 1 var(--k-font); }
+.ml-in.is-past > .mk-bits { opacity: 0.6; transition: opacity 400ms linear 900ms; } /* first it is yours, then it is past */
+/* Your coins again, over the shade, for the ones on the sheet to fly to. */
+.k-ask > div > .ml-purse { position: fixed; right: var(--k-edge); top: max(30px, calc(37.4 * var(--u))); color: var(--k-cream); font: var(--k-bold) var(--k-mid) / 1 var(--k-font); animation: ml-purse 160ms linear both; }
+.ml-ask > div > .ml-purse { animation-delay: 400ms; } /* when the letter has unfolded: until then it can't stand still */
+@keyframes ml-purse { from { opacity: 0; } }
+
+/* ── What's new ───────────────────────────────────────────────────────── */
+.ml-page .nw.p-main { left: var(--k-edge); top: calc(178 * var(--u)); }
+.ml-page.is-out .nw.p-main { top: calc(112 * var(--u)); }
+.nw h2 { margin: 0 0 calc(16 * var(--u)); }
+.nw h2 > small { margin-left: 0.4em; font-size: 0.6em; opacity: 0.8; }
+.nw-tiles { display: grid; grid-template-columns: repeat(5, 1fr); grid-auto-rows: calc(138 * var(--u)); gap: calc(14 * var(--u)); margin: 0; padding: 0; list-style: none; }
+.nw-tiles > li { position: relative; overflow: hidden; border-radius: var(--k-round); background: var(--k-plum); }
+.nw-tiles > :first-child { grid-area: span 2 / span 2; }
+/* The last one fills its row, however many there are. */
+.nw-tiles > :last-child:nth-child(5n + 1) { grid-column: span 2; }
+.nw-tiles > :last-child:nth-child(5n) { grid-column: span 3; }
+.nw-tiles > :last-child:not(:nth-child(5n + 2)) img { object-position: 50% 26%; }
+.nw-tiles img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.nw-tiles span { position: absolute; inset: auto 0 0; display: grid; gap: calc(3 * var(--u)); padding: calc(46 * var(--u)) calc(16 * var(--u)) calc(13 * var(--u)); background: linear-gradient(rgba(var(--k-ink-rgb), 0), rgba(var(--k-ink-rgb), 0.86)); font: var(--k-bold) var(--k-control) / 1.15 var(--k-font); }
+.nw-tiles b { font: var(--k-big-w) calc(30 * var(--u)) / 1 var(--k-font-big); }
+.nw-tiles > :first-child span { padding: calc(80 * var(--u)) calc(24 * var(--u)) calc(20 * var(--u)); font-size: var(--k-label-l); }
+.nw-tiles > :first-child b { font-size: var(--k-title); }
+.nw-also { margin: calc(16 * var(--u)) 0 0; font: var(--k-bold) var(--k-control) / 1.3 var(--k-font); }
+.nw-more { display: grid; gap: calc(14 * var(--u)); max-width: calc(669 * var(--u)); margin: calc(26 * var(--u)) 0 0; padding: 0; list-style: none; }
+.nw-more .k-sym { width: 0.9em; height: 0.9em; }
+.nw-more .k-name { white-space: pre; }
+.nw-more ul { display: grid; gap: calc(7 * var(--u)); margin: calc(16 * var(--u)) 0 calc(8 * var(--u)); padding: 0 calc(16 * var(--u)) 0 calc(40 * var(--u)); font: var(--k-bold) var(--k-control) / 1.3 var(--k-font); }
+
+@media (max-width: 700px) {
+  .ml-page .p-main, .ml-page .nw.p-main, .ml-page.is-out .nw.p-main { left: 0; top: 0; }
+  .ml-line small { display: none; }
+  .ml-line .ml-pic { width: 76px; }
+  .nw-tiles { grid-template-columns: 1fr 1fr; grid-auto-rows: 118px; }
+  .nw-tiles > :last-child:nth-child(n) { grid-column: auto; }
+  .nw-tiles > :last-child:nth-child(2n) { grid-column: span 2; }
+}
+
+/* The preview on /admin: the same, without a page around it. */
+.ml-view { --u: 0.62px; display: grid; gap: 14px; }

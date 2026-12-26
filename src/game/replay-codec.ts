@@ -11,7 +11,9 @@
 // aimed and moved). Quantization mirrors the netcode wire format: positions as
 // i16 ×256 (~3.9 mm) over ±128 m, angles as i16 over [-π, π].
 
-import type { Vec3 } from './types';
+import type { AimKind } from './aim-kind';
+import type { CardPayload, Vec3 } from './types';
+import type { HillKill, ShotFacts } from './replay-pick';
 import type { Loadout, Look } from './items/types';
 
 export type ReplayActorKind = 'local' | 'remote' | 'bot';
@@ -25,6 +27,14 @@ export type ReplayActorProfile = {
   nameColor: string;
   team: number | null;
   looks?: Loadout; // v3 (replay v2): the actor's equipped Looks — absent in v1 replays
+  // Only in a live recording (the end-of-match replays); never stored. Kept with
+  // the actor so a player who has left still looks and shoots like themselves.
+  card?: CardPayload;
+  titleText?: string;
+  crosshair?: string; // share-code ('' = the viewer's own)
+  admin?: boolean;
+  verified?: boolean;
+  aim?: AimKind;
 };
 
 export type ReplayPose = {
@@ -45,6 +55,12 @@ export type ReplayKill = {
   headshot: boolean;
   killerName: string;
   victimName: string;
+  // Only in a live recording; never stored.
+  st?: number; // the server's time of the kill (ms): how `vote-start` names it
+  hit?: Vec3; // the victim's feet where the shooter saw and hit them
+  shot?: ShotFacts;
+  streakEnded?: number;
+  hill?: HillKill;
 };
 
 export type ReplayShot = { t: number; origin: Vec3; end: Vec3; killerId: string };

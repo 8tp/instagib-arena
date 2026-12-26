@@ -1,0 +1,17 @@
+/* One look for goals and achievements (Goal.tsx), drawn at 1440 x 810. */
+.jg-row { --h: calc(46 * var(--u)); position: relative; display: flex; align-items: center; min-width: calc(330 * var(--u)); height: var(--h); padding: 0 calc(14 * var(--u)) 0 0; border-radius: var(--k-round); background: rgba(36, 22, 48, 0.62); color: var(--k-cream); font: var(--k-bold) var(--k-label) / 1 var(--k-font); white-space: nowrap; }
+.jg-mark { position: relative; flex: none; width: calc(var(--h) * 1.06); height: 100%; }
+.jg-mark::before { content: ''; position: absolute; left: 50%; top: 50%; width: 42%; height: 46%; border-radius: 3px; background: rgba(251, 240, 220, 0.16); transform: translate(-50%, -50%); }
+.jg-seal { position: absolute; left: 50%; top: 50%; width: calc(var(--h) * 1.02); height: calc(var(--h) * 1.02); margin: calc(var(--h) * -0.51); transform: rotate(-9deg); filter: drop-shadow(0 2px 0 rgba(36, 22, 48, 0.5)); }
+.jg-line { display: flex; flex: 1; align-items: center; gap: calc(14 * var(--u)); transform-origin: 0 50%; }
+.jg-text { opacity: 0.8; transform-origin: 0 50%; }
+.is-done > .jg-line > .jg-text { opacity: 1; color: #fffaf0; }
+.jg-have { margin-left: auto; opacity: 0.8; font-feature-settings: 'tnum'; }
+.jg-pay { margin-left: auto; font-feature-settings: 'tnum'; }
+.jg-have + .jg-pay { margin-left: 0; }
+.jg-bar { position: absolute; left: calc(var(--h) * 1.06); right: calc(14 * var(--u)); bottom: calc(5 * var(--u)); height: calc(4 * var(--u)); border-radius: 2px; background: rgba(36, 22, 48, 0.6); overflow: hidden; }
+.jg-bar > b { display: block; height: 100%; background: var(--k-fill, var(--k-yellow)); transform-origin: 0 50%; }
+
+/* In a match: the kill lines' own strip, under the last of them. */
+.jg-row.is-small { --h: calc(36 * var(--u)); min-width: 0; padding-right: calc(11 * var(--u)); border-radius: calc(4 * var(--u)); background: #352146; font-size: max(13px, calc(18 * var(--u))); }
+.jg-edge { position: absolute; right: calc(36 * var(--u)); top: calc(192 * var(--u)); pointer-events: none; }

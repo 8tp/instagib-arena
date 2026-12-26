@@ -1,0 +1,15 @@
+.e-page { z-index: 20; background: #15101d; isolation: isolate; }
+.e-page > canvas { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 260ms linear; }
+.e-page > canvas.is-on { opacity: 1; }
+.e-page::before { content: ''; position: absolute; z-index: -1; inset: 0; background: linear-gradient(rgba(21, 16, 29, 0.6), transparent 22%, transparent 74%, rgba(21, 16, 29, 0.72)); pointer-events: none; }
+.e-page > .p-none { position: absolute; left: 50%; top: 50%; padding: 0; translate: -50% -50%; justify-items: center; }
+.e-full { margin-left: auto; }
+.e-bar { position: absolute; left: var(--k-edge); right: var(--k-edge); bottom: calc(36 * var(--u)); display: flex; align-items: center; gap: calc(18 * var(--u)); font: var(--k-bold) var(--k-label) / 1 var(--k-font); font-feature-settings: 'tnum'; }
+.e-bar > .k-slider { flex: 1; min-width: 0; }
+.e-go { width: calc(54 * var(--u)); min-width: 44px; justify-content: center; padding: 0; }
+.e-pause { display: block; width: 0.75em; height: 0.95em; border: solid currentColor; border-width: 0 0.24em; }
+.e-page > :is(.k-top, .e-bar) { transition: opacity 180ms linear; }
+.e-page.is-quiet { cursor: none; }
+.e-page.is-quiet:not(:has(:focus-visible)) > :is(.k-top, .e-bar) { opacity: 0; }
+@media (max-width: 700px) { .e-bar { flex-wrap: wrap; } .e-bar > .k-slider { flex-basis: 60%; } }
+.e-page > .k-top > h1 { text-transform: none; font: var(--k-bold) var(--k-group) / 1.1 var(--k-font); letter-spacing: 0; } /* a name, as it is written */

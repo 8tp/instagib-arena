@@ -1,0 +1,21 @@
+.g-page { position: absolute; inset: 0; overflow: hidden; background: rgb(var(--k-shade)); }
+.g-page > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.g-page::before { content: ''; position: absolute; z-index: 1; inset: 0; background: linear-gradient(0deg, rgba(var(--k-shade), 0.88) 4%, rgba(var(--k-shade), 0.6) 26%, rgba(var(--k-shade), 0) 52%); }
+.g-page > div { position: absolute; z-index: 2; left: var(--k-edge); right: var(--k-edge); bottom: calc(44 * var(--u)); display: grid; grid-template-columns: 1fr auto; align-items: end; gap: calc(18 * var(--u)) calc(30 * var(--u)); }
+.g-page h1 { margin: 0; font-size: calc(128 * var(--u)); line-height: 0.9; }
+.g-page p { display: flex; align-items: center; gap: 0.45em; margin: 0; font: var(--k-bold) var(--k-label-l) / 1.1 var(--k-font); }
+.g-page .k-bar { grid-column: 1 / -1; width: 100%; height: max(10px, calc(14 * var(--u))); }
+.g-page .k-bar > b { transition: transform 200ms ease-out; }
+.g-page .g-tip { grid-column: 1 / -1; min-height: 1.3em; font: var(--k-medium) var(--k-label) / 1.3 var(--k-font); }
+.g-page .m-keys { grid-column: 1 / -1; }
+@media (max-width: 700px) and (orientation: portrait) {
+  .g-page > div { grid-template-columns: 1fr; bottom: 30px; gap: 14px; }
+  .g-page h1 { font-size: 54px; }
+}
+
+/* Over the real match. */
+.g-over { position: absolute; inset: 0; z-index: 70; }
+.g-over > .g-page { transition: opacity 420ms ease-in; }
+.g-over > .g-page.is-going { opacity: 0; pointer-events: none; }
+.g-over > .g-page > img { animation: g-in 180ms ease-out both; }
+@keyframes g-in { from { opacity: 0; } }

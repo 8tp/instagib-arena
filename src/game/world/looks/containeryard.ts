@@ -231,6 +231,9 @@ const WEST_INLAYS: Inlay[] = [
   { min: [-7.2, 14, -9.6], max: [-6.95, 14, 9.6], color: YELLOW, hazard: true },
   { min: [-5.8, 14, -9.6], max: [5.8, 14, -9.35], color: YELLOW, hazard: true },
   { min: [-5.8, 14, -2.5], max: [5.8, 14, -2.3], color: YELLOW, hazard: true },
+  // both lips of the speed gap: warehouse roof → south gangway
+  { min: [-33, 7.8, 12.05], max: [-24, 7.8, 12.5], color: YELLOW, hazard: true },
+  { min: [-32, 7.8, 21.5], max: [-27, 7.8, 21.95], color: YELLOW, hazard: true },
   // door aprons: hazard bands in front of the warehouse doors
   { min: [-23.8, 0, -7], max: [-23.2, 0, -2], color: YELLOW, hazard: true },
   { min: [-23.8, 0, 2], max: [-23.2, 0, 7], color: YELLOW, hazard: true },

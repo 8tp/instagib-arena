@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { CustomGunBuild } from './types';
 import {
-  BARREL_Y, GunRig, PAL, Parts, addGrip, cached, chamferBox, cylZ, fxMesh, hull, lathe, motes, mountPad, stations, surfaceMaterial,
-  taperTube, torusZ, twistZ, type Lod, type PartOpts, type TrackerMount, type V3,
+  BARREL_Y, GunRig, PAL, Parts, addGrip, cached, chamferBox, cylZ, fxMesh, hull, lathe, modelBody, motes, mountPad, stations,
+  surfaceMaterial, taperTube, torusZ, twistZ, type GunBody, type Lod, type PartOpts, type V3,
 } from './kit';
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -21,7 +21,7 @@ import {
 // Draws: body (+ crown and gems, vertex-animated) · aura · glints = 3.
 // ─────────────────────────────────────────────────────────────────────────
 
-const Z = { ENAMEL: 1, GOLD: 2, JEWEL: 3, CROWN: 4, CROWN_JEWEL: 5, ORBIT_GEM: 6, CREST: 7 } as const;
+const Z = { ENAMEL: 1, GOLD: 2, JEWEL: 3, CROWN: 4, CROWN_JEWEL: 5, ORBIT_GEM: 6, CREST: 7, BARREL: 8 } as const;
 const CROWN_C: V3 = [0, 0.132, -0.025]; // floats over the crest
 const CROWN_R = 0.036;
 // Tracked module seat: a white-enamel cartouche framed in gold, low on the
@@ -68,7 +68,7 @@ function gem(r: number): THREE.BufferGeometry {
   return hull(pts);
 }
 
-function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount } {
+function* buildBody(lod: Lod): Generator<void, GunBody> {
   const hi = lod === 'high';
   const SEG = hi ? 20 : 8;
   const p = new Parts();
@@ -92,20 +92,25 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
     p.add(chamferBox(0.124, 0.128, 0.014, 0.005), { ...GOLD, at: [0, 0.024, z] });
     if (hi) p.add(chamferBox(0.128, 0.006, 0.006, 0.002), { ...GOLD_LT, at: [0, 0.024, z] });
   }
+  yield;
   for (const sx of [-1, 1]) {
     for (let i = 0; i < (hi ? 3 : 1); i++) p.add(chamferBox(0.006, 0.006, 0.26, 0.002), { ...GOLD_LT, at: [sx * 0.058, 0.064 - i * 0.015, -0.04] });
     fleur(p, [sx * 0.058, 0.004, 0.058], 0.036, GOLD_LT, !hi);
+    yield;
   }
   // Tracked module seat.
   const mount = mountPad(p, { face: MOUNT_FACE, depth: 0.022, pad: { ...ENAMEL, rough: 0.25 }, rim: GOLD_LT, hi });
   // Crest on the back: a gold shield set with a ruby.
   p.add(hull([[-0.024, 0.088, 0.02], [0.024, 0.088, 0.02], [-0.024, 0.088, -0.02], [0.024, 0.088, -0.02], [0, 0.088, -0.05],
     [-0.02, 0.096, 0.016], [0.02, 0.096, 0.016], [-0.02, 0.096, -0.016], [0.02, 0.096, -0.016], [0, 0.096, -0.042]]), { ...GOLD_LT, zone: Z.CREST, flat: true });
+  yield;
   p.add(gem(0.011), { ...RUBY, at: [0, 0.098, -0.01], rot: [-Math.PI / 2, 0, 0] });
   addGrip(p, { grip: { col: 0x3a0a14, rough: 0.6, metal: 0 }, guard: GOLD, hi }); // royal velvet
+  yield;
   // Stock: a gilded sceptre ending in an orb and cross.
   p.add(cylZ(0.016, 0.02, 0.3, SEG), { ...GOLD, at: [0, 0.03, 0.29] });
   for (const z of [0.18, 0.26, 0.34]) p.add(lathe([[0.012, z - 0.01], [0.026, z - 0.004], [0.026, z + 0.004], [0.012, z + 0.01]], SEG), { ...GOLD_LT, at: [0, 0.03, 0] });
+  yield;
   // Lower stock: a gilded filigree arc sweeping from the grip to the butt.
   p.add(taperTube([[0, -0.055, 0.14], [0, -0.085, 0.24], [0, -0.1, 0.33], [0, -0.1, 0.415]], 0.012, 0.009, hi ? 12 : 5, hi ? 7 : 4), GOLD);
   // A balustrade of gold spindles between the sceptre and the arc.
@@ -115,22 +120,28 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
         { ...GOLD_LT, at: [0, 0, z], rot: [-Math.PI / 2, 0, 0] });
     }
   }
+  yield;
   p.add(chamferBox(0.042, 0.17, 0.028, 0.01), { ...ENAMEL, at: [0, -0.03, 0.43] });
   p.add(chamferBox(0.048, 0.176, 0.008, 0.003), { ...GOLD, at: [0, -0.03, 0.447] });
+  yield;
   p.add(new THREE.SphereGeometry(0.03, hi ? 20 : 10, hi ? 14 : 8), { ...GOLD_LT, at: [0, 0.075, 0.43] });
   p.add(chamferBox(0.008, 0.04, 0.008, 0.002), { ...GOLD_LT, at: [0, 0.12, 0.43] });
+  yield;
   p.add(chamferBox(0.026, 0.008, 0.008, 0.002), { ...GOLD_LT, at: [0, 0.126, 0.43] });
   p.add(torusZ(0.031, 0.003, 4, SEG), { ...GOLD, at: [0, 0.075, 0.43], rot: [Math.PI / 2, 0, 0] });
+  yield;
   // Foregrip.
   p.add(stations([[-0.19, 0.068, 0.054, -0.046], [-0.31, 0.06, 0.046, -0.043]], 0.014), ENAMEL);
 
   // Barrel: fluted gold with enamel rings.
   p.add(lathe([[0.03, -0.3], [0.056, -0.3], [0.062, -0.29], [0.062, -0.246], [0.054, -0.236], [0.022, -0.236]], SEG), { ...GOLD, at: [0, BARREL_Y, 0] });
+  yield;
   // Sceptre barrel: gold flutes twisted about a turn down its length.
-  p.add(twistZ(flutedTube(0.03, 0.026, 0.54, hi ? 8 : 6, hi ? 28 : 10).translate(0, 0, -0.56), 12), { ...GOLD, rough: 0.42, at: [0, BARREL_Y, 0], flat: true });
+  p.add(twistZ(flutedTube(0.03, 0.026, 0.54, hi ? 8 : 6, hi ? 28 : 10).translate(0, 0, -0.56), 12), { ...GOLD, rough: 0.42, zone: Z.BARREL, at: [0, BARREL_Y, 0], flat: true });
   for (const z of [-0.36, -0.46, -0.68, -0.78]) {
-    p.add(lathe([[0.028, z - 0.012], [0.038, z - 0.008], [0.038, z + 0.008], [0.028, z + 0.012]], SEG), { ...ENAMEL, at: [0, BARREL_Y, 0] });
+    p.add(lathe([[0.028, z - 0.012], [0.038, z - 0.008], [0.038, z + 0.008], [0.028, z + 0.012]], SEG), { ...ENAMEL, zone: Z.BARREL, at: [0, BARREL_Y, 0] });
   }
+  yield;
   // Emitter: gold bell + three fleur-de-lis prongs.
   p.add(lathe([[0.022, -0.87], [0.042, -0.87], [0.05, -0.855], [0.046, -0.82], [0.03, -0.8]], SEG), { ...GOLD_LT, at: [0, BARREL_Y, 0] });
   for (let i = 0; i < 3; i++) {
@@ -140,6 +151,7 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
     p.add(hull([[-0.004, 0, -0.84], [0.004, 0, -0.84], [-0.003, 0.004, -0.92], [0.003, 0.004, -0.92], [0, 0.012, -0.9]]), { ...GOLD_LT, at, rot, flat: true });
     p.add(hull([[-0.003, 0, -0.86], [0.003, 0, -0.86], [-0.02, 0.016, -0.9], [-0.016, 0.02, -0.885]]), { ...GOLD_LT, at, rot, flat: true });
     p.add(hull([[-0.003, 0, -0.86], [0.003, 0, -0.86], [0.02, 0.016, -0.9], [0.016, 0.02, -0.885]]), { ...GOLD_LT, at, rot, flat: true });
+    yield;
   }
 
   // ── The floating crown over the receiver (zones CROWN / CROWN_JEWEL:
@@ -163,20 +175,24 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
       p.add(hull([[-0.007, 0, 0], [0.007, 0, 0], [0, 0.02, 0], [-0.003, 0.009, 0.002], [0.003, 0.009, 0.002], [-0.003, 0.009, -0.002], [0.003, 0.009, -0.002]]),
         { ...CR, at: [x, cy + 0.007, z], rot, flat: true });
     }
+    yield;
   }
   // Jewels set round the band.
   for (let i = 0; i < (hi ? 8 : 4); i++) {
     const a = (i / (hi ? 8 : 4)) * Math.PI * 2;
     p.add(gem(0.005), { ...(i % 2 ? SAPPHIRE : RUBY), zone: Z.CROWN_JEWEL, at: [cx + Math.cos(a) * (CROWN_R + 0.004), cy, cz + Math.sin(a) * (CROWN_R + 0.004)], rot: [0, -a + Math.PI / 2, 0], scale: [1, 1, 0.7] });
+    yield;
   }
   // Orbiting gems round the barrel.
   const orbit = [RUBY, SAPPHIRE, EMERALD];
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2;
     p.add(gem(0.009), { ...orbit[i], zone: Z.ORBIT_GEM, at: [Math.cos(a) * 0.056, BARREL_Y + Math.sin(a) * 0.056, -0.5 + i * 0.04], rot: [0, Math.PI / 2, a] });
+    yield;
   }
-  return { geo: p.merge(`sovereign-${lod}`), mount };
+  return { geo: yield* p.merge(`sovereign-${lod}`), mount };
 }
+const bodyOf = modelBody('sovereign', buildBody);
 
 const VERT = /* glsl */ `
   float spinUp = exp(-uShot * 2.2) * step(uShot, 3.0);
@@ -206,13 +222,20 @@ const FRAG = /* glsl */ `
     glow += royal * line * (0.04 + 0.2 * uStreak + 0.8 * flare);
   } else if (zone == ${Z.GOLD} || zone == ${Z.CREST}) {
     glow += royal * fres * (0.06 + 0.25 * uStreak + 0.8 * flare);
+  } else if (zone == ${Z.BARREL}) {
+    // The charge meter: the sceptre is near-black when empty and gilds itself
+    // rear to muzzle as the shot comes back.
+    float f = cgFill(vOP.z, -0.29, -0.84);
+    diffuseColor.rgb *= mix(vec3(0.1, 0.07, 0.06), vec3(1.05), f);
+    glow += royal * ((0.35 + 0.35 * fres) * f + 0.25 * uStreak * f + 2.0 * flare);
   } else if (zone == ${Z.CROWN}) {
-    diffuseColor.rgb *= 1.1;
-    glow += royal * (0.12 + 0.35 * fres + 0.25 * fill + 0.8 * uStreak + 2.2 * flare);
+    diffuseColor.rgb *= mix(0.3, 1.1, fill);
+    glow += royal * (0.02 + 0.35 * fres * fill + 0.35 * fill + 0.8 * uStreak + 2.2 * flare);
   } else if (zone == ${Z.JEWEL} || zone == ${Z.CROWN_JEWEL} || zone == ${Z.ORBIT_GEM}) {
     // Facet sparkle: bright where a facet catches the view.
     float spark = pow(1.0 - fres, 24.0) * (0.6 + 0.4 * sin(uTime * 3.0 + vOP.x * 300.0) * (1.0 - uCalm));
-    glow += vColor.rgb * (0.35 + 1.4 * spark + 0.6 * uStreak + 3.0 * flare) + vec3(1.0) * spark * 0.4;
+    if (zone == ${Z.ORBIT_GEM}) spark *= fill;
+    glow += vColor.rgb * (0.05 + 0.35 * fill + 1.4 * spark + 0.6 * uStreak + 3.0 * flare) + vec3(1.0) * spark * 0.4;
   }
 `;
 
@@ -273,7 +296,7 @@ const GLINTS = /* glsl */ `
 export const buildSovereign: CustomGunBuild = ({ lod, finish }) => {
   const rig = new GunRig('sovereign', lod, finish);
   const d = rig.drive;
-  const body = cached(`sovereign-body-${lod}`, () => buildBody(lod));
+  const body = bodyOf(lod);
   rig.trackerMount = body.mount;
   rig.body(body.geo, surfaceMaterial(d, { key: 'sovereign', vert: VERT, frag: FRAG }));
   rig.add(fxMesh(d, auraGeo(), { key: 'sovereign-aura', frag: AURA_FRAG }));

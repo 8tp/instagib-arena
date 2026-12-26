@@ -9,7 +9,13 @@
 
 import * as THREE from 'three';
 import { loadBotModel } from './bots';
-import { buildMapMesh, mapById } from './map';
+import { buildMapMesh, mapById, setMapBuildQuality } from './map';
+import { doorsOf } from './doors/handle';
+import { poolOf } from './water/pool-handle';
+import { loadFlat, skinOf } from './world/flat-load';
+import { fxOnMap, fxStrength } from './fx/from-settings';
+import { playOf, type Play } from '../settings/play';
+import { behindBeams, flatOf, type MapChoice } from './world/flat-sets';
 import { EffectsManager } from './effects';
 import { ReplayPlayer, type ReplaySource } from './replay';
 import { createCamera, createRenderer, createScene } from './renderer';
@@ -32,10 +38,11 @@ export type ReplayViewerState = {
 };
 
 // Mirror the player's own graphics settings so the replay looks like the game.
-export type ReplayViewerOptions = {
+export type ReplayViewerOptions = MapChoice & Partial<Play> & {
   fov?: number;
   resolutionScale?: number;
   lowSpec?: boolean;
+  plainWater?: boolean;
   // The player's audio settings, so the rewatch honours their mix + mute.
   volume?: number;
   sfxVolume?: number;
@@ -76,9 +83,9 @@ export class ReplayViewer {
     private canvas: HTMLCanvasElement,
     private data: ReplayData,
     private onState?: (s: ReplayViewerState) => void,
-    opts: ReplayViewerOptions = {},
+    private opts: ReplayViewerOptions = {},
   ) {
-    this.renderer = createRenderer(canvas);
+    this.renderer = createRenderer(canvas, !opts.lowSpec);
     this.scene = createScene(this.renderer);
     this.camera = createCamera(canvas);
     // Match the player's own FOV + render quality so the rewatch looks like the game.
@@ -87,6 +94,7 @@ export class ReplayViewer {
       this.camera.updateProjectionMatrix();
     }
     this.applyQuality(opts.resolutionScale ?? 1, opts.lowSpec ?? false);
+    setMapBuildQuality(opts.lowSpec ?? false, opts.plainWater);
     if (typeof opts.volume === 'number') this.audio.setVolume(opts.volume);
     if (typeof opts.sfxVolume === 'number') this.audio.setSfxVolume(opts.sfxVolume);
     if (typeof opts.announcerVolume === 'number') this.audio.setAnnouncerVolume(opts.announcerVolume);
@@ -121,7 +129,16 @@ export class ReplayViewer {
       this.audio.resume();
       this.audio.replayBegin(1, 0.25);
     });
-    this.mapMesh = buildMapMesh(arena);
+    const look = flatOf(this.opts);
+    if (look) await loadFlat();
+    if (this.disposed) return;
+    fxStrength(playOf(this.opts));
+    fxOnMap(look);
+    if (behindBeams.light > 0) { // light on light can't be seen
+      this.beamMat.blending = THREE.NormalBlending;
+      this.beamMat.color.setHex(0x1467b0);
+    }
+    this.mapMesh = buildMapMesh(arena, skinOf(look));
     this.scene.add(this.mapMesh);
 
     const botModel = await loadBotModel().catch(() => null);
@@ -143,6 +160,7 @@ export class ReplayViewer {
       scene: this.scene,
       camera: this.camera,
       botModel,
+      map: mapById(this.data.mapId),
       spawnBeam: (o, e) => this.spawnBeam(o, e),
       spawnMuzzleFlash: (at) =>
         this.effects.spawnMuzzleFlash(this.scene, new THREE.Vector3(at.x, at.y, at.z)),
@@ -156,7 +174,6 @@ export class ReplayViewer {
       {
         starId: this.data.localId,
         starName: localName,
-        label: '',
         startT: 0,
         endT: this.endT,
         kills: this.data.kills,
@@ -184,6 +201,7 @@ export class ReplayViewer {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    fxOnMap(null);
     if (this.raf) cancelAnimationFrame(this.raf);
     window.removeEventListener('resize', this.resizeHandler);
     this.player?.dispose();
@@ -216,6 +234,15 @@ export class ReplayViewer {
     // leave a white canvas — advance defensively, then ALWAYS render.
     try {
       this.player?.update(dt);
+      const pool = this.mapMesh && poolOf(this.mapMesh);
+      const doors = this.mapMesh && doorsOf(this.mapMesh);
+      if ((pool || doors) && this.player) {
+        pool?.setClock(this.player.currentT * 1000);
+        this.player.eachActor((id, x, y, z, alive) => {
+          pool?.event({ kind: 'body', id, x, y, z, alive });
+          doors?.body(id, x, y, z, alive);
+        });
+      }
       this.effects.step(dt, this.scene);
       this.stepBeams(dt);
       // Spatial audio follows the replay camera.
@@ -250,6 +277,7 @@ export class ReplayViewer {
   // A short-lived additive cylinder along the rail path (a lightweight stand-in
   // for the live weapon's beam — the viewer doesn't own a Weapon).
   private spawnBeam(origin: Vec3, end: Vec3) {
+    if (this.mapMesh) poolOf(this.mapMesh)?.event({ kind: 'shot', from: origin, to: end });
     const a = new THREE.Vector3(origin.x, origin.y, origin.z);
     const b = new THREE.Vector3(end.x, end.y, end.z);
     const dir = new THREE.Vector3().subVectors(b, a);

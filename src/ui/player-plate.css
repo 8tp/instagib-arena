@@ -1,0 +1,171 @@
+/* The name plate and what goes with it. Everything is in em: one font size on
+   the root scales it (design: 16 in the killcam, 15 in a clip, 19 for a winner).
+
+   One panel, colored by the player's own theme: --hud-bg (its opacity included),
+   --hud-text, --hud-dim, --hud-mark, set by the settings on any element above it.
+   What stands here is only for when there is none: no other panel color in this
+   file or in replay-cards.css. --c is the player's color, a thin edge. */
+.pl,
+.rc-skip {
+  --bg: var(--hud-bg, rgba(12, 12, 14, 0.8));
+  --text: var(--hud-text, #f5f1e8);
+  --dim: var(--hud-dim, #aaa7a2);
+  --mark: var(--hud-mark, #f5f1e8);
+  background-color: var(--bg);
+  color: var(--text);
+  text-shadow: var(--hud-edge, none); /* (theirs, for a panel with next to no color) */
+}
+.pl {
+  position: relative;
+  overflow: hidden;
+  width: max-content;
+  border-radius: 0.3em;
+  background-image: linear-gradient(var(--c), var(--c));
+  background-size: 0.4em 100%;
+  background-repeat: no-repeat;
+  white-space: nowrap;
+}
+.pl-top {
+  display: flex;
+  height: 6.8em;
+}
+.pl-l {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  padding: 0 0 0 1.7em;
+  --cut: var(--bg); /* the holes in a symbol */
+}
+@supports (color: rgb(from red r g b)) {
+  .pl-l { --cut: rgb(from var(--bg) r g b); }
+}
+.pl-l b {
+  font: 400 3.9em/1 var(--k-font-big);
+  padding-top: 0.08em;
+}
+.pl-l .cglyph {
+  width: 2.7em;
+  height: 2.7em;
+}
+.pl-l .k-sym {
+  width: 3.6em;
+  height: 3.6em;
+  --ac: var(--cut);
+}
+.pl-clip {
+  overflow: hidden;
+  display: flex;
+}
+.pl-n {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 1.9em 0 1.5em;
+}
+/* A name never uses the game's own faces or colors: they are the player's. */
+.pl-name {
+  display: flex;
+  align-items: center;
+  gap: 0.2em;
+  font-family: var(--k-font);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: 0;
+}
+/* Its color can't be read on this panel: a thin edge (contrast.ts says which). */
+.pl-name[data-edge] {
+  --o: 0.026em;
+  --n: -0.026em;
+  text-shadow:
+    var(--o) 0 var(--e), var(--n) 0 var(--e), 0 var(--o) var(--e), 0 var(--n) var(--e),
+    var(--o) var(--o) var(--e), var(--n) var(--o) var(--e), var(--o) var(--n) var(--e), var(--n) var(--n) var(--e);
+}
+.pl-name[data-edge='dark'] { --e: #000; }
+.pl-name[data-edge='light'] { --e: #fff; }
+.pl-n i {
+  font: 800 1.7em/1 var(--k-font);
+  margin-top: 0.2em;
+  color: var(--dim);
+}
+.pl-nums {
+  display: flex;
+  gap: 2em;
+  padding: 0 1.9em 1.25em 1.7em;
+  white-space: nowrap;
+  color: var(--dim);
+}
+.pl-nums span {
+  font: 800 1.5em/1 var(--k-font);
+  text-transform: lowercase;
+}
+.pl-nums b {
+  font: 400 1.9em/1 var(--k-font-big);
+  color: var(--text);
+}
+.pl-pins {
+  display: flex;
+  gap: 0.16em;
+}
+.pl-pins .medal {
+  display: block;
+  width: 1em;
+}
+.pl-art {
+  position: absolute;
+  container-type: size;
+  --x: 50%; /* which part of a picture wider than the box is seen */
+  inset: 0;
+  overflow: hidden;
+  background: radial-gradient(70% 110% at 64% 62%, color-mix(in srgb, var(--plain) 78%, #fff), transparent), var(--plain);
+}
+.pl-art > img,
+.pl-rim > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: var(--x) 50%;
+}
+.pl-rim {
+  position: absolute;
+  inset: 0 0 var(--over, 0);
+}
+.pl-art > .pl-rim > img {
+  object-fit: fill;
+}
+/* The same, drawn live. The moving parts take over from their still pictures. */
+.pl-live {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  animation: pl-in 0.35s linear both;
+}
+.pl-art[data-live] > .pl-still,
+.pl-art[data-live] > .pl-rim > .pl-still {
+  animation: pl-out 0.3s linear 0.3s both;
+}
+/* Placed as `object-fit: cover` places the picture. */
+.pl-fit {
+  position: absolute;
+  width: 34em;
+  height: 14.8em;
+  font-size: max(calc(100cqw / 34), calc(100cqh / 14.8));
+  left: calc((100cqw - 34em) * var(--k, 0.5));
+  top: calc((100cqh - 14.8em) * 0.5);
+}
+.pl-lay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+/* What a border draws under a card's face covers the whole card: only its rim here. */
+.pl-ring {
+  --a: calc(100% - var(--rim));
+  clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, var(--rim) var(--rim), var(--a) var(--rim), var(--a) var(--a), var(--rim) var(--a), var(--rim) var(--rim));
+}
+@keyframes pl-in { from { opacity: 0; } }
+@keyframes pl-out { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .pl-live .cs { animation: none !important; }
+}

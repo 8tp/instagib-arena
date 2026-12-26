@@ -1,0 +1,41 @@
+/* The map vote, drawn at 1440x810, over the match that just ended. */
+.v-page { position: absolute; inset: 0; background: linear-gradient(rgba(var(--k-shade), 0.72), rgba(var(--k-shade), 0.56) 40%, rgba(var(--k-shade), 0.72)); }
+.v-page > header { position: absolute; left: var(--k-edge); right: var(--k-edge); top: calc(34 * var(--u)); display: flex; align-items: baseline; justify-content: space-between; }
+.v-page h1, .v-left > b { margin: 0; font-size: var(--k-loud); }
+.v-left { display: flex; align-items: baseline; gap: calc(10 * var(--u)); font: var(--k-bold) var(--k-label-l) / 1 var(--k-font); font-feature-settings: 'tnum'; }
+
+.v-maps { position: absolute; left: var(--k-edge); right: var(--k-edge); top: calc(290 * var(--u)); display: flex; gap: calc(25 * var(--u)); }
+.v-map { position: relative; width: calc((100% - 50 * var(--u)) / 3); flex: none; }
+.k-slab.v-slab { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto 1fr auto; column-gap: calc(12 * var(--u)); row-gap: 0; width: 100%; height: calc(424 * var(--u)); padding: calc(12 * var(--u)) calc(12 * var(--u)) calc(20 * var(--u)); }
+/* After the vote the slabs can't be pressed, but the winner stays as it was. */
+.k-slab.v-slab:disabled { --b: var(--k-plum); --c: var(--k-cream); }
+.k-slab.v-slab.k-you:disabled { --b: var(--k-you); --c: var(--k-ink); }
+.is-match .k-slab.v-slab.k-you:disabled { --c: var(--hud-solid); }
+.v-slab > .k-name { display: contents; }
+.v-slab img { grid-column: 1 / -1; width: 100%; height: calc(286 * var(--u)); object-fit: cover; }
+.v-name { grid-column: 1; align-self: end; padding: 0 calc(6 * var(--u)); font: var(--k-bold) calc(40 * var(--u)) / 1.1 var(--k-font); }
+.v-mode { grid-column: 1; display: flex; align-items: center; gap: calc(12 * var(--u)); margin-top: calc(12 * var(--u)); padding: 0 calc(6 * var(--u)); font: var(--k-bold) calc(24 * var(--u)) / 1.1 var(--k-font); }
+.v-mode .k-sym { width: calc(26 * var(--u)); height: calc(26 * var(--u)); }
+.v-votes { grid-column: 2; grid-row: 2 / span 2; align-self: end; padding-right: calc(4 * var(--u)); font-size: calc(88 * var(--u)); line-height: 0.84; }
+
+.v-heads { position: absolute; left: calc(12 * var(--u)); bottom: 100%; height: 0; }
+.v-head { position: absolute; bottom: 0; left: calc(var(--at) * var(--step)); width: calc(82 * var(--u)); height: calc(96 * var(--u)); display: flex; align-items: flex-end; justify-content: center; transform-origin: 50% 100%; }
+.v-head > img { width: auto; max-width: none; }
+.v-head.is-me { z-index: 1; width: calc(96 * var(--u)); height: calc(126 * var(--u)); left: calc(-8 * var(--u)); }
+
+.is-out { opacity: 0; transform: translateY(calc(60 * var(--u))); transition: opacity 200ms ease-in, transform 200ms ease-in; }
+
+@media (max-width: 700px) and (orientation: portrait) {
+  .v-page > header { top: 22px; }
+  .v-page h1, .v-left > b { font-size: 40px; }
+  .v-maps { flex-direction: column; gap: 62px; top: 146px; }
+  .v-map { width: 100%; }
+  .k-slab.v-slab { grid-template-columns: 38% 1fr auto; grid-template-rows: 1fr 1fr; height: 116px; padding: 8px 12px 8px 8px; }
+  .v-slab img { grid-column: 1; grid-row: 1 / -1; height: 100%; }
+  .v-name { grid-column: 2; font-size: 23px; }
+  .v-mode { grid-column: 2; align-self: start; margin-top: 6px; font-size: 15px; gap: 6px; }
+  .v-mode .k-sym { width: 16px; height: 16px; }
+  .v-votes { grid-column: 3; grid-row: 1 / -1; align-self: center; font-size: 50px; }
+  .v-head { height: 62px; width: 53px; }
+  .v-head.is-me { height: 82px; width: 62px; }
+}

@@ -3,6 +3,7 @@
 // engine decides the routing (HUD / world + reverb / 3D) and pools the voice.
 // Body / splat layers use pink noise (real low-mid energy); crack / hiss /
 // click layers use white noise (real top end).
+import type { HitSound } from '../../settings/play';
 import { glide, perc, rr, vary, type NoiseBank, type Voice } from './core';
 
 /**
@@ -17,11 +18,17 @@ import { glide, perc, rr, vary, type NoiseBank, type Voice } from './core';
  *  5. slug air: a band-passed whoosh sweeping down (local only)
  * `wide` = local first-person shot; `detail` < 1 thins layers for remote (3D)
  * shots, which also keeps their node count low.
+ * `crack` = a recorded crack and shove for your own shot (samples.ts 'rail'). It
+ * takes over the front of the sound, and the tail gets out of the way: the ring
+ * lasted as long as the reload, so in a fight it never stopped.
  */
-export function railShot(v: Voice, bank: NoiseBank, wide: boolean, detail: number) {
+export function railShot(v: Voice, bank: NoiseBank, wide: boolean, detail: number, crack?: { buf: AudioBuffer; gain: number; rate: number }) {
   const t = v.t;
   const out = v.out;
   const full = detail >= 1;
+  const tail = crack ? 0.5 : 1; // length of everything after the crack
+  const ring = crack ? 0.55 : 1; // level of the metallic partials
+  if (crack) v.sample(crack.buf, t, crack.rate).connect(v.gain(crack.gain, out));
 
   // 1. Thump + body.
   {
@@ -50,19 +57,19 @@ export function railShot(v: Voice, bank: NoiseBank, wide: boolean, detail: numbe
     n.connect(hp);
     const g = v.gain(0, out);
     hp.connect(g);
-    perc(g.gain, t, full ? 1.5 : 1.9, 0.0008, 0.085);
+    perc(g.gain, t, crack ? 0.8 : full ? 1.5 : 1.9, 0.0008, 0.085);
     const bp = v.filter('bandpass', 5400, 1.2);
     n.connect(bp);
     const sz = v.gain(0, out);
     bp.connect(sz);
     const szAmp = full ? 1.3 : 1.1;
-    perc(sz.gain, t + 0.003, szAmp, 0.004, full ? 0.6 : 0.3);
+    perc(sz.gain, t + 0.003, szAmp, 0.004, (full ? 0.6 : 0.3) * tail);
     if (full) {
       const buzz = v.osc('square', 96, t, t + 0.65);
       const depth = v.gain(0);
       buzz.connect(depth);
       depth.connect(sz.gain);
-      perc(depth.gain, t + 0.003, szAmp * 0.8, 0.004, 0.52);
+      perc(depth.gain, t + 0.003, szAmp * 0.8, 0.004, 0.52 * tail);
     }
   }
 
@@ -92,13 +99,14 @@ export function railShot(v: Voice, bank: NoiseBank, wide: boolean, detail: numbe
       ? [[1, 0.16, 1.15], [1.0036, 0.16, 1.15], [2.76, 0.07, 0.5], [5.4, 0.03, 0.26], [0.5, 0.08, 0.7]]
       : [[1, 0.17, 0.85], [2.76, 0.05, 0.35]];
     let i = 0;
-    for (const [ratio, amp, decay] of partials) {
+    for (const [ratio, amp, dur] of partials) {
+      const decay = dur * tail;
       const f = base * ratio;
       const o = v.osc('sine', f, t, t + decay + 0.08);
       glide(o.frequency, t, f, f * 0.955, decay);
       const g = v.gain(0);
       o.connect(g);
-      perc(g.gain, t + 0.004, amp, 0.012, decay);
+      perc(g.gain, t + 0.004, amp * ring, 0.012, decay);
       if (wide && i < 2) g.connect(v.pan(i === 0 ? -0.6 : 0.6)).connect(out);
       else g.connect(out);
       i++;
@@ -175,9 +183,42 @@ export function readyCue(v: Voice, bank: NoiseBank) {
  * Hit tick — the Q3-style "tink": a short square blip (bright, pitched, with a
  * 3% downward flick) + its octave + a tiny contact click. Headshot is a higher
  * double tick ("ti-tink"), unmistakably different.
+ * The player can pick another: 'bell' rings softer and longer, 'knock' is short and low.
+ * A headshot is always the double one. All three are as loud (sfx/preview.ts measures it).
  */
-export function hitTick(v: Voice, bank: NoiseBank, headshot: boolean) {
+export function hitTick(v: Voice, bank: NoiseBank, headshot: boolean, kind: HitSound = 'tick') {
   const t = v.t;
+  if (kind === 'bell') {
+    const ring = (at: number, f: number, amp: number) => {
+      for (const [k, a, d] of [[1, 1, 0.3], [2.76, 0.32, 0.14], [5.4, 0.14, 0.06]]) {
+        const o = v.osc('sine', f * k, at, at + d + 0.03);
+        const g = v.gain(0, v.out);
+        o.connect(g);
+        perc(g.gain, at, amp * a, 0.0012, d);
+      }
+    };
+    ring(t, headshot ? 1568 : 1175, headshot ? 0.44 : 0.6);
+    if (headshot) ring(t + 0.06, 2093, 0.38);
+    return;
+  }
+  if (kind === 'knock') {
+    const knock = (at: number, f: number, amp: number) => {
+      const o = v.osc('sine', f, at, at + 0.1);
+      glide(o.frequency, at, f * 1.5, f, 0.025);
+      const g = v.gain(0, v.out);
+      o.connect(g);
+      perc(g.gain, at, amp, 0.0008, 0.07);
+      const n = v.noise(bank.white, at, at + 0.04);
+      const bp = v.filter('bandpass', f * 3.4, 2.2);
+      n.connect(bp);
+      const ng = v.gain(0, v.out);
+      bp.connect(ng);
+      perc(ng.gain, at, amp * 1.3, 0.0004, 0.022);
+    };
+    knock(t, headshot ? 720 : 520, headshot ? 1.1 : 1.25);
+    if (headshot) knock(t + 0.06, 960, 0.95);
+    return;
+  }
   const tick = (at: number, f: number, amp: number) => {
     const o = v.osc('square', f, at, at + 0.11);
     glide(o.frequency, at, f, f * 0.97, 0.07);
@@ -211,9 +252,11 @@ export function hitTick(v: Voice, bank: NoiseBank, headshot: boolean) {
  * chunks. The headshot variant adds a bright skull crack + ping. `detail` < 1
  * (bystander gibs heard in 3D) keeps just the splat, thump and one chunk.
  */
-export function gib(v: Voice, bank: NoiseBank, headshot: boolean, detail: number) {
+export function gib(v: Voice, bank: NoiseBank, headshot: boolean, detail: number, wet?: { buf: AudioBuffer; gain: number; rate: number }) {
   const t = v.t;
   const full = detail >= 1;
+  // The synth is all weight (two thirds of it under 200 Hz); the recorded layer is the splat on top.
+  if (wet) v.sample(wet.buf, t, wet.rate).connect(v.gain(wet.gain, v.out));
   const n = v.noise(bank.pink, t, t + 0.6);
   const lp = v.filter('lowpass', 2600, 1.3);
   glide(lp.frequency, t, 2600, 180, 0.36);

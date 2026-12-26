@@ -8,19 +8,16 @@ GAME ASSETS are licensed SEPARATELY from the code and are NOT covered by the
 AGPL grant. Each asset retains the license under which it was obtained:
 
 ────────────────────────────────────────────────────────────────────────────
-Announcer voices — default "legacy" pack (public/sounds/instagib/)
+Older announcer voices (public/sounds/instagib/), no longer played
   - "Announcer Kill Sounds" by Arkhados — CC-BY-3.0
   - "Classic Killstreak Announcer Voices" by Salatiel — CC-BY-SA-4.0
   Full credits + the CC-BY-SA share-alike note:
   public/sounds/instagib/README.md
 
-Announcer voices — "kuon" pack (public/sounds/instagib/announcer/kuon/)
-  Generated with ElevenLabs text-to-speech. This audio is NOT licensed under
-  the AGPL and is NOT placed under any open license by this repository. It is
-  included for use with the canonical deployment; its use and redistribution
-  are subject to ElevenLabs' terms and the deployer's ElevenLabs license. If
-  you fork this project, remove these files or replace them with audio you are
-  licensed to distribute — the game falls back gracefully when they are absent.
+Recorded effects and announcer packs (sounds/, not in this repository)
+  Their terms are in sounds/CREDITS.txt, next to the clips. They are NOT
+  licensed under the AGPL and may not be handed out as files. The game runs
+  without them: see docs/audio.md.
 ────────────────────────────────────────────────────────────────────────────
 
 If you redistribute Instagib Arena (source or a running service), keep this

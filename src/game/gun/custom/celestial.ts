@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { CustomGunBuild } from './types';
 import {
-  BARREL_Y, GunRig, PAL, Parts, addGrip, cached, chamferBox, cylZ, extrude, hull, lathe, motes, mountPad, stations, strips,
-  surfaceMaterial, torusZ, type Lod, type PartOpts, type TrackerMount, type V3,
+  BARREL_Y, GunRig, PAL, Parts, addGrip, chamferBox, cylZ, extrude, hull, lathe, modelBody, motes, mountPad, stations, strips,
+  surfaceMaterial, torusZ, type GunBody, type Lod, type PartOpts, type V3,
 } from './kit';
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -44,7 +44,7 @@ function crescent(r: number, inner: number, off: number): THREE.Shape {
   return s;
 }
 
-function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount } {
+function* buildBody(lod: Lod): Generator<void, GunBody> {
   const hi = lod === 'high';
   const SEG = hi ? 22 : 8;
   const p = new Parts();
@@ -64,6 +64,7 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
     p.add(chamferBox(0.005, 0.006, 0.36, 0.002), { ...METAL, at: [sx * 0.045, 0.07, -0.05] });
     p.add(chamferBox(0.005, 0.005, 0.34, 0.002), { ...METAL, at: [sx * 0.046, -0.018, -0.05] });
   }
+  yield;
   // Star-metal window frames on the flanks: the nebula reads as a view
   // through the gun, not a paint job.
   for (const sx of [-1, 1]) {
@@ -77,30 +78,38 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
       }
     }
   }
+  yield;
   // Tracked module seat.
   const mount = mountPad(p, { face: MOUNT_FACE, depth: 0.022, pad: DARK, rim: METAL, hi });
   // Stars set into the back (constellation nodes).
   for (const n of NODES) p.add(new THREE.OctahedronGeometry(hi ? 0.0055 : 0.007, 0), { col: 0xffffff, rough: 0.1, metal: 0, zone: Z.STAR, glow: 1, at: n, flat: true });
+  yield;
   addGrip(p, { grip: NEB, guard: METAL, hi });
   // Stock: a sweeping spar + crescent butt.
   p.add(chamferBox(0.026, 0.022, 0.3, 0.008), { ...NEB, at: [0, 0.05, 0.29] });
+  yield;
   p.add(stations([[0.15, 0.026, 0.028, -0.06], [0.4, 0.024, 0.024, -0.09]], 0.008), NEB);
   p.add(extrude(crescent(0.1, 0.085, 0.035), 0.026, 'side', 0.003, hi ? 18 : 8), { ...METAL, at: [0, -0.02, 0.43], rot: [0, 0, 0] });
+  yield;
   // A ringed planet where the capacitor sits.
   p.add(new THREE.SphereGeometry(0.034, hi ? 20 : 10, hi ? 14 : 8), { ...NEB, zone: Z.PLANET, at: [0, 0.01, 0.215] });
   p.add(torusZ(0.052, 0.0025, 4, hi ? 36 : 14), { ...METAL, at: [0, 0.01, 0.215], rot: [1.25, 0.35, 0], scale: [1, 1, 0.35] });
+  yield;
   // An armillary sphere round it: three gimballed star-metal rings (turning).
   const arm: V3[] = [[0, 0, 0], [0, Math.PI / 2, 0], [Math.PI / 2, 0, 0.5]];
   for (let i = 0; i < (hi ? 3 : 2); i++) {
     p.add(torusZ(0.047 + i * 0.003, 0.0018, 4, hi ? 36 : 14), { ...METAL, zone: Z.ARMILLARY, at: PLANET_C, rot: arm[i] });
   }
+  yield;
   // Foregrip.
   p.add(stations([[-0.19, 0.066, 0.052, -0.046], [-0.3, 0.056, 0.044, -0.043]], 0.02), NEB);
 
   // Barrel: a slender nebula column with star-metal bands + orbital rings.
   p.add(lathe([[0.03, -0.3], [0.052, -0.3], [0.058, -0.29], [0.058, -0.246], [0.05, -0.236], [0.022, -0.236]], SEG), { ...METAL, at: [0, BARREL_Y, 0] });
+  yield;
   p.add(cylZ(0.034, 0.028, 0.54, SEG), { ...NEB, at: [0, BARREL_Y, -0.56] });
   for (const z of [-0.36, -0.58, -0.8]) p.add(cylZ(0.036, 0.036, 0.008, SEG), { ...METAL, at: [0, BARREL_Y, z] });
+  yield;
   const orbits: Array<[number, number, number]> = [[-0.44, 0.055, 0.35], [-0.62, 0.062, -0.3]];
   for (const [z, r, tilt] of orbits) p.add(torusZ(r, 0.0018, 4, hi ? 40 : 14), { ...METAL, at: [0, BARREL_Y, z], rot: [tilt, 0, 0] });
   // A compass star round the barrel collar: four long diagonal points and
@@ -114,15 +123,18 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
     p.add(hull([[c * 0.05 - s * w, BARREL_Y + s * 0.05 + c * w, -0.3], [c * 0.05 + s * w, BARREL_Y + s * 0.05 - c * w, -0.3],
       [c * 0.05, BARREL_Y + s * 0.05, -0.286], [c * 0.05, BARREL_Y + s * 0.05, -0.314], [c * len, BARREL_Y + s * len, -0.3]]),
     { ...METAL, zone: Z.CRESCENT, glow: 0.6, flat: true });
+    yield;
   }
   // Moons (orbit the barrel).
   p.add(new THREE.SphereGeometry(0.009, hi ? 12 : 6, hi ? 8 : 4), { col: 0xd8def0, rough: 0.8, metal: 0, zone: Z.MOON, at: [0.058, BARREL_Y, -0.46] });
   p.add(new THREE.SphereGeometry(0.0065, hi ? 10 : 5, hi ? 6 : 4), { col: 0xf0d8c8, rough: 0.8, metal: 0, zone: Z.MOON, at: [-0.064, BARREL_Y, -0.64] });
+  yield;
   // Muzzle: a crescent moon cupping the bore + a star-metal lip.
   p.add(lathe([[0.022, -0.86], [0.036, -0.86], [0.04, -0.85], [0.04, -0.82], [0.03, -0.815]], SEG), { ...DARK, at: [0, BARREL_Y, 0] });
   p.add(extrude(crescent(0.058, 0.05, 0.022), 0.012, 'top', 0.002, hi ? 22 : 10), { ...METAL, zone: Z.CRESCENT, glow: 1, at: [0, BARREL_Y, -0.875], rot: [Math.PI / 2, 0, Math.PI / 2] });
-  return { geo: p.merge(`celestial-${lod}`), mount };
+  return { geo: yield* p.merge(`celestial-${lod}`), mount };
 }
+const bodyOf = modelBody('celestial', buildBody);
 
 const VERT = /* glsl */ `
   if (vZone == ${Z.MOON}) {
@@ -236,7 +248,7 @@ export const buildCelestial: CustomGunBuild = ({ lod, finish }) => {
   const rig = new GunRig('celestial', lod, finish);
   const d = rig.drive;
   const hi = lod === 'high';
-  const body = cached(`celestial-body-${lod}`, () => buildBody(lod));
+  const body = bodyOf(lod);
   rig.trackerMount = body.mount;
   rig.body(body.geo, surfaceMaterial(d, { key: 'celestial', vert: VERT, frag: FRAG, side: THREE.DoubleSide }));
   rig.add(strips(d, { key: 'celestial-lines', count: EDGES.length, segs: 4, path: LINES, core: 2 }));

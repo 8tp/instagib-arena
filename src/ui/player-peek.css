@@ -1,0 +1,77 @@
+/* The small card. 1em = 10 units of a 340 x 148 picture; the robot stands out of
+   its top, the plate hangs off its lower right corner. */
+.pk {
+  position: fixed;
+  z-index: 80;
+  width: 41em;
+  height: 23em;
+  font-size: min(12px, 2.2vw);
+  user-select: none;
+}
+.pk-art {
+  position: absolute;
+  left: 0.6em;
+  top: 4em;
+  width: 34em;
+  height: 14.8em;
+  overflow: hidden;
+  border-radius: 0.3em;
+  box-shadow: 0 0.4em 1.2em rgba(0, 0, 0, 0.45);
+  animation: pk-in 0.14s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+.pk .pl-pins {
+  position: absolute;
+  right: 0.35em;
+  top: 0.35em;
+  font-size: 4em;
+}
+.pk-body {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 17em;
+  height: 18.8em;
+  overflow: hidden;
+  border-radius: 0 0 0 0.3em;
+}
+.pk-body canvas {
+  position: absolute;
+  left: 0.2em;
+  bottom: 0;
+  height: 100%;
+  width: auto;
+  animation: pk-up 0.16s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+.pk .pl {
+  position: absolute;
+  right: 0;
+  bottom: 0.4em;
+  font-size: 0.98em;
+  animation: pk-in 0.14s cubic-bezier(0.2, 0.8, 0.3, 1) 0.05s both;
+}
+.pk .pk-report {
+  position: absolute;
+  left: 1.5%; /* (its own letters are bigger: no em) */
+  top: 86.5%;
+  animation: pk-fade 0.14s 0.1s both;
+}
+@keyframes pk-in { from { opacity: 0; transform: translateY(0.8em); } }
+@keyframes pk-up { from { transform: translateY(102%); } }
+@keyframes pk-fade { from { opacity: 0; } }
+.pk[data-calm] :is(.pk-art, .pk-body canvas, .pl) {
+  animation-name: pk-fade;
+  animation-duration: 0.1s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pk :is(.pk-art, .pk-body canvas, .pl) {
+    animation-name: pk-fade;
+    animation-duration: 0.1s;
+  }
+}
+[data-player] {
+  cursor: pointer;
+}
+[data-player]:focus-visible {
+  outline: 2px solid #fbf0dc;
+  outline-offset: -2px;
+}

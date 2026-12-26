@@ -1,0 +1,418 @@
+/* Motion for the drawn card scenes (scenes.ts). Transform and opacity only. The
+   place each layer has without its animation is the still picture. */
+.cs {
+  position: absolute;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+}
+.cs > img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+}
+/* Off screen, reduced motion or the lowest graphics: the still picture. */
+.pc-still .cs {
+  animation: none !important;
+}
+
+/* Tide */
+.tide-3 { animation: tide-in 9s ease-in-out infinite; }
+.tide-2 { animation: tide-in 9s ease-in-out -0.35s infinite; --far: -9%; }
+.tide-1 { animation: tide-in 9s ease-in-out -0.7s infinite; --far: -17%; }
+.tide-wet { opacity: 0.55; animation: tide-wet 9s ease-in-out -0.7s infinite; }
+@keyframes tide-in {
+  0%, 100% { transform: translateX(3%); }
+  42%, 50% { transform: translateX(var(--far, -4%)); }
+}
+@keyframes tide-wet {
+  0% { opacity: 0.5; }
+  42% { opacity: 1; }
+  62% { opacity: 1; }
+  100% { opacity: 0.5; }
+}
+
+/* Cracked tile */
+.kiln-hit { opacity: 0; animation: kiln-hit 8s linear infinite; }
+.kiln-crack { opacity: 0; animation: kiln-crack 8s linear infinite; }
+.kiln-gold { opacity: 1; animation: kiln-gold 8s linear infinite; }
+.kiln-s { animation: kiln-shard 8s cubic-bezier(0.3, 0, 0.2, 1) infinite; }
+.kiln-s0 { --x: 2%; --y: -7%; --r: 2deg; }
+.kiln-s1 { --x: 8%; --y: -7%; --r: -3deg; }
+.kiln-s2 { --x: 10%; --y: -1%; --r: 4deg; }
+.kiln-s3 { --x: 7%; --y: 7%; --r: -3deg; }
+.kiln-s4 { --x: 2%; --y: 14%; --r: 6deg; }
+.kiln-s5 { --x: -4%; --y: 10%; --r: -4deg; }
+.kiln-s6 { --x: -8%; --y: 4%; --r: 3deg; }
+.kiln-s7 { --x: -7%; --y: -5%; --r: -2deg; }
+@keyframes kiln-hit {
+  0%, 11.9% { opacity: 0; transform: scale(0.3); }
+  12% { opacity: 1; transform: scale(0.6); }
+  15% { opacity: 0; transform: scale(1.25); }
+  100% { opacity: 0; }
+}
+@keyframes kiln-crack {
+  0%, 11.9% { opacity: 0; }
+  12%, 18% { opacity: 1; }
+  19%, 100% { opacity: 0; }
+}
+@keyframes kiln-shard {
+  0%, 18% { transform: none; }
+  21% { transform: translate(var(--x), var(--y)) rotate(var(--r)); }
+  46% { transform: translate(calc(var(--x) * 1.15), calc(var(--y) * 1.25)) rotate(calc(var(--r) * 1.3)); }
+  58%, 100% { transform: none; }
+}
+@keyframes kiln-gold {
+  0%, 5% { opacity: 0; }
+  57% { opacity: 0; }
+  60%, 86% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* Radar */
+.radar-scope { border-radius: 50%; overflow: hidden; }
+.radar-sweep {
+  inset: 0;
+  background: conic-gradient(from 0deg, rgba(110, 255, 160, 0) 0 68%, rgba(110, 255, 160, 0.1) 80%, rgba(140, 255, 180, 0.62) 99.4%, #dfffe9 99.8%, rgba(110, 255, 160, 0) 100%);
+  transform: rotate(75deg);
+  animation: radar-turn 4s linear infinite;
+}
+@keyframes radar-turn {
+  from { transform: rotate(0); }
+  to { transform: rotate(360deg); }
+}
+.radar-blip { opacity: 0.8; animation: radar-blip 4s linear infinite; }
+.rb1 { animation-delay: -3.38s; }
+.rb2 { animation-delay: -1.17s; }
+.rb3 { animation-delay: -2.22s; }
+@keyframes radar-blip {
+  0% { opacity: 1; transform: scale(1.35); }
+  12% { transform: scale(1); }
+  75%, 100% { opacity: 0.08; }
+}
+
+/* Angle grinder */
+.grind-glow { animation: grind-glow 0.37s steps(1) infinite; }
+@keyframes grind-glow {
+  0% { opacity: 0.85; }
+  25% { opacity: 1; }
+  50% { opacity: 0.72; }
+  75% { opacity: 0.93; }
+}
+.grind-wheel { animation: grind-spin 0.42s linear infinite; }
+@keyframes grind-spin {
+  to { transform: rotate(-360deg); }
+}
+.grind-s { transform-origin: 74% 58%; animation: grind-spray 0.6s linear infinite; }
+.grind-s2 { animation-delay: -0.2s; }
+.grind-s3 { animation-delay: -0.4s; }
+@keyframes grind-spray {
+  0% { transform: scale(0.35); opacity: 0; }
+  12% { opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: scale(1.3) translateY(4%); opacity: 0; }
+}
+.grind-hot { animation: grind-glow 0.21s steps(1) infinite reverse; }
+
+/* Blueprint */
+.blue-plan { transform-origin: 50% 40%; animation: blue-drift 38s ease-in-out infinite alternate; }
+@keyframes blue-drift {
+  from { transform: translate(6%, 7%) rotate(-3deg); }
+  to { transform: translate(-13%, -9%) rotate(3deg); }
+}
+.blue-shot { transform-origin: 0 50%; transform: rotate(-17deg); opacity: 0.9; animation: blue-shot 7s linear infinite; }
+@keyframes blue-shot {
+  0%, 30% { transform: rotate(-17deg) scaleX(0); opacity: 1; }
+  33% { transform: rotate(-17deg) scaleX(1); opacity: 1; }
+  52% { transform: rotate(-17deg) scaleX(1); opacity: 0; }
+  100% { transform: rotate(-17deg) scaleX(1); opacity: 0; }
+}
+
+/* Wet visor */
+.visor-street { animation: visor-sway 11s ease-in-out infinite alternate; }
+@keyframes visor-sway {
+  from { transform: translateX(-2%); }
+  to { transform: translateX(2%); }
+}
+.visor-run { transform: translateY(24%); animation: visor-run 7s cubic-bezier(0.5, 0, 0.7, 1) infinite; }
+.vr1 { animation-duration: 6.3s; animation-delay: -1s; }
+.vr2 { animation-duration: 8.7s; animation-delay: -5.2s; }
+.vr3 { animation-duration: 5.1s; animation-delay: -3.3s; }
+.vr4 { animation-duration: 9.4s; animation-delay: -7.1s; }
+.vr5 { animation-duration: 7.2s; animation-delay: -4.4s; }
+@keyframes visor-run {
+  0% { transform: translateY(-95%); opacity: 0; }
+  6% { opacity: 1; }
+  28% { transform: translateY(-30%); }
+  46% { transform: translateY(-24%); }
+  58% { transform: translateY(32%); }
+  70% { transform: translateY(38%); opacity: 1; }
+  92%, 100% { transform: translateY(190%); opacity: 1; }
+}
+
+/* Rail shot */
+.rail-lit { opacity: 0.5; animation: rail-lit 3.6s linear infinite; }
+.rail-beam { opacity: 0.85; animation: rail-beam 3.6s linear infinite; }
+.rail-glint { transform: scale(0.6); animation: rail-glint 3.6s linear infinite; }
+.rail-ring { transform: scale(0.42); animation: rail-ring 3.6s cubic-bezier(0.6, 0, 0.9, 0.5) infinite; }
+.rail-r1 { transform: scale(0.16); }
+.rail-r2 { transform: scale(0.42) rotate(40deg); animation-delay: 0.14s; }
+.rail-r3 { transform: scale(0.95) rotate(80deg); animation-delay: 0.28s; }
+@keyframes rail-lit {
+  0%, 29% { opacity: 0; }
+  30% { opacity: 1; }
+  52%, 100% { opacity: 0; }
+}
+@keyframes rail-beam {
+  0%, 29.9% { opacity: 0; }
+  30%, 32% { opacity: 1; }
+  44%, 100% { opacity: 0; }
+}
+@keyframes rail-glint {
+  0%, 22% { transform: scale(0); }
+  29% { transform: scale(0.35) rotate(20deg); }
+  30% { transform: scale(1.3) rotate(45deg); }
+  40%, 100% { transform: scale(0) rotate(90deg); }
+}
+@keyframes rail-ring {
+  0%, 30% { transform: scale(0.03); opacity: 0; }
+  31% { opacity: 1; }
+  52% { transform: scale(3.6) rotate(200deg); opacity: 0.9; }
+  54%, 100% { transform: scale(3.8) rotate(210deg); opacity: 0; }
+}
+
+/* Slag */
+.slag-flow { animation: slag-flow 40s linear infinite; }
+.slag-f2 { animation-duration: 27s; }
+.slag-f3 { animation-duration: 17s; }
+@keyframes slag-flow {
+  from { transform: translateX(-50%); }
+  to { transform: translateX(0); }
+}
+.slag-stream { transform-origin: 50% 0; animation: slag-stream 0.9s ease-in-out infinite alternate; }
+@keyframes slag-stream {
+  from { transform: scaleX(0.82); }
+  to { transform: scaleX(1.18); }
+}
+.slag-glow { animation: slag-glow 1.7s ease-in-out infinite alternate; }
+@keyframes slag-glow {
+  from { opacity: 0.6; }
+  to { opacity: 1; }
+}
+.slag-pop { opacity: 0; animation: slag-pop 1.6s cubic-bezier(0.2, 0.7, 0.5, 1) infinite; }
+.slag-p0 { --x: -420%; --y: -330%; }
+.slag-p1 { --x: 260%; --y: -430%; animation-delay: -0.55s; }
+.slag-p2 { --x: -180%; --y: -520%; animation-delay: -0.95s; }
+.slag-p3 { --x: 460%; --y: -260%; animation-delay: -1.3s; }
+@keyframes slag-pop {
+  0% { transform: none; opacity: 1; }
+  45% { transform: translate(calc(var(--x) * 0.6), var(--y)); opacity: 1; }
+  85%, 100% { transform: translate(var(--x), 120%) scale(0.5); opacity: 0; }
+}
+
+/* Departures */
+.flap-cell { overflow: hidden; border-radius: 0.1em; }
+.flap-strip { animation: flap 16s infinite; }
+@keyframes flap {
+  0%, 22% { transform: translateY(0); animation-timing-function: cubic-bezier(0.6, 0, 0.3, 1.25); }
+  23.4%, 47% { transform: translateY(-20%); animation-timing-function: cubic-bezier(0.6, 0, 0.3, 1.25); }
+  48.4%, 72% { transform: translateY(-40%); animation-timing-function: cubic-bezier(0.6, 0, 0.3, 1.25); }
+  73.4%, 97% { transform: translateY(-60%); animation-timing-function: cubic-bezier(0.6, 0, 0.3, 1.25); }
+  98.4%, 100% { transform: translateY(-80%); }
+}
+.flap-d1 { animation-delay: 0.07s; }
+.flap-d2 { animation-delay: 0.31s; }
+.flap-d3 { animation-delay: 0.13s; }
+.flap-d4 { animation-delay: 0.42s; }
+.flap-d5 { animation-delay: 0.22s; }
+.flap-d6 { animation-delay: 0.05s; }
+.flap-d7 { animation-delay: 0.36s; }
+.flap-d8 { animation-delay: 0.18s; }
+.flap-d9 { animation-delay: 0.27s; }
+.flap-d10 { animation-delay: 0.1s; }
+.flap-d11 { animation-delay: 0.48s; }
+
+/* Papercut */
+.paper-sun { animation: paper-turn 80s linear infinite; }
+@keyframes paper-turn {
+  to { transform: rotate(360deg); }
+}
+.paper-birds { animation: paper-birds 26s linear infinite; }
+@keyframes paper-birds {
+  0% { transform: translate(-260%, 40%); }
+  50% { transform: translate(0, -10%); }
+  100% { transform: translate(330%, 30%); }
+}
+.paper-h1 { animation: paper-sway 13s ease-in-out infinite alternate; --d: 1%; }
+.paper-h2 { animation: paper-sway 13s ease-in-out infinite alternate; --d: 2.1%; }
+.paper-h3 { animation: paper-sway 13s ease-in-out infinite alternate; --d: 3.4%; }
+.paper-h4 { animation: paper-sway 13s ease-in-out infinite alternate; --d: 5%; }
+@keyframes paper-sway {
+  from { transform: translateX(calc(var(--d) * -1)); }
+  to { transform: translateX(var(--d)); }
+}
+
+/* Koi */
+.koi-tail { transform-origin: 100% 50%; animation: koi-tail 0.9s ease-in-out infinite alternate; }
+@keyframes koi-tail {
+  from { transform: rotate(-17deg); }
+  to { transform: rotate(17deg); }
+}
+.koi-1 { transform: rotate(-14deg); animation: koi-1 23s linear infinite; }
+.koi-2 { transform: rotate(168deg); animation: koi-2 31s linear infinite; }
+.koi-3 { transform: rotate(-32deg); animation: koi-3 27s linear infinite; }
+.koi-2 .koi-tail { animation-duration: 1.2s; }
+@keyframes koi-1 {
+  0% { transform: translate(-330%, 90%) rotate(-10deg); }
+  25% { transform: translate(-140%, 20%) rotate(-20deg); }
+  50% { transform: translate(20%, -50%) rotate(-4deg); }
+  70% { transform: translate(130%, -10%) rotate(24deg); }
+  100% { transform: translate(330%, 210%) rotate(38deg); }
+}
+@keyframes koi-2 {
+  0% { transform: translate(170%, -210%) rotate(140deg); }
+  30% { transform: translate(40%, -70%) rotate(152deg); }
+  55% { transform: translate(-90%, 10%) rotate(176deg); }
+  80% { transform: translate(-250%, -30%) rotate(196deg); }
+  100% { transform: translate(-460%, -160%) rotate(204deg); }
+}
+@keyframes koi-3 {
+  0% { transform: translate(-60%, 360%) rotate(-74deg); }
+  30% { transform: translate(40%, 60%) rotate(-52deg); }
+  60% { transform: translate(210%, -90%) rotate(-28deg); }
+  100% { transform: translate(560%, -260%) rotate(-12deg); }
+}
+.koi-ring { opacity: 0.5; animation: koi-ring 6s ease-out infinite; }
+@keyframes koi-ring {
+  0%, 40% { transform: scale(0.1); opacity: 0; }
+  44% { opacity: 0.9; }
+  90%, 100% { transform: scale(1.7); opacity: 0; }
+}
+.koi-light { animation: koi-light 14s ease-in-out infinite alternate; }
+@keyframes koi-light {
+  from { transform: translate(-3%, 2%) scale(1); }
+  to { transform: translate(3%, -3%) scale(1.08); }
+}
+.koi-pad { animation: koi-pad 9s ease-in-out infinite alternate; }
+.kp2 { animation-duration: 12s; animation-delay: -4s; }
+.kp3 { animation-duration: 10s; animation-delay: -7s; }
+@keyframes koi-pad {
+  from { transform: rotate(-3deg); }
+  to { transform: translate(2%, 3%) rotate(4deg); }
+}
+
+/* Clockwork: 28, 16, 12 and 20 teeth, so the speeds follow the teeth */
+.gear { animation: gear-cw 28s linear infinite; }
+.g-b { animation: gear-ccw 16s linear infinite; --o: 7deg; }
+.g-c { animation: gear-ccw 12s linear infinite; --o: 13deg; }
+.g-d { animation: gear-cw 20s linear infinite; --o: 5deg; }
+@keyframes gear-cw {
+  from { transform: rotate(var(--o, 0deg)); }
+  to { transform: rotate(calc(var(--o, 0deg) + 360deg)); }
+}
+@keyframes gear-ccw {
+  from { transform: rotate(var(--o, 0deg)); }
+  to { transform: rotate(calc(var(--o, 0deg) - 360deg)); }
+}
+.g-b { transform: rotate(7deg); }
+.g-c { transform: rotate(13deg); }
+.g-d { transform: rotate(5deg); }
+.clock-hand { transform-origin: 50% 79%; transform: rotate(40deg); animation: clock-hand 60s steps(60) infinite; }
+@keyframes clock-hand {
+  from { transform: rotate(40deg); }
+  to { transform: rotate(400deg); }
+}
+
+/* Lighthouse: the beam passes left, straight at you, then right */
+.light-beam { transform-origin: 78.8% 21.6%; }
+.light-b1 { transform: scaleX(1); opacity: 0.8; animation: light-l 8s linear infinite; }
+.light-b2 { opacity: 0; animation: light-r 8s linear infinite; }
+@keyframes light-l {
+  0% { transform: scaleX(0); opacity: 0; }
+  4% { opacity: 0.35; }
+  25% { transform: scaleX(1); opacity: 0.6; }
+  46% { opacity: 1; }
+  50% { transform: scaleX(0); opacity: 1; }
+  50.1%, 100% { transform: scaleX(0); opacity: 0; }
+}
+@keyframes light-r {
+  0%, 49.9% { transform: scaleX(0); opacity: 0; }
+  50% { transform: scaleX(0); opacity: 1; }
+  75% { transform: scaleX(1); opacity: 0.6; }
+  96% { opacity: 0.35; }
+  100% { transform: scaleX(0); opacity: 0; }
+}
+.light-flare { opacity: 0.55; animation: light-flare 8s linear infinite; }
+@keyframes light-flare {
+  0%, 38% { transform: scale(0.35); opacity: 0.5; }
+  50% { transform: scale(1.25); opacity: 1; }
+  62%, 100% { transform: scale(0.35); opacity: 0.5; }
+}
+.light-cloud { animation: light-cloud 60s linear infinite alternate; }
+@keyframes light-cloud {
+  from { transform: translateX(-6%); }
+  to { transform: translateX(6%); }
+}
+.light-sea { animation: light-sea 18s linear infinite; }
+.light-s2 { animation-duration: 11s; }
+@keyframes light-sea {
+  from { transform: translateX(-50%); }
+  to { transform: translateX(0); }
+}
+
+/* Arcade: everything moves in whole pixels */
+.cab-scroll { animation: cab-scroll 34s steps(170) infinite; }
+.cab-ground { animation-duration: 8.5s; }
+@keyframes cab-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.cab-top { animation: cab-bob 0.36s steps(1) infinite; }
+@keyframes cab-bob {
+  50% { transform: translateY(-7%); }
+}
+.cab-l2 { opacity: 0; }
+.cab-l1 { animation: cab-leg 0.36s steps(1) infinite; }
+.cab-l2 { animation: cab-leg 0.36s steps(1) -0.18s infinite; }
+@keyframes cab-leg {
+  0% { opacity: 1; }
+  50% { opacity: 0; }
+}
+.cab-shot { transform-origin: 0 50%; opacity: 0; animation: cab-shot 3.4s steps(1) infinite; }
+@keyframes cab-shot {
+  0%, 58% { opacity: 0; }
+  59%, 63% { opacity: 1; }
+  64%, 100% { opacity: 0; }
+}
+.cab-bug { animation: cab-bug 3.4s steps(17) infinite; }
+@keyframes cab-bug {
+  0% { transform: translate(190%, -120%); opacity: 1; }
+  30% { transform: translate(80%, 30%); }
+  58% { transform: translate(0, 0); opacity: 1; }
+  60%, 100% { transform: translate(0, 0); opacity: 0; }
+}
+.cab-pop { opacity: 0; animation: cab-pop 3.4s steps(1) infinite; }
+@keyframes cab-pop {
+  0%, 59% { opacity: 0; }
+  60% { opacity: 1; transform: scale(0.6); }
+  65% { opacity: 1; transform: scale(1.2); }
+  71%, 100% { opacity: 0; }
+}
+
+/* Stained glass: a cloud passes, then the sun */
+.glass-lit { opacity: 0.65; animation: glass-lit 11s ease-in-out infinite alternate; }
+.glass-g1 { opacity: 0.35; animation-delay: -3.7s; }
+.glass-g2 { opacity: 0.8; animation-delay: -7.4s; }
+@keyframes glass-lit {
+  0% { opacity: 0.05; }
+  50% { opacity: 0.55; }
+  100% { opacity: 1; }
+}
+.glass-ray { transform: rotate(24deg); animation: glass-ray 17s ease-in-out infinite alternate; }
+@keyframes glass-ray {
+  from { transform: translateX(-70%) rotate(24deg); }
+  to { transform: translateX(120%) rotate(24deg); }
+}

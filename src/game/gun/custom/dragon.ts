@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { CustomGunBuild } from './types';
 import {
-  BARREL_Y, GunRig, PAL, Parts, addGrip, cached, extrude, fxMesh, hull, lathe, motes, mountPad, stations, surfaceMaterial,
-  taperTube, tube, type Lod, type PartOpts, type TrackerMount, type V3,
+  BARREL_Y, GunRig, PAL, Parts, addGrip, cached, extrude, fxMesh, hull, lathe, modelBody, motes, mountPad, stations,
+  surfaceMaterial, taperTube, tube, type GunBody, type Lod, type PartOpts, type V3,
 } from './kit';
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -50,7 +50,7 @@ function spike(len: number, base: number, lean: number): THREE.BufferGeometry {
   ]);
 }
 
-function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount } {
+function* buildBody(lod: Lod): Generator<void, GunBody> {
   const hi = lod === 'high';
   const SEG = hi ? 14 : 7;
   const p = new Parts();
@@ -75,6 +75,7 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
     const y = onBarrel ? BARREL_Y + 0.05 : 0.082;
     const len = (onBarrel ? 0.034 : 0.05) * (1 - 0.3 * Math.abs(t - 0.3));
     p.add(spike(len, 0.02, 0.035), { ...BONE_P, at: [0, y, z], flat: true });
+    yield;
   }
   // Folded wings along the upper flanks: leathery membrane (ember-veined)
   // on bone fingers, a hooked thumb-claw at the wrist.
@@ -85,31 +86,38 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
     for (const [u, v] of TIPS) {
       p.add(taperTube([w, [sx * 0.068, (w[1] + v) / 2 + 0.008, -(WRIST[0] + u) / 2], [sx * 0.066, v, -u]], 0.0068, 0.0022, hi ? 8 : 3, hi ? 5 : 3), BONE_P);
     }
+    yield;
     // Arm (shoulder → wrist) and the thumb claw hooking forward.
     p.add(taperTube([[sx * 0.05, 0.05, -0.19], [sx * 0.064, 0.07, -0.14], w], 0.009, 0.007, hi ? 6 : 3, hi ? 6 : 3), BONE_P);
     p.add(taperTube([w, [sx * 0.07, 0.088, -0.125], [sx * 0.066, 0.09, -0.145]], 0.005, 0.0012, hi ? 6 : 3, hi ? 5 : 3), { ...BONE_P, col: 0x6b5a45 });
+    yield;
   }
   // Tracked module seat.
   const mount = mountPad(p, { face: MOUNT_FACE, depth: 0.022, pad: { pal: PAL.METAL, rough: 0.45, metal: 0.85, zone: Z.IRON }, rim: BONE_P, hi });
   addGrip(p, { grip: LEATHER, guard: { ...BONE_P }, hi });
+  yield;
   // Bone stock: a tail — curved spine ending in a spade.
   p.add(tube([[0, 0.045, 0.13], [0, 0.04, 0.24], [0, 0.0, 0.34], [0, -0.05, 0.42]], 0.017, hi ? 12 : 6, hi ? 7 : 5), BONE_P);
   p.add(tube([[0, -0.05, 0.14], [0, -0.07, 0.28], [0, -0.09, 0.4]], 0.014, hi ? 8 : 4, hi ? 6 : 4), BONE_P);
+  yield;
   if (hi) {
     for (let i = 0; i < 4; i++) {
       const t = 0.18 + i * 0.065;
       p.add(spike(0.016 - i * 0.002, 0.01, 0.016), { ...BONE_P, at: [0, 0.058 - i * i * 0.006, t], rot: [0.25 + i * 0.12, 0, 0], flat: true });
     }
   }
+  yield;
   p.add(hull([[0, 0.08, 0.41], [0, -0.13, 0.41], [-0.022, -0.02, 0.44], [0.022, -0.02, 0.44], [0, -0.03, 0.47], [-0.02, -0.06, 0.4], [0.02, -0.06, 0.4]]), { ...BONE_P, flat: true });
   // Rear capacitor → a scaled egg in the tail cage.
   p.add(new THREE.SphereGeometry(0.036, hi ? 14 : 8, hi ? 10 : 6).scale(1, 1, 1.5), { ...SCALE, at: [0, 0.008, 0.22] });
+  yield;
 
   // Foregrip: scaled belly plate.
   p.add(stations([[-0.19, 0.07, 0.056, -0.046], [-0.33, 0.06, 0.046, -0.043]], 0.016), SCALE);
 
   // Barrel: vertebrae on a molten core, caged in ribs.
   p.add(lathe([[0.012, -0.83], [0.018, -0.83], [0.018, -0.25], [0.012, -0.25]], hi ? 10 : 6), { col: 0x1a0a04, rough: 0.3, metal: 0, zone: Z.CORE, glow: 1, at: [0, BARREL_Y, 0] });
+  yield;
   const verts = hi ? 7 : 5;
   for (let i = 0; i < verts; i++) {
     const z = -0.28 - i * (0.5 / (verts - 1));
@@ -118,6 +126,7 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
       // Transverse processes.
       for (const sx of [-1, 1]) p.add(spike(0.022, 0.012, 0.012), { ...BONE_P, at: [sx * 0.04, BARREL_Y, z], rot: [0, 0, -sx * Math.PI / 2], flat: true });
     }
+    yield;
   }
   // Ribs: arcs from the top down each side of the column.
   const ribs = hi ? 4 : 2;
@@ -131,6 +140,7 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
       }
       p.add(tube(pts, 0.0055, hi ? 10 : 5, hi ? 5 : 3), BONE_P);
     }
+    yield;
   }
   // ── Skull at the muzzle ──
   // Cranium + upper jaw (snout).
@@ -145,6 +155,7 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
     [-0.04, BARREL_Y - 0.03, -0.77], [0.04, BARREL_Y - 0.03, -0.77], [-0.036, BARREL_Y - 0.05, -0.78], [0.036, BARREL_Y - 0.05, -0.78],
     [-0.018, BARREL_Y - 0.036, -0.925], [0.018, BARREL_Y - 0.036, -0.925], [-0.014, BARREL_Y - 0.05, -0.915], [0.014, BARREL_Y - 0.05, -0.915],
   ]), { ...BONE_P, flat: true });
+  yield;
   // Teeth: fangs down from the upper jaw and up from the lower.
   const teeth = hi ? 4 : 2;
   for (const sx of [-1, 1]) {
@@ -157,6 +168,7 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
       p.add(hull([[sx * w - 0.004, 0, z - 0.004], [sx * w + 0.004, 0, z - 0.004], [sx * w, 0, z + 0.005], [sx * w * 0.9, 0.014, z]]),
         { col: 0xf2ead8, rough: 0.3, metal: 0, zone: Z.TOOTH, at: [0, BARREL_Y - 0.03, 0], flat: true });
     }
+    yield;
   }
   // Eyes (glowing) under heavy brow ridges; great horns sweeping back and
   // out from the crown; a fan of cheek frills behind the jaw; a nasal horn.
@@ -174,10 +186,12 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
     } else {
       p.add(spike(0.03, 0.01, 0.03), { ...BONE_P, at: [sx * 0.044, BY + 0.02, -0.79], rot: [0, 0, -sx * 1.2], flat: true });
     }
+    yield;
   }
   p.add(spike(0.022, 0.012, -0.012), { ...HORN, at: [0, BY + 0.048, -0.895], rot: [-0.5, 0, 0], flat: true });
-  return { geo: p.merge(`dragon-${lod}`), mount };
+  return { geo: yield* p.merge(`dragon-${lod}`), mount };
 }
+const bodyOf = modelBody('dragon', buildBody);
 
 const FRAG = /* glsl */ `
   float fill = clamp((uCharge - 0.1) / 0.88, 0.0, 1.0);
@@ -316,7 +330,7 @@ const BREATH_FRAG = /* glsl */ `
 export const buildDragon: CustomGunBuild = ({ lod, finish }) => {
   const rig = new GunRig('dragon', lod, finish);
   const d = rig.drive;
-  const body = cached(`dragon-body-${lod}`, () => buildBody(lod));
+  const body = bodyOf(lod);
   rig.trackerMount = body.mount;
   rig.body(body.geo, surfaceMaterial(d, { key: 'dragon', frag: FRAG }));
   rig.add(motes(d, { key: 'dragon', count: lod === 'high' ? 80 : 26, motion: EMBERS, soft: 5 }));

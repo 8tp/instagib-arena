@@ -1,26 +1,27 @@
 // Hand-rolled SVG charts for the admin console (no charting dependency).
 // Rendered at the container's real pixel width (ResizeObserver) so text never
-// scales. Marks follow one spec: 2px lines, ≤ 24px columns with a 4px rounded
-// cap and a 2px surface gap between stacked segments, hairline recessive grid,
-// a crosshair + tooltip on hover. Colour = identity only; text stays in ink.
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { compact, dayLabel, fmt } from './format';
-import { SERIES } from './palette';
-const SURFACE = '#0c1016';
-const GRID = '#1b2430';
+// scales. 2px lines, hairline recessive grid, a crosshair + tooltip on hover.
+// Colour = identity only; text stays in ink.
+import { useLayoutEffect, useRef, useState } from 'react';
+import { compact, dayLabel, fmt, xTickIdx } from './format';
 
-function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
+const SURFACE = '#241630'; // --adm-deck: what charts stand on
+const GRID = '#3b2a4a';
+const HAIR = '#8d7a99';
+
+function useSize<T extends HTMLElement>(): [React.RefObject<T | null>, number, number] {
   const ref = useRef<T>(null);
-  const [w, setW] = useState(0);
+  const [[w, h], set] = useState([0, 0]);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    setW(el.clientWidth);
-    const ro = new ResizeObserver(() => setW(el.clientWidth));
+    const read = () => set((had) => (had[0] === el.clientWidth && had[1] === el.clientHeight ? had : [el.clientWidth, el.clientHeight]));
+    read();
+    const ro = new ResizeObserver(read);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  return [ref, w];
+  return [ref, w, h];
 }
 
 // 0-based "nice" ticks: 0, step, 2·step … ≥ max (≈4 ticks). Every series here
@@ -43,23 +44,16 @@ function niceTicks(max: number, count = 4): number[] {
   return out;
 }
 
-// Which x labels to print: first, last and a few evenly spaced in between.
-function xTickIdx(n: number, width: number): number[] {
-  if (n <= 1) return [0];
-  const slots = Math.max(2, Math.min(n, Math.floor(width / 90)));
-  const out = new Set<number>();
-  for (let i = 0; i < slots; i++) out.add(Math.round((i / (slots - 1)) * (n - 1)));
-  return [...out];
-}
-
-export type Series = { key: string; label: string; color: string; points: number[] };
+// A point that isn't known is a gap in the line. `soft`: what it is compared with.
+// `thin`: a part of the main one.
+export type Series = { key: string; label: string; color: string; points: (number | null)[]; soft?: boolean; thin?: boolean };
 
 type TipRow = { label: string; color: string; value: string; line?: boolean };
 function Tip({ x, width, title, rows, total }: { x: number; width: number; title: string; rows: TipRow[]; total?: string }) {
   const left = Math.min(Math.max(0, x + 14), Math.max(0, width - 170));
   return (
     <div className='adm-tip' style={{ left, top: 4 }} role='status'>
-      <div className='mb-1 text-[11px] text-[var(--adm-ink-2)]'>{title}</div>
+      <div className='mb-1 text-[14px] text-[var(--adm-ink-2)]'>{title}</div>
       {rows.map((r) => (
         <div key={r.label} className='adm-tip-row'>
           <span className={`adm-key ${r.line ? 'line' : ''}`} style={{ background: r.color }} />
@@ -77,41 +71,43 @@ function Tip({ x, width, title, rows, total }: { x: number; width: number; title
   );
 }
 
-export function Legend({ items, line = false }: { items: { label: string; color: string }[]; line?: boolean }) {
-  return (
-    <div className='adm-legend'>
-      {items.map((it) => (
-        <span key={it.label}>
-          <span className={`adm-key ${line ? 'line' : ''}`} style={{ background: it.color }} />
-          {it.label}
-        </span>
-      ))}
-    </div>
-  );
-}
-
 const PAD = { l: 44, r: 12, t: 10, b: 24 };
+// The stretches of a line that are known, as places in it.
+function known(points: (number | null)[]): number[][] {
+  const out: number[][] = [];
+  points.forEach((p, i) => {
+    if (p === null) return;
+    if (i > 0 && points[i - 1] !== null) out[out.length - 1].push(i);
+    else out.push([i]);
+  });
+  return out;
+}
 
 // Multi-series line chart on ONE y-axis (same unit only — never dual-axis).
 export function LineChart({
   labels,
   series,
-  height = 220,
+  height: wanted = 220,
   format = fmt,
   area = true,
   xLabel = dayLabel,
+  what = 'by day',
+  mark,
 }: {
   labels: string[];
   series: Series[];
-  height?: number;
+  height?: number | 'fill'; // 'fill': as high as the box leaves it
   format?: (n: number) => string;
   area?: boolean;
   xLabel?: (s: string) => string;
+  what?: string; // for those who can't see it
+  mark?: { at: number; word: string }; // from here on something is different
 }) {
-  const [ref, W] = useWidth<HTMLDivElement>();
+  const [ref, W, H] = useSize<HTMLDivElement>();
+  const height = wanted === 'fill' ? Math.max(80, H) : wanted;
   const [hover, setHover] = useState<number | null>(null);
   const n = labels.length;
-  const max = Math.max(0, ...series.flatMap((s) => s.points));
+  const max = Math.max(0, ...series.flatMap((s) => s.points.map((p) => p ?? 0)));
   const ticks = niceTicks(max);
   const top = ticks[ticks.length - 1] || 1;
   const iw = Math.max(1, W - PAD.l - PAD.r);
@@ -124,9 +120,9 @@ export function LineChart({
     setHover(n <= 1 ? 0 : Math.max(0, Math.min(n - 1, Math.round((px / r.width) * (n - 1)))));
   };
   return (
-    <div ref={ref} className='adm-chart' style={{ height }}>
+    <div ref={ref} className='adm-chart' style={wanted === 'fill' ? { flex: '1 1 0', minHeight: 0, overflow: 'hidden' } : { height }}>
       {W > 0 && (
-        <svg width={W} height={height} role='img' aria-label={`${series.map((s) => s.label).join(', ')} over ${n} days`}>
+        <svg width={W} height={height} role='img' aria-label={`${series.map((s) => s.label).join(', ')} ${what}`}>
           {ticks.map((t) => (
             <g key={t}>
               <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} stroke={GRID} strokeWidth={1} />
@@ -140,21 +136,35 @@ export function LineChart({
               {labels[i] ? xLabel(labels[i]) : ''}
             </text>
           ))}
+          {mark && (
+            <g>
+              <line x1={x(mark.at)} x2={x(mark.at)} y1={PAD.t} y2={PAD.t + ih} stroke={HAIR} strokeWidth={1} strokeDasharray='3 4' />
+              <text className='axis' x={x(mark.at) + (mark.at > n / 2 ? -7 : 7)} y={PAD.t + 10} textAnchor={mark.at > n / 2 ? 'end' : 'start'}>{mark.word}</text>
+            </g>
+          )}
           {series.map((s) => {
-            const d = s.points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p).toFixed(1)}`).join('');
+            const runs = known(s.points);
+            const end = runs.at(-1)?.at(-1);
             return (
               <g key={s.key}>
-                {area && n > 1 && <path d={`${d}L${x(n - 1).toFixed(1)},${y(0)}L${x(0).toFixed(1)},${y(0)}Z`} fill={s.color} opacity={0.1} />}
-                <path d={d} fill='none' stroke={s.color} strokeWidth={2} strokeLinejoin='round' strokeLinecap='round' />
-                {n > 0 && <circle cx={x(n - 1)} cy={y(s.points[n - 1] ?? 0)} r={4} fill={s.color} stroke={SURFACE} strokeWidth={2} />}
+                {runs.map((run) => {
+                  const d = run.map((i, j) => `${j ? 'L' : 'M'}${x(i).toFixed(1)},${y(s.points[i] ?? 0).toFixed(1)}`).join('');
+                  return (
+                    <g key={run[0]}>
+                      {area && !s.soft && !s.thin && run.length > 1 && <path d={`${d}L${x(run[run.length - 1]).toFixed(1)},${y(0)}L${x(run[0]).toFixed(1)},${y(0)}Z`} fill={s.color} opacity={0.1} />}
+                      <path d={d} fill='none' stroke={s.color} strokeWidth={s.thin ? 1.4 : 2} strokeLinejoin='round' strokeLinecap='round' />
+                    </g>
+                  );
+                })}
+                {end !== undefined && !s.soft && !s.thin && <circle cx={x(end)} cy={y(s.points[end] ?? 0)} r={4} fill={s.color} stroke={SURFACE} strokeWidth={2} />}
               </g>
             );
           })}
           {hover != null && (
             <g pointerEvents='none'>
-              <line x1={x(hover)} x2={x(hover)} y1={PAD.t} y2={PAD.t + ih} stroke='#3a4859' strokeWidth={1} />
-              {series.map((s) => (
-                <circle key={s.key} cx={x(hover)} cy={y(s.points[hover] ?? 0)} r={4.5} fill={s.color} stroke={SURFACE} strokeWidth={2} />
+              <line x1={x(hover)} x2={x(hover)} y1={PAD.t} y2={PAD.t + ih} stroke={HAIR} strokeWidth={1} />
+              {series.map((s) => s.points[hover] !== null && s.points[hover] !== undefined && (
+                <circle key={s.key} cx={x(hover)} cy={y(s.points[hover])} r={4.5} fill={s.color} stroke={SURFACE} strokeWidth={2} />
               ))}
             </g>
           )}
@@ -166,7 +176,7 @@ export function LineChart({
           x={x(hover)}
           width={W}
           title={labels[hover] ? xLabel(labels[hover]) : ''}
-          rows={series.map((s) => ({ label: s.label, color: s.color, value: format(s.points[hover] ?? 0), line: true }))}
+          rows={series.map((s) => ({ label: s.label, color: s.color, value: s.points[hover] === null ? '–' : format(s.points[hover] ?? 0), line: true }))}
         />
       )}
     </div>
@@ -189,7 +199,7 @@ export function Columns({
   format?: (n: number) => string;
   xLabel?: (s: string) => string;
 }) {
-  const [ref, W] = useWidth<HTMLDivElement>();
+  const [ref, W] = useSize<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const n = labels.length;
   const totals = rows.map((r) => series.reduce((s, k) => s + (r[k.key] ?? 0), 0));
@@ -256,50 +266,5 @@ export function Columns({
         />
       )}
     </div>
-  );
-}
-
-// Horizontal magnitude rows: label · bar · value. Colour optional (defaults to
-// one hue — magnitude, not identity).
-export function BarList({
-  rows,
-  format = fmt,
-  color = SERIES[0],
-  max,
-}: {
-  rows: { key: string; label: ReactNode; value: number; color?: string; note?: string }[];
-  format?: (n: number) => string;
-  color?: string;
-  max?: number;
-}) {
-  const top = max ?? Math.max(1, ...rows.map((r) => r.value));
-  return (
-    <div className='adm-barlist'>
-      {rows.map((r) => (
-        <div key={r.key} className='contents' title={r.note}>
-          <span className='min-w-0 truncate text-[var(--adm-ink-2)]'>{r.label}</span>
-          <span className='track'>
-            <span className='fill' style={{ width: `${Math.max(r.value > 0 ? 1.5 : 0, (r.value / top) * 100)}%`, background: r.color ?? color }} />
-          </span>
-          <span className='val'>{format(r.value)}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-// A tiny trend line for stat tiles (de-emphasis hue, current point in accent).
-export function Sparkline({ points, width = 92, height = 26, accent = '#5be3ff' }: { points: number[]; width?: number; height?: number; accent?: string }) {
-  const n = points.length;
-  if (n < 2) return null;
-  const max = Math.max(1, ...points);
-  const x = (i: number) => 2 + (i / (n - 1)) * (width - 6);
-  const y = (v: number) => 3 + (1 - v / max) * (height - 6);
-  const d = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p).toFixed(1)}`).join('');
-  return (
-    <svg width={width} height={height} aria-hidden className='block'>
-      <path d={d} fill='none' stroke='#3a4859' strokeWidth={1.5} strokeLinejoin='round' strokeLinecap='round' />
-      <circle cx={x(n - 1)} cy={y(points[n - 1])} r={2.5} fill={accent} />
-    </svg>
   );
 }

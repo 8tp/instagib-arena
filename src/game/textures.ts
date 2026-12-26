@@ -499,10 +499,23 @@ function dataTexture(data: Uint8Array, size: number, srgb: boolean): THREE.DataT
 // 0..1 → 0..255 with clamping (integer rounding, hot loop).
 const byte = (v: number) => (v <= 0 ? 0 : v >= 1 ? 255 : (v * 255 + 0.5) | 0);
 
+// A surface's pixels are written in stretches of rows. Who builds a theme in pieces
+// (themeWork) takes the stretches one by one; for everybody else they are all done
+// when bake() returns.
+let later: Array<() => void> | null = null;
+const STRETCH = 64; // rows
+
 export function bake(f: Field, s: BakeSpec, tile: number): SurfaceTextures {
   const { size } = f;
   const n = size * size;
-  const blotch = blotchField(size, size / 6, s.seed);
+  const steps: Array<() => void> = [];
+  const rows = (fill: (y: number) => void) => {
+    for (let from = 0; from < size; from += STRETCH) {
+      steps.push(() => {
+        for (let y = from; y < Math.min(size, from + STRETCH); y++) fill(y);
+      });
+    }
+  };
   const br = ((s.base >> 16) & 255) / 255;
   const bg = ((s.base >> 8) & 255) / 255;
   const bb = (s.base & 255) / 255;
@@ -520,7 +533,7 @@ export function bake(f: Field, s: BakeSpec, tile: number): SurfaceTextures {
   // green = -dh/drow. OpenGL convention, which is what three expects.
   const normal = new Uint8Array(n * 4);
   const ns = s.normalStrength ?? 1;
-  for (let y = 0; y < size; y++) {
+  rows((y) => {
     const ym = ((y - 1 + size) % size) * size;
     const y0 = y * size;
     const yp = ((y + 1) % size) * size;
@@ -542,33 +555,44 @@ export function bake(f: Field, s: BakeSpec, tile: number): SurfaceTextures {
       normal[i + 2] = byte(inv * 0.5 + 0.5);
       normal[i + 3] = 255;
     }
-  }
+  });
 
   // ── albedo + ORM (R = cavity AO, G = roughness, B = 1) in one pass.
-  const blurred = boxBlurWrap(h, size, s.aoBlur);
-  // Normalise cavity by the field's dynamic range so recipes with different
-  // depths get comparable occlusion.
-  let hMin = Infinity;
-  let hMax = -Infinity;
-  for (let i = 0; i < n; i++) {
-    if (h[i] < hMin) hMin = h[i];
-    if (h[i] > hMax) hMax = h[i];
-  }
-  const range = Math.max(1e-3, hMax - hMin);
+  const st = s.stain;
+  let blotch: Float32Array;
+  let stainField: Float32Array | null = null;
+  let blurred: Float32Array;
+  let range = 1;
+  steps.push(
+    () => {
+      blotch = blotchField(size, size / 6, s.seed);
+      if (st) stainField = blotchField(size, st.cell, st.seed);
+    },
+    () => {
+      blurred = boxBlurWrap(h, size, s.aoBlur);
+      // Normalise cavity by the field's dynamic range so recipes with different
+      // depths get comparable occlusion.
+      let hMin = Infinity;
+      let hMax = -Infinity;
+      for (let i = 0; i < n; i++) {
+        if (h[i] < hMin) hMin = h[i];
+        if (h[i] > hMax) hMax = h[i];
+      }
+      range = Math.max(1e-3, hMax - hMin);
+    },
+  );
   const albedo = new Uint8Array(n * 4);
   const orm = new Uint8Array(n * 4);
   const b2 = s.base2 ?? s.base;
   const br2 = ((b2 >> 16) & 255) / 255;
   const bg2 = ((b2 >> 8) & 255) / 255;
   const bb2 = (b2 & 255) / 255;
-  const st = s.stain;
-  const stainField = st ? blotchField(size, st.cell, st.seed) : null;
   const sr = st ? ((st.color >> 16) & 255) / 255 : 0;
   const sg = st ? ((st.color >> 8) & 255) / 255 : 0;
   const sb = st ? (st.color & 255) / 255 : 0;
   const tone = f.tone;
   const mixF = f.mix;
-  for (let y = 0; y < size; y++) {
+  rows((y) => {
     for (let x = 0; x < size; x++) {
       const i = y * size + x;
       const g1 = hash(x, y, s.seed + 7) - 0.5; // albedo grain
@@ -616,7 +640,9 @@ export function bake(f: Field, s: BakeSpec, tile: number): SurfaceTextures {
       orm[o + 2] = 255;
       orm[o + 3] = 255;
     }
-  }
+  });
+  if (later && size > STRETCH) later.push(...steps);
+  else for (const step of steps) step();
 
   return {
     map: dataTexture(albedo, size, true),
@@ -805,6 +831,7 @@ export function getHazardTexture(): THREE.DataTexture {
 }
 
 const themeCache = new Map<string, ArenaTextures>();
+const KINDS = ['floor', 'wall', 'ceiling', 'platform', 'cover', 'tower'] as const;
 let themeGenMs = 0;
 
 // Surface set for a world theme (cached per theme id for the session). The
@@ -813,19 +840,33 @@ export function getThemeTextures(id: string, recipes: Record<SurfaceKind, () => 
   const hit = themeCache.get(id);
   if (hit) return hit;
   const t0 = performance.now();
-  const set: ArenaTextures = {
-    floor: recipes.floor(),
-    wall: recipes.wall(),
-    ceiling: recipes.ceiling(),
-    platform: recipes.platform(),
-    cover: recipes.cover(),
-    tower: recipes.tower(),
-  };
+  const work = themeWork(id, recipes);
+  while (!work.next().done);
   const ms = performance.now() - t0;
   themeGenMs += ms;
-  themeCache.set(id, set);
   if (import.meta.env?.DEV) console.info(`[world] ${id} textures ${ms.toFixed(0)} ms (session ${themeGenMs.toFixed(0)} ms)`);
-  return set;
+  return themeCache.get(id)!;
+}
+
+// The same in pieces of a few milliseconds (map.ts groundwork). A set is only seen
+// when all of it is there.
+export function* themeWork(id: string, recipes: Record<SurfaceKind, () => SurfaceTextures>): Generator<void> {
+  if (themeCache.has(id)) return;
+  const set = {} as ArenaTextures;
+  for (const kind of KINDS) {
+    const steps: Array<() => void> = (later = []);
+    try {
+      set[kind] = recipes[kind]();
+    } finally {
+      later = null;
+    }
+    yield;
+    for (const step of steps) {
+      step();
+      yield;
+    }
+  }
+  themeCache.set(id, set);
 }
 
 export function getArenaTextures(): ArenaTextures {

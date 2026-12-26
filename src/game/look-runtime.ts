@@ -4,22 +4,19 @@
 //   • looksToLegacy   Looks → the legacy per-slot Settings ids (kept in sync so
 //                     un-migrated consumers still work)
 //   • resolveCosmetics  a Loadout → the legacy-shaped ids a RemotePlayer draws
-//   • randomBotLoadout  variety for solo bots (wearables + finish, ~5% unusual)
 //   • BodyGear        the worn gear (hat now; face/back when WornGear lands)
 //   • RailgunV3       the optional killstreak/strange setters on a railgun model
 //   • vfxHooks        seams for the VFX track (TauntAura / KillstreakEyes)
 import * as THREE from 'three';
+import { effectKind, looksToLegacy } from './look-legacy';
 import { WornHat } from './hats';
 import { unusualKindOf } from './wearables';
+import { bodyOfLooks } from './character/robots/registry';
+import { HeelTrail, trailRank } from './character/heel-trail';
+import { coilMarks } from './gun/coil-marks';
 import {
-  DEFAULT_CARD,
   DEFAULT_EMOTE,
   DEFAULT_KILL_EFFECT,
-  DEFAULT_NAME_COLOR,
-  DEFAULT_RAIL_COLOR,
-  DEFAULT_RAILGUN_FINISH,
-  DEFAULT_SPAWN_EFFECT,
-  DEFAULT_TITLE,
   UNUSUALS,
   emoteById,
   cardById,
@@ -27,111 +24,25 @@ import {
   nameColorById,
   titleById,
   type UnusualKind,
-  isCard,
   isEmote,
   isHat,
-  isKillEffectStyle,
-  isNameColor,
-  isRailColor,
-  isRailgunFinish,
-  isSpawnEffect,
-  isTitle,
 } from './cosmetics';
 import { ITEM_DEFS } from './items/catalog';
-import { ITEM_SLOTS, KS_EFFECTS, KS_SHEENS, UNUSUAL_EFFECTS, strangeRank, type ItemSlot, type Loadout, type Look } from './items/types';
+import { ITEM_SLOTS, UNUSUAL_EFFECTS, strangeRank, type ItemSlot, type Loadout, type Look } from './items/types';
 import { UnusualEffect, unusualKindForEffect } from './fx/unusuals';
 import { TauntAura } from './fx/taunt-aura';
 import { KillstreakEyes } from './fx/killstreak-eyes';
-import type { Settings } from '../app-types';
 import { isEmoteKind, type AnyEmoteKind } from './emotes';
 
-// ── Looks → legacy ids ───────────────────────────────────────────────────────
-export type LegacyCosmetics = {
-  hat: string;
-  unusual: string;
-  killEffect: string;
-  railColor: string;
-  railgunFinish: string;
-  card: string;
-  emote: string;
-  nameColor: string;
-  spawnEffect: string;
-  title: string;
-};
+export * from './look-legacy';
 
-// The legacy `unusual.*` id whose emitter kind matches a v3 effect id ('fx.embers'),
-// or 'unusual.none' when the old renderer has no such kind.
-export function effectToLegacyUnusual(effectId: string | undefined): string {
-  if (!effectId) return 'unusual.none';
-  const kind = UNUSUAL_EFFECTS.find((e) => e.id === effectId)?.kind;
-  if (!kind) return 'unusual.none';
-  return UNUSUALS.find((u) => u.kind === kind)?.id ?? 'unusual.none';
-}
-
-export function effectKind(effectId: string | undefined): string | null {
-  if (!effectId) return null;
-  return UNUSUAL_EFFECTS.find((e) => e.id === effectId)?.kind ?? null;
-}
-
-const pick = (look: Look | undefined, ok: (id: string) => boolean, fallback: string): string =>
-  look && ok(look.d) ? look.d : fallback;
-
-export function looksToLegacy(looks: Loadout | undefined): LegacyCosmetics {
-  const l = looks ?? {};
-  return {
-    hat: pick(l.hat, isHat, 'hat.none'),
-    unusual: effectToLegacyUnusual(l.hat?.e),
-    killEffect: pick(l.finisher, isKillEffectStyle, DEFAULT_KILL_EFFECT),
-    railColor: pick(l.beam, isRailColor, DEFAULT_RAIL_COLOR),
-    railgunFinish: pick(l.finish, isRailgunFinish, DEFAULT_RAILGUN_FINISH),
-    card: pick(l.card, isCard, DEFAULT_CARD),
-    emote: pick(l.emote, isEmote, DEFAULT_EMOTE),
-    nameColor: pick(l.nameColor, isNameColor, DEFAULT_NAME_COLOR),
-    spawnEffect: pick(l.spawn, isSpawnEffect, DEFAULT_SPAWN_EFFECT),
-    title: pick(l.title, isTitle, DEFAULT_TITLE),
-  };
-}
-
-// What a RemotePlayer draws from: the legacy-shaped ids (validated, so a stale
-// or forged look can never break rendering) plus the raw Looks for the parts
-// the legacy ids can't express (face/back gear, sheen, effect kinds).
-export type ResolvedCosmetics = LegacyCosmetics & { looks: Loadout };
-export function resolveCosmetics(looks: Loadout): ResolvedCosmetics {
-  return { ...looksToLegacy(looks), looks };
-}
-
-// Keep the legacy per-slot Settings fields in step with `looks` (the hub writes
-// `looks`; un-migrated consumers still read the old ids). No-op without looks.
-export function withLegacyFromLooks(s: Settings): Settings {
-  if (!s.looks) return s;
-  const l = looksToLegacy(s.looks);
-  const same =
-    s.hat === l.hat && s.unusual === l.unusual && s.killEffect === l.killEffect &&
-    s.railColor === l.railColor && s.railgunFinish === l.railgunFinish && s.card === l.card &&
-    s.emote === l.emote && s.nameColor === l.nameColor && s.spawnEffect === l.spawnEffect &&
-    s.title === l.title;
-  if (same) return s;
-  return {
-    ...s,
-    hat: l.hat,
-    unusual: l.unusual,
-    killEffect: l.killEffect as Settings['killEffect'],
-    railColor: l.railColor,
-    railgunFinish: l.railgunFinish,
-    card: l.card,
-    emote: l.emote,
-    nameColor: l.nameColor,
-    spawnEffect: l.spawnEffect,
-    title: l.title,
-  };
-}
 // ── Kit summary (killcam card / Play of the Match title) ─────────────────────
 // What an on-screen card says about a player's setup: their gun with its
-// qualities ("Professional Killstreak Wyrmfang"), their finisher, title and card
+// qualities ("Blazing Streak Wyrmfang"), their finisher, title and card
 // style. `strangeKills` (only known for your own strange gun) adds the Strange
 // rank + counter. Cosmetic text only.
 export type KitInfo = {
-  weapon: string; // e.g. 'Festive Killstreak Wyrmfang' (or 'Railgun')
+  weapon: string; // e.g. 'String Lights Hot Streak Wyrmfang' (or 'Railgun')
   weaponKills?: number; // the strange counter, when known
   finisher: string; // '' for the default finisher
   title: string; // '' = none
@@ -148,9 +59,9 @@ export function kitInfo(looks: Loadout | undefined, strangeKills?: number | null
   const parts: string[] = [];
   const kills = typeof strangeKills === 'number' ? strangeKills : undefined;
   if (kills !== undefined) parts.push(strangeRank(kills));
-  if (fin?.f) parts.push('Festive');
-  if (fin?.k) parts.push('Professional Killstreak');
-  else if (fin?.s) parts.push('Killstreak');
+  if (fin?.f) parts.push('String Lights');
+  if (fin?.k) parts.push('Blazing Streak');
+  else if (fin?.s) parts.push('Hot Streak');
   const legacy = looksToLegacy(l);
   const card = cardById(legacy.card);
   const finisher = legacy.killEffect === DEFAULT_KILL_EFFECT ? '' : killEffectById(legacy.killEffect).name;
@@ -185,57 +96,6 @@ export function emoteKindOfLook(look: Look | undefined): AnyEmoteKind {
   return isEmoteKind(kind) ? kind : 'cheer';
 }
 
-// ── Bot loadouts ─────────────────────────────────────────────────────────────
-const defsIn = (slot: ItemSlot) => ITEM_DEFS.filter((d) => d.slot === slot && !d.default && d.inCases);
-const HAT_DEFS = defsIn('hat');
-const FACE_DEFS = defsIn('face');
-const BACK_DEFS = defsIn('back');
-const DYE_DEFS = defsIn('dye');
-const FINISH_DEFS = ITEM_DEFS.filter((d) => d.slot === 'finish' && d.inCases);
-const EMOTE_DEFS = ITEM_DEFS.filter((d) => d.slot === 'emote' && d.inCases);
-// Only effect kinds the hat renderer actually has (legacy UnusualKind set).
-const RENDERABLE_EFFECTS = UNUSUAL_EFFECTS.filter((e) => UNUSUALS.some((u) => u.kind === e.kind));
-const oneOf = <T>(a: readonly T[]): T | undefined => a[Math.floor(Math.random() * a.length)];
-
-// A random cosmetic loadout for a solo bot: usually a hat, often face/back gear,
-// a dye and a finish, ~5% of hats Unusual. Purely visual.
-export function randomBotLoadout(): Loadout {
-  const out: Loadout = {};
-  const hat = Math.random() < 0.85 ? oneOf(HAT_DEFS) : undefined;
-  if (hat) {
-    out.hat = { d: hat.id };
-    if (Math.random() < 0.05) {
-      const fx = oneOf(RENDERABLE_EFFECTS);
-      if (fx) out.hat.e = fx.id;
-    }
-  }
-  const face = Math.random() < 0.4 ? oneOf(FACE_DEFS) : undefined;
-  if (face) out.face = { d: face.id };
-  const back = Math.random() < 0.4 ? oneOf(BACK_DEFS) : undefined;
-  if (back) out.back = { d: back.id };
-  const dye = Math.random() < 0.5 ? oneOf(DYE_DEFS) : undefined;
-  if (dye) out.dye = { d: dye.id };
-  const finish = Math.random() < 0.6 ? oneOf(FINISH_DEFS) : undefined;
-  if (finish) {
-    out.finish = { d: finish.id };
-    // Variety for solo: some guns are Killstreak (a few Professional) and some Festive.
-    if (Math.random() < 0.3) {
-      out.finish.s = oneOf(KS_SHEENS)?.id;
-      if (Math.random() < 0.4) out.finish.k = oneOf(KS_EFFECTS)?.id;
-    }
-    if (Math.random() < 0.12) out.finish.f = 1;
-  }
-  const emote = oneOf(EMOTE_DEFS);
-  if (emote) {
-    out.emote = { d: emote.id };
-    if (Math.random() < 0.25) {
-      const fx = oneOf(UNUSUAL_EFFECTS.filter((e) => e.taunt && unusualKindForEffect(e.id)));
-      if (fx) out.emote.e = fx.id;
-    }
-  }
-  return out;
-}
-
 // ── Worn gear ────────────────────────────────────────────────────────────────
 // Adapter over the head-socket wearables. Today: the legacy WornHat (glTF hats
 // + Unusual crown). When the wearables track lands (`WornGear` in
@@ -245,16 +105,17 @@ export class BodyGear {
   // WornHat wraps T3's WornGear (hat + face + back + unusual, capes, festive,
   // tint); the legacy id path (setLegacy) still goes through WornHat.
   private hat: WornHat;
+  private trail: HeelTrail | null = null;
   constructor(headTop: THREE.Object3D) {
     this.hat = new WornHat(headTop);
   }
-  setLook(slot: 'hat' | 'face' | 'back', look: Look | undefined): void {
+  setLook(slot: 'hat' | 'face' | 'back', look: Look | undefined, inTurn = false): void {
     const gear = this.hat.gear;
     if (!gear) {
       if (slot === 'hat') void this.hat.setHat(look && isHat(look.d) ? look.d : 'hat.none');
       return;
     }
-    gear.setLook(slot, look ?? null);
+    gear.setLook(slot, look ?? null, inTurn);
     if (slot === 'hat') gear.setUnusual(unusualKindForEffect(look?.e) ?? unusualKindOf(look ?? null));
   }
   setLegacy(hatId: string, unusualId: string): void {
@@ -265,16 +126,38 @@ export class BodyGear {
     else void this.hat.setHat(hatId);
     this.hat.setUnusual(unusualId);
   }
-  setLooks(looks: Loadout): void {
-    this.setLook('hat', looks.hat);
-    this.setLook('face', looks.face);
-    this.setLook('back', looks.back);
+  // The whole loadout, robot included. `inTurn`: during a match, built one piece a frame.
+  setLooks(looks: Loadout, inTurn = false): void {
+    void this.hat.gear?.character.setBody(bodyOfLooks(looks));
+    this.setLook('hat', looks.hat, inTurn);
+    this.setLook('face', looks.face, inTurn);
+    this.setLook('back', looks.back, inTurn);
+    // `trail` is an earned slot (items/types.ts, progression's list).
+    const rank = trailRank(looks.trail);
+    if (rank !== (this.trail?.rank ?? 0)) {
+      this.trail?.dispose();
+      const ch = this.hat.gear?.character;
+      this.trail = rank && ch ? new HeelTrail(ch, rank) : null;
+    }
+  }
+  // Seen from near by: finer items. Built ahead one by one (false = all there).
+  setClose(on: boolean): void {
+    this.hat.gear?.setClose(on);
+  }
+  warmClose(until: number): boolean {
+    return this.hat.gear?.warmClose(until) ?? false;
+  }
+  // How tall the hat makes them, standing (0 = not built yet).
+  headTopY(): number {
+    return this.hat.gear?.headTopY() ?? 0;
   }
   update(dt: number): void {
     this.hat.update(dt);
+    this.trail?.update(dt);
   }
   dispose(): void {
     this.hat.dispose();
+    this.trail?.dispose();
   }
 }
 
@@ -285,14 +168,17 @@ export type RailgunV3 = {
   setKillstreak?: (sheen: string | undefined, ksEffect: string | undefined) => void;
   setFestive?: (on: boolean) => void;
   setStrangeKills?: (kills: number | null) => void;
+  setMarks?: (n: number) => void;
   visible?: boolean;
 };
 export const asV3 = (o: unknown): RailgunV3 => (o ?? {}) as RailgunV3;
 
-export function applyFinishLook(gun: unknown, look: Look | undefined): void {
+// `looks` = everything they wear: `mark` is an earned slot, like `trail`.
+export function applyFinishLook(gun: unknown, look: Look | undefined, looks?: Loadout): void {
   const g = asV3(gun);
   g.setKillstreak?.(look?.s, look?.k);
   g.setFestive?.(!!look?.f);
+  g.setMarks?.(coilMarks((looks as { mark?: Look } | undefined)?.mark));
 }
 
 // ── VFX seams ────────────────────────────────────────────────────────────────

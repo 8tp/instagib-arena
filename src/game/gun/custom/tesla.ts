@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { CustomGunBuild } from './types';
 import {
-  BARREL_Y, GunRig, PAL, Parts, addGrip, cached, chamferBox, cylZ, helix, lathe, motes, mountPad, stations, strips, surfaceMaterial, torusZ,
-  type Lod, type PartOpts, type TrackerMount, type V3,
+  BARREL_Y, GunRig, PAL, Parts, addGrip, chamferBox, cylZ, helix, lathe, modelBody, motes, mountPad, stations, strips,
+  surfaceMaterial, torusZ, type GunBody, type Lod, type PartOpts, type V3,
 } from './kit';
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -27,7 +27,7 @@ const GAUGE = { y: 0.103, z: -0.02, r: 0.03 };
 // valve tube (face x −0.066, y −0.018, z −0.142 … +0.022).
 const MOUNT_FACE: V3 = [-0.066, -0.018, -0.06];
 
-function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount } {
+function* buildBody(lod: Lod): Generator<void, GunBody> {
   const hi = lod === 'high';
   const SEG = hi ? 18 : 8;
   const p = new Parts();
@@ -52,30 +52,38 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
       }
     }
   }
+  yield;
   // Brass pressure gauge on top (the charge readout): bezel, face, needle.
   p.add(lathe([[0, -0.008], [GAUGE.r + 0.006, -0.008], [GAUGE.r + 0.006, 0.008], [GAUGE.r, 0.01], [0, 0.01]], hi ? 24 : 10), { ...BRASS, at: [0, GAUGE.y - 0.012, GAUGE.z], rot: [-Math.PI / 2, 0, 0] });
   p.add(new THREE.CircleGeometry(GAUGE.r, hi ? 24 : 10), { col: 0xefe6cf, rough: 0.4, metal: 0, zone: Z.GAUGE, at: [0, GAUGE.y - 0.001, GAUGE.z], rot: [-Math.PI / 2, 0, 0] });
+  yield;
   p.add(chamferBox(0.004, 0.003, GAUGE.r * 0.85, 0.001), { col: 0xb01818, rough: 0.4, metal: 0.2, zone: Z.NEEDLE, at: [0, GAUGE.y + 0.002, GAUGE.z - GAUGE.r * 0.38] });
   // Valve tubes along each flank: glass envelope + glowing filament.
   for (const sx of [-1, 1]) {
     p.add(cylZ(0.014, 0.014, 0.17, hi ? 12 : 6), { col: 0x2a3440, rough: 0.05, metal: 0.1, zone: Z.TUBE, glow: 0.4, at: [sx * 0.058, 0.03, -0.06] });
     p.add(cylZ(0.004, 0.004, 0.15, 4), { col: 0x100804, rough: 0.5, metal: 0, zone: Z.TUBE, glow: 1.4, at: [sx * 0.058, 0.03, -0.06] });
     for (const z of [0.03, -0.15]) p.add(cylZ(0.017, 0.017, 0.016, hi ? 12 : 6), { ...BRASS, at: [sx * 0.058, 0.03, z] });
+    yield;
   }
   const mount = mountPad(p, { face: MOUNT_FACE, depth: 0.024, pad: IRON, rim: BRASS, hi });
   addGrip(p, { grip: RUBBER, guard: BRASS, hi });
+  yield;
   // Stock: iron frame round a big copper-banded capacitor can.
   p.add(chamferBox(0.03, 0.026, 0.3, 0.006), { ...IRON, at: [0, 0.052, 0.29] });
   p.add(stations([[0.15, 0.03, 0.034, -0.058], [0.42, 0.03, 0.03, -0.09]], 0.007), IRON);
+  yield;
   p.add(chamferBox(0.046, 0.18, 0.01, 0.003), { ...BRASS, at: [0, -0.025, 0.425] });
   p.add(chamferBox(0.044, 0.17, 0.03, 0.01), { ...RUBBER, at: [0, -0.025, 0.442] });
+  yield;
   p.add(cylZ(0.036, 0.036, 0.15, SEG), { col: 0x1c2026, rough: 0.35, metal: 0.8, at: [0, 0.006, 0.23] });
   for (const z of [0.17, 0.23, 0.29]) p.add(cylZ(0.039, 0.039, 0.012, SEG), { ...COPPER, at: [0, 0.006, z] });
+  yield;
   // Foregrip.
   p.add(stations([[-0.19, 0.07, 0.056, -0.046], [-0.31, 0.062, 0.048, -0.043]], 0.01), { ...RUBBER, rough: 0.7 });
 
   // Barrel: ceramic former with coils, insulators between them.
   p.add(lathe([[0.03, -0.3], [0.056, -0.3], [0.062, -0.29], [0.062, -0.246], [0.054, -0.236], [0.022, -0.236]], SEG), { ...BRASS, at: [0, BARREL_Y, 0] });
+  yield;
   p.add(cylZ(0.03, 0.03, 0.58, hi ? 14 : 8), { ...CERAMIC, at: [0, BARREL_Y, -0.55] });
   for (let i = 0; i < 3; i++) {
     const c = COILS_Z[i];
@@ -83,6 +91,7 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
     for (const s of [-1, 1]) p.add(cylZ(COIL_R + 0.012, COIL_R + 0.012, 0.008, SEG), { ...BRASS, at: [0, BARREL_Y, c + s * (COIL_LEN / 2 + 0.004)] });
     p.add(helix(COIL_R, hi ? 0.0065 : 0.009, c + COIL_LEN / 2, c - COIL_LEN / 2, hi ? 8 : 4, hi ? 5 : 3, hi ? 11 : 8), { ...COPPER, zone: Z.COIL, glow: 1, at: [0, BARREL_Y, 0] });
     p.add(cylZ(COIL_R - 0.004, COIL_R - 0.004, COIL_LEN, hi ? 14 : 6), { col: 0x3a2412, rough: 0.6, metal: 0.3, at: [0, BARREL_Y, c] });
+    yield;
   }
   // Ribbed ceramic insulators between the coils.
   for (const z of [-0.41, -0.57]) {
@@ -90,19 +99,23 @@ function buildBody(lod: Lod): { geo: THREE.BufferGeometry; mount: TrackerMount }
     for (let k = 0; k <= 4; k++) pr.push([k % 2 ? 0.036 : 0.044, z - 0.02 + k * 0.01]);
     p.add(lathe(pr, SEG), { ...CERAMIC, at: [0, BARREL_Y, 0] });
   }
+  yield;
   // Copper bus bars down each side.
   for (const sx of [-1, 1]) {
     p.add(chamferBox(0.008, 0.012, 0.5, 0.003), { ...COPPER, at: [sx * 0.068, BARREL_Y - 0.03, -0.49] });
   }
+  yield;
   // Muzzle: toroidal top-load + spark-gap fork with ball electrodes.
   p.add(lathe([[0.026, -0.8], [0.04, -0.8], [0.046, -0.79], [0.046, -0.735], [0.03, -0.72]], SEG), { ...IRON, at: [0, BARREL_Y, 0] });
   p.add(torusZ(0.043, 0.014, hi ? 10 : 6, hi ? 28 : 12), { ...COPPER, zone: Z.TORUS, glow: 1, at: [0, BARREL_Y, -0.76] });
+  yield;
   for (const sx of [-1, 1]) {
     p.add(chamferBox(0.008, 0.01, 0.13, 0.003), { ...BRASS, at: [sx * 0.03, BARREL_Y, -0.845], rot: [0, sx * 0.12, 0] });
     p.add(new THREE.SphereGeometry(0.011, hi ? 12 : 6, hi ? 8 : 4), { ...COPPER, zone: Z.TORUS, glow: 1, at: [sx * 0.022, BARREL_Y, -0.912] });
   }
-  return { geo: p.merge(`tesla-${lod}`), mount };
+  return { geo: yield* p.merge(`tesla-${lod}`), mount };
 }
+const bodyOf = modelBody('tesla', buildBody);
 
 const VERT = /* glsl */ `
   if (vZone == ${Z.NEEDLE}) {
@@ -243,7 +256,7 @@ const SPARKS = /* glsl */ `
 export const buildTesla: CustomGunBuild = ({ lod, finish }) => {
   const rig = new GunRig('tesla', lod, finish);
   const d = rig.drive;
-  const body = cached(`tesla-body-${lod}`, () => buildBody(lod));
+  const body = bodyOf(lod);
   rig.trackerMount = body.mount;
   rig.body(body.geo, surfaceMaterial(d, { key: 'tesla', vert: VERT, frag: FRAG }));
   rig.add(strips(d, { key: 'tesla-arcs', count: lod === 'high' ? 14 : 8, segs: lod === 'high' ? 14 : 8, path: ARCS, pars: ARC_PARS, core: 2.2 }));
