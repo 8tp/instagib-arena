@@ -200,10 +200,20 @@ export default function CaseScreen(p: CaseScreenProps) {
     for (const [i, c] of ([...el.children] as HTMLElement[]).entries()) tween(320, (k) => (i ? slideIn(c, k, -20) : popIn(c, k)), (k) => k);
   };
 
+  // The next one is asked for while the last one is still being put on: that one ends here and
+  // says nothing any more, or its buttons would come back while the next one turns.
+  const cut = () => {
+    const last = playing.current;
+    if (!last) return;
+    playing.current = null;
+    last.skip();
+    newDeck();
+  };
+
   const [failed, setFailed] = useState(false);
   const openOne = async () => {
     if (phase === 'busy') return;
-    playing.current?.skip();
+    cut();
     const again = phase !== 'wait';
     setPhase('busy');
     await coming.current;
@@ -249,6 +259,7 @@ export default function CaseScreen(p: CaseScreenProps) {
     playing.current = o;
     await o.done;
     if (playing.current !== o) return; // the next one is already on its way
+    playing.current = null;
     counter.current?.sync(r.coins);
     setPhase('shown');
     newDeck();
@@ -256,7 +267,7 @@ export default function CaseScreen(p: CaseScreenProps) {
 
   const openEvery = async () => {
     if (!p.openAll || phase === 'busy') return;
-    playing.current?.skip();
+    cut();
     setPhase('busy');
     await coming.current;
     const s = stage.current;
@@ -317,7 +328,7 @@ export default function CaseScreen(p: CaseScreenProps) {
         {(p.kinds || phase === 'wait') && <h1 className='k-big k-x'>{p.title}</h1>}
         <span ref={purse} className='cs-purse k-x' hidden={!!p.first}><Coins value={p.coins} anchor='coins' /></span>
       </header>
-      {p.kinds && <div className='cs-kinds'><Tabs tabs={p.kinds.map((k) => ({ id: k.id, label: k.name, sym: k.sym }))} value={caseId} onChange={pick} label={p.title} /></div>}
+      {p.kinds && <div className='cs-kinds' inert={phase === 'busy'}><Tabs tabs={p.kinds.map((k) => ({ id: k.id, label: k.name, sym: k.sym }))} value={caseId} onChange={pick} label={p.title} /></div>}
       <div ref={words} className='cs-words k-x' style={{ visibility: 'hidden' }} aria-live='polite'>
         {got && tier && phase !== 'shelf' && (
           <>

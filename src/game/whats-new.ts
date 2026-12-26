@@ -46,6 +46,15 @@ export function newsPage(hallOpen: boolean): { now: NewsEntry; since: readonly N
 
 export const WHATS_NEW: readonly NewsEntry[] = [
   {
+    id: '2.1.3',
+    date: '2026-12-25',
+    title: 'The reel, clearer',
+    fixed: [
+      'On a Mac the things on the cards were hard to see while they turned',
+      'Opening the next case early: the buttons wait until it has stopped',
+    ],
+  },
+  {
     id: '2.1.2',
     date: '2026-12-25',
     title: 'The reel',

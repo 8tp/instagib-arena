@@ -261,8 +261,10 @@ export class Reel {
           bool still = smear < 0.01;
           // Each pixel looks at moments of its own, or the smear falls into stripes.
           float when = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-          for (int i = 0; i < ${taps}; i++) {
-            float x = still ? vAt.x : vAt.x + ((float(i) + when) / ${taps}.0 - 0.5) * smear;
+          // (Written out and not a loop: on Apple's graphics chips a loop kept only the first look
+          // at the sheet, and the things were a twelfth of themselves.)
+          ${Array.from({ length: taps }, (_, i) => `{
+            float x = still ? vAt.x : vAt.x + ((${i}.0 + when) / ${taps}.0 - 0.5) * smear;
             vec2 q = abs(vec2(x, vAt.y)) - 0.5 + ${f(ROUND)};
             float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - ${f(ROUND)};
             float in1 = still ? 1.0 : 1.0 - smoothstep(-0.004, 0.004, d);
@@ -271,8 +273,7 @@ export class Reel {
             line += in1 * (1.0 - smoothstep(0.0, 0.012, abs(abs(vAt.y) - 0.165)));
             vec2 c = vec2(x, vAt.y - ${f(RISE)}) / ${f(FACE)} + 0.5;
             if (vPart < 0.5 && c.x > 0.0 && c.x < 1.0 && c.y > 0.0 && c.y < 1.0) pic += in1 * textureGrad(sheet, (vCell.xy + c) / grid, gx, gy);
-            if (still) break;
-          }
+          }`).join('')}
           if (cover < 0.01) discard;
           pic *= vCell.z / cover; rim /= cover; line /= cover;
           // At full speed the ring is one band: the gaps between the cards would flicker past.

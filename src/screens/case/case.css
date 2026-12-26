@@ -4,7 +4,8 @@
 .cs-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, rgba(var(--k-shade), 0.5), rgba(var(--k-shade), 0) 40%), linear-gradient(0deg, rgba(var(--k-shade), 0.5), rgba(var(--k-shade), 0) 26%); }
 .cs-top { position: absolute; left: var(--k-edge); right: var(--k-edge); top: calc(32 * var(--u)); display: flex; align-items: center; gap: calc(28 * var(--u)); }
 .cs-top h1 { margin: calc(-10 * var(--u)) 0; }
-.cs-kinds { position: absolute; left: var(--k-edge); top: calc(112 * var(--u)); }
+.cs-kinds { position: absolute; left: var(--k-edge); top: calc(112 * var(--u)); transition: opacity 0.18s; }
+.cs-kinds[inert] { opacity: 0; }
 .cs-purse { margin-left: auto; font-size: max(16px, calc(24 * var(--u))); }
 .cs-words { position: absolute; left: var(--k-edge); top: calc(184 * var(--u)); display: grid; justify-items: start; gap: calc(12 * var(--u)); max-width: 42%; }
 .cs-words > * { transform-origin: 0 50%; }
