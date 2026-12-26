@@ -2,7 +2,7 @@ import { Announcer, realClock, type SayOptions } from './announcer/announcer';
 import { DEFAULT_ANNOUNCER_PACK, announcerPackId, type AnnouncerPackId } from './announcer/packs';
 import { WebVoiceOut, downloadPack } from './announcer/voice-out';
 import type { AnnouncerClip } from './announcer/clips';
-import { SfxEngine, type Ears, type LocalMoveKind, type LoopHandle } from './sfx/engine';
+import { SfxEngine, type Ears, type KillcamCue, type LocalMoveKind, type LoopHandle } from './sfx/engine';
 import { playTitleSting } from './replay-sting';
 import { NoiseBank, Voice } from './sfx/core';
 import type { MotionEventKind } from './sfx/motion-tracker';
@@ -13,7 +13,7 @@ import type { StingKind, StingName } from './sfx/stings';
 import { gib, hitTick } from './sfx/weapon-sfx';
 import { IntroSound, type IntroFiles } from './sfx/intro-sound';
 import type { HitSound } from '../settings/play';
-import { duckMusic, musicMayCome, musicNow } from '../music/signals';
+import { duckMusic, musicMayCome, musicNow, quietMusic } from '../music/signals';
 
 export type { AnnouncerClip } from './announcer/clips';
 export type { AnnouncerPackId } from './announcer/packs';
@@ -249,9 +249,19 @@ export class SoundManager {
     this.engine?.gibAt(x, y, z, volume);
   }
 
-  // You got fragged (also cuts the recharge hum).
-  death(volume = 1) {
-    if (this.awake()) this.engine!.death(volume);
+  // You got fragged (also cuts the recharge hum). It turns the match and the music down under
+  // itself. `wet`: your head was under water (left out: it is now).
+  death(volume = 1, wet?: boolean) {
+    if (!this.awake()) return;
+    this.engine!.death(volume, wet);
+    setTimeout(quietMusic(1 - 0.8 * clamp01(volume)), 600);
+  }
+
+  // What the camera does after that: the flight to your killer ('zoom', arriving in `sec`
+  // seconds), your robot bursting, and 'end' when you are back or it is cut short.
+  killcam(what: KillcamCue, sec?: number) {
+    if (what === 'end') this.engine?.killcam('end');
+    else if (this.awake()) this.engine!.killcam(what, sec);
   }
 
   // Rail recharge hum over `seconds` (the cooldown just set by a shot).

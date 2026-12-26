@@ -91,6 +91,8 @@ node --import tsx scripts/wavedash-notes.ts BUILD_ID
 
 Nothing is listed that players already had: the lines of 2.0 were checked against the live version
 before it (`ee1085b`). Set its `date` to the day of the release, then run `scripts/page-dates.ts`.
+A patch is an entry without pictures: a line on the page, no dot in the menu, and
+[`version.ts`](../src/game/version.ts) stays.
 
 ### Update notes for players
 

@@ -1,6 +1,6 @@
 // What the killcam and the end-of-match replays show on the page: the card is the
-// stage. The killcam's picture hangs in the world as a board (game/replay-board.ts);
-// the winner and the play of the game have theirs here, over the whole window, with
+// stage. The killcam's is a live camera (game/replay-chase.ts) with the hit over its first
+// second and their plate after it; the winner and the play of the game have theirs here, over the whole window, with
 // the robot on the canvas in front of it (game/replay-stage.ts).
 //
 // The layers, bottom to top: the canvas, a picture coming down or going up, the
@@ -12,38 +12,54 @@
 // runs) and data-calm (reduced effects); nothing here moves from React state.
 import './replay-cards.css';
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { botShortName } from '../game/bot-name';
+import { cardPicture } from '../game/card-look';
 import type { KillcamState, PomState, ReplayBeat, ReplayStar } from '../game/types';
 import { Head } from '../kit/bits';
 import { Cap } from '../kit/fields';
 import { IntroName } from './IntroName';
+import { KillScreen } from './kill-screen';
+import { slabColor } from '../screens/look';
 import { SIDES } from '../screens/match/match-data';
 import { PlaceBadge } from '../screens/match/PlaceBadge';
 import { CardArt, Drawn, Numbers, Pins, Plate } from './player-plate';
+import { PlayerName } from './PlayerName';
 
 // ── Killcam ──────────────────────────────────────────────────────────────────
 
-// Its beats run on their own clock: the HUD hands it over once.
-const ENTER_MS = 400;
-const LEAVE_MS = 200;
+const ENTER_MS = 1300;
 
-export function KillcamInfo({ cam, remaining, total, calm, hint }: { cam: KillcamState; remaining: number; total: number; calm: boolean; hint?: ReactNode }) {
-  const [beat, setBeat] = useState<ReplayBeat>('enter');
+// The moment itself: whoever looked away for it still knows, and by whom, until the plate is there.
+function Hurt({ star, calm }: { star: ReplayStar; calm: boolean }) {
+  const name = botShortName(star.card.name) ?? star.card.name;
+  return (
+    <>
+      <KillScreen calm={calm} />
+      <div className='rc-by' role='status' style={{ '--c': slabColor(star.color) } as CSSProperties}>
+        <small>Killed by</small>
+        <b data-long={name.length > 9 || undefined}><PlayerName name={name} font={star.card.font} /></b>
+      </div>
+    </>
+  );
+}
+
+export function KillcamInfo({ cam, remaining, total, leaving, calm, hint }: { cam: KillcamState; remaining: number; total: number; leaving: boolean; calm: boolean; hint?: ReactNode }) {
+  const [come, setCome] = useState<ReplayBeat>('enter');
+  const beat = leaving ? 'leave' : come;
+  const { card, color } = cam.killer;
   useEffect(() => {
-    const hold = window.setTimeout(() => setBeat('hold'), ENTER_MS);
-    const leave = window.setTimeout(() => setBeat('leave'), Math.max(0, remaining * 1000 - LEAVE_MS));
-    return () => {
-      window.clearTimeout(hold);
-      window.clearTimeout(leave);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `remaining` as it was on the first frame
+    const hold = window.setTimeout(() => setCome('hold'), ENTER_MS);
+    return () => window.clearTimeout(hold);
   }, [cam.killerId]);
   return (
     <div className='k rc-over rc-killcam' data-beat={beat} data-calm={calm || undefined}>
+      <Hurt star={cam.killer} calm={calm} />
       <div className='rc-foot'>
-        <Pins card={cam.killer.card} />
+        <Pins card={card} />
         <div className='rc-line'>
           <Plate star={cam.killer}>
-            <Numbers card={cam.killer.card} />
+            {cardPicture(card.style) && <div className='rc-strip'><CardArt card={card} color={color} around='card' /></div>}
+            <Numbers card={card} />
             {/* (It can't be skipped, so it doesn't say so: only the time left.) */}
             <Left total={total} left={remaining} />
           </Plate>

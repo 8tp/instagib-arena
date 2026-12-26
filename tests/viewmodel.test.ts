@@ -188,6 +188,63 @@ test('a shot takes the gun back to where it belongs at once', () => {
   }
 });
 
+test('after a death or a replay the gun is as new, whatever it was doing, and it comes up', () => {
+  const act = (charge: number, sinceFire: number) => ({ charge, sinceFire, sinceReady: 1e3, left: 1 - charge, work: 0, breech: 0, pump: 0 });
+  const doing: [string, number, Partial<ViewmodelMotionFrame>, ((m: ViewmodelMotion) => void)?][] = [
+    ['inspect, side-on', 1.1, {}, (m) => m.startInspect(false, true)],
+    ['inspect, its top', 2.2, {}, (m) => m.startInspect(false, true)],
+    ['inspect on the run', 1.2, { groundSpeed: 9 }, (m) => m.startInspect(false, true, true)],
+    ['inspect, let go', 0.03, { groundSpeed: 9 }, (m) => (m.startInspect(false, true), m.onDash(0, 1))],
+    ['fidget', 7.2, {}],
+    ['multi-kill', 0.2, {}, (m) => m.onMultiKill(false)],
+    ['spawn clip', 0.1, {}, (m) => m.onSpawn(false)],
+    ['dash', 0.05, { groundSpeed: 14, lateralSpeed: 14 }, (m) => m.onDash(0, 1)],
+    ['wall jump', 0.05, { grounded: false, verticalSpeed: 8 }, (m) => m.onWallJump(1)],
+    ['boost', 0.05, { grounded: false, verticalSpeed: 14, pitch: -1, boostReady: true }, (m) => m.onBoost()],
+    ['landing', 0.05, {}, (m) => m.onLand(14)],
+    ['swimming', 3.3, { grounded: false, water: 1 }],
+    ['slide', 0.4, { groundSpeed: 12, slide: 1 }],
+    ['recharge', 0.1, { action: act(0.1, 0.1) }, (m) => m.onFire()],
+    ['zoom, or the lens of a killcam', 1, { zoom: 1 }],
+  ];
+  for (const hands of [true, false]) for (const [name, sec, f, go] of doing) {
+    if (!hands && (name === 'fidget' || name === 'multi-kill')) continue; // these need the hands
+    const m = new ViewmodelMotion();
+    const rest = run(m, 0.2, { hands });
+    go?.(m);
+    const p = run(m, sec, { hands, ...f });
+    const off = Math.max(...(['x', 'y', 'z', 'rx', 'ry', 'rz'] as const).map((k) => Math.abs(p[k] - rest[k])));
+    assert.ok(off > 0.01, `${name}: the gun is somewhere else (${off.toFixed(3)})`);
+    const other = {};
+    assert.ok(m.heldBy(other) && !m.heldBy(other), 'once, as it changes hands');
+    run(m, 2.4, { hands, zoom: 1, idle: false }); // the killcam has a long lens
+    assert.ok(m.heldBy(null));
+    const fresh = new ViewmodelMotion();
+    for (const g of [m, fresh]) g.onSpawn(false);
+    for (let i = 0; i < 180; i++) {
+      const at = { ...STILL, hands, yaw: 2, groundSpeed: i > 40 ? 9 : 0 };
+      const now = { ...m.update(at) };
+      assert.deepEqual(now, { ...fresh.update(at) }, `${name}, frame ${i}`);
+      if (i === 0) assert.ok(now.rz > 0.3 && now.y < rest.y - 0.15, 'from below');
+      if (i < 36) assert.ok(m.handClip, 'the spawn clip plays');
+      else if (i > 38) assert.ok(!m.handClip && Math.abs(now.rz) < 0.1 && Math.abs(now.ry - rest.ry) < 0.1, `${name}: straight again`);
+    }
+  }
+});
+
+test('no inspect while the gun is still coming up, with or without the clip', () => {
+  for (const motion of [1, 0]) {
+    const m = new ViewmodelMotion();
+    m.setIntensity(motion);
+    run(m, 3);
+    assert.ok(m.inHand);
+    m.onSpawn(false);
+    run(m, 0.9, {}, () => assert.ok(!m.inHand));
+    run(m, 0.2);
+    assert.ok(m.inHand && !m.handClip);
+  }
+});
+
 test('motion 0 holds the gun still except for the shot; reduced effects never fidget', () => {
   const m = new ViewmodelMotion();
   m.setIntensity(0);

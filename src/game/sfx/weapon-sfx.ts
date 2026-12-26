@@ -302,32 +302,3 @@ export function gib(v: Voice, bank: NoiseBank, headshot: boolean, detail: number
     perc(pg.gain, t + 0.002, 0.14, 0.001, 0.3);
   }
 }
-
-/** You got railed: a muffled boom + rumble, a mid crunch, and a falling power-down tone. */
-export function death(v: Voice, bank: NoiseBank) {
-  const t = v.t;
-  const o = v.osc('sine', 74, t, t + 0.7);
-  glide(o.frequency, t, 74, 28, 0.5);
-  const og = v.gain(0, v.out);
-  o.connect(og);
-  perc(og.gain, t, 0.42, 0.003, 0.6);
-  const n = v.noise(bank.pink, t, t + 0.8);
-  const lp = v.filter('lowpass', 700, 0.9);
-  glide(lp.frequency, t, 700, 110, 0.6);
-  n.connect(lp);
-  const ng = v.gain(0, v.out);
-  lp.connect(ng);
-  perc(ng.gain, t, 0.75, 0.004, 0.7);
-  const bp = v.filter('bandpass', 900, 1);
-  n.connect(bp);
-  const bg = v.gain(0, v.out);
-  bp.connect(bg);
-  perc(bg.gain, t, 1.2, 0.002, 0.18);
-  const s = v.osc('sawtooth', 520, t, t + 0.7);
-  glide(s.frequency, t, 520, 90, 0.55);
-  const sl = v.filter('lowpass', 1400);
-  s.connect(sl);
-  const sg = v.gain(0, v.out);
-  sl.connect(sg);
-  perc(sg.gain, t, 0.3, 0.01, 0.6);
-}

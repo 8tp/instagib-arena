@@ -11,7 +11,6 @@ import { lazy, memo, Suspense } from 'react';
 import {
   HudStore,
   HudStoreContext,
-  hudTiming,
   shallowEqual,
   useExitList,
   useHudSlice,
@@ -1127,6 +1126,7 @@ function HudKillcam({ reduced, under, reportKey }: { reduced: boolean; under: bo
     <KillcamOverlay
       killcam={killcam}
       killcamId={killcamId}
+      going={killcam !== null && killcam.remaining * 1000 <= KILLCAM_FADE_LEAD_MS}
       reduced={reduced}
       recapHidden={scoreboard || under}
       reportKey={reportKey}
@@ -1134,8 +1134,8 @@ function HudKillcam({ reduced, under, reportKey }: { reduced: boolean; under: bo
   );
 }
 
-// The card's fade-out is pre-scheduled to start this long before the respawn
-// (and finishes before the engine clears it).
+// The card goes this long before the respawn. (Read off the engine's clock: it stays
+// longer while the killer taunts.)
 const KILLCAM_FADE_LEAD_MS = 200;
 
 type KillcamItem = { id: number; remaining: number; total: number; cam: KillcamState };
@@ -1143,12 +1143,14 @@ type KillcamItem = { id: number; remaining: number; total: number; cam: KillcamS
 const KillcamOverlay = memo(function KillcamOverlay({
   killcam,
   killcamId,
+  going,
   reduced = false,
   recapHidden = false,
   reportKey,
 }: {
   killcam: KillcamState | null;
   killcamId: number;
+  going: boolean;
   reduced?: boolean;
   recapHidden?: boolean;
   reportKey: string; // '' = nobody to report to
@@ -1165,7 +1167,7 @@ const KillcamOverlay = memo(function KillcamOverlay({
         <KillcamCard
           key={item.id}
           item={item}
-          leaving={leaving}
+          leaving={leaving || going}
           reduced={reduced}
           recapHidden={recapHidden}
           reportKey={reportKey}
@@ -1192,12 +1194,11 @@ const KillcamCard = memo(function KillcamCard({
   return (
     <div
       className={`hud-killcam absolute inset-0 z-10${leaving ? ' hud-leaving' : ''}${recapHidden ? ' is-under' : ''}`}
-      style={hudTiming(item.remaining, item.total, KILLCAM_FADE_LEAD_MS)}
     >
       {/* (This wrapper carries the scoreboard fade: the card's own entrance
           animation holds its opacity.) */}
       <div className='absolute inset-0' style={{ opacity: recapHidden ? 0 : 1, transition: 'opacity 120ms ease-out' }}>
-        <KillcamInfo cam={cam} remaining={item.remaining} total={item.total} calm={reduced} hint={reportKey && !cam.killer.bot && <ReportHint code={reportKey} />} />
+        <KillcamInfo cam={cam} remaining={item.remaining} total={item.total} leaving={leaving} calm={reduced} hint={reportKey && !cam.killer.bot && <ReportHint code={reportKey} />} />
       </div>
     </div>
   );

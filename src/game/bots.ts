@@ -93,6 +93,8 @@ export class Bot {
   private gear: BodyGear | null = null;
   readonly loadout: Loadout;
   private tauntLeft = 0;
+  private standing = false; // it stands still for this one: over when it moves on
+  gloated = false; // it has just begun one (the recording takes this)
   private streak = 0;
   private tauntAura: TauntAuraLike | null = null; // an Unusual emote's aura while it plays
   private eyes: EyesLike | null = null; // Professional Killstreak eyes while on a streak
@@ -206,6 +208,7 @@ export class Bot {
     this.brain.medium = this.medium;
     this.brain.objective = this.objective;
     const shot = this.brain.step(dt, map, enemies);
+    if (this.brain.takeTaunt()) this.gloated = this.standing = this.taunt();
     this.state.pos = this.brain.pos;
     this.group.position.set(this.state.pos.x, this.state.pos.y, this.state.pos.z);
     if (!shot) return null;
@@ -326,8 +329,10 @@ export class Bot {
     this.tauntAura?.update(dt);
     if (this.tauntLeft > 0) {
       this.tauntLeft -= dt;
+      if (this.standing && !this.brain.resting) this.tauntLeft = 0;
       const over = this.tauntLeft <= 0 || !this.state.alive;
       if (over) {
+        this.standing = false;
         this.anim?.playEmote(null);
         this.clearTauntAura();
       }
@@ -368,6 +373,11 @@ export class Bot {
       aura?.dispose();
     }
     return true;
+  }
+
+  // They got a person: see BotBrain.gloat.
+  gloat() {
+    this.brain.gloat();
   }
 
   private clearTauntAura() {

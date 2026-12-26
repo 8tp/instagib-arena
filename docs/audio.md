@@ -232,6 +232,7 @@ Both were rendered through the game's mixer and compared (loudness, attack, spec
 | Your rail | recorded crack over the synth | the synth's ring lasted as long as the reload, so it never stopped in a fight |
 | Others' rails | synth, untouched | how far and loud they carry is gameplay |
 | Kill | recorded splat over the synth's thump | the synth alone is two thirds bass |
+| Your own death, the killcam | recorded blow, pieces and burst over a synth | one sound of 0.25 s, mostly below 120 Hz: on a laptop it was quieter than your own shot |
 | Wall impact, near miss | recorded | the synth is 6 to 11 dB thinner and reads as a click |
 | Hit, headshot, rail ready | synth | the recorded ones hiss and start late |
 | Jump, land, dash, wall-jump, boost, footsteps | synth | instant, by surface, and footsteps must carry exactly as before |
@@ -247,11 +248,30 @@ prints its level; nothing may exceed -1 dBFS.
 
 Credits and terms: `sounds/CREDITS.txt`, next to the clips.
 
+## Your own death
+
+The heaviest moment of a match (`sfx/death-sfx.ts`): about twice as loud as your own shot over
+its first 0.4 s, and not more, because you hear it often. It has its own way to the speakers
+(`Mixer.blow`), past the water, the replay filter and every duck, and its own voices, so a
+fight cannot cut it short. Everything in the world falls away under it for half a second
+(`Mixer.drop`), is back at a bit more than half by 0.95 s and whole after 2.4 s, by itself.
+Hit ticks and the announcer stay as they are; the music goes down with the world.
+
+```ts
+audio.death(1, wet);          // wet: your head was under water (left out: it is now)
+audio.killcam('burst');       // your robot, in front of the camera
+audio.killcam('zoom', 0.6);   // the flight to your killer, arriving after 0.6 s
+audio.killcam('end');         // you are back, or it was cut short: safe at any moment
+```
+
 ## Where the files are
 
 The recorded clips are not in this repository: they may be used in the game, but not
 handed out as a sound library. They live in `sounds/` (git-ignored) and are served as
 `/sounds/sfx`, `/sounds/voice`, `/sounds/music`, `/sounds/intro`, `/sounds/corner` (the games hall) and `/sounds/CREDITS.txt`; a build copies them into `dist`.
+
+The trailer that link previews play (`og:video` in `index.html`) travels with them as
+`sounds/trailer.mp4`. A build for the site puts it at `/trailer.mp4`; the Wavedash build leaves it out.
 
 ```sh
 npm run sounds -- <folder>             # a folder that has sfx/, voice/, music/ and intro/, or a checkout with one

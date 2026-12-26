@@ -29,6 +29,7 @@ import {
   type GameMode,
 } from '../src/game/constants';
 import { GOOD_PLAY, PlayLog, shotFacts } from '../src/game/replay-pick';
+import { killcamClock, runKillcam, strayed, tauntSec, type KillcamClock } from '../src/game/replay-clock';
 import { replaysSec } from '../src/game/replay-program';
 import { finalOrder, winnerOf as winnerShown } from '../src/game/standings';
 import {
@@ -380,6 +381,8 @@ type ClientRecord = {
   invulnUntilMs: number;
   respawnCheckAt: number; // >0 → look at the picked spawn once more at this time (recheckSpawn)
   respawnAt: number; // >0 and in the future → hidden + untargetable (killcam window); 0 = live
+  killcam: (KillcamClock & { by: ClientId }) | null; // how long theirs still stays (holdShield)
+  taunt: { until: number; from: Vec } | null; // the one they are in the middle of
   connectedAt: number;
   lastSeen: number;
   lastActiveMs: number; // last meaningful input (real movement or a shot) — for AFK
@@ -2668,6 +2671,7 @@ export function attachInstagibWs(wss: WebSocketServer) {
     shooter.lastActiveMs = now; // firing counts as activity (AFK timer)
     // Firing ends your own spawn invuln — you can't shoot from behind protection.
     if (shooter.invulnUntilMs > now) shooter.invulnUntilMs = 0;
+    shooter.killcam = null;
 
     let wallCap = Number.isFinite(msg.maxDist)
       ? Math.min(KILL_MAX_RANGE, Math.max(0, msg.maxDist as number))
@@ -2875,8 +2879,22 @@ export function attachInstagibWs(wss: WebSocketServer) {
     // Invuln spans the killcam + a full spawn grace after they reappear (see
     // KILL_RESPAWN_INVULN_MS) so they're protected the whole time they can't act.
     victim.invulnUntilMs = now + KILL_RESPAWN_INVULN_MS;
+    victim.killcam = room.isRanked || victim.brain ? null : { ...killcamClock(), by: shooter.id }; // (ranked: it doesn't follow them)
+    if (shooter.brain && !victim.brain) bots.gloat(room, shooter, victim, now);
 
     refereeMatch(room, now);
+  };
+
+  // The killcam stays a little longer to see its killer taunt, and the shield waits just as
+  // long: by the taunts that went out from here, and only until its owner moves or fires.
+  const tauntBegins = (c: ClientRecord, now: number) => { c.taunt = { until: now + tauntSec(c.looks.emote?.d) * 1000, from: { ...c.pos } }; };
+  const inTaunt = (c: ClientRecord | undefined, now: number): boolean =>
+    !!c?.taunt && c.taunt.until > now && c.respawnAt <= now && c.disconnectedAt === 0 && !strayed(c.pos, c.taunt.from);
+  const holdShield = (c: ClientRecord, now: number, dtMs: number) => {
+    if (!c.killcam) return;
+    const by = clients.get(c.killcam.by);
+    c.invulnUntilMs += runKillcam(c.killcam, dtMs / 1000, by?.roomId === c.roomId && inTaunt(by, now)) * 1000;
+    if (c.killcam.left <= 0) c.killcam = null;
   };
 
   // Out-of-bounds recovery: if a live player has fallen out of the world, snap
@@ -2952,6 +2970,8 @@ export function attachInstagibWs(wss: WebSocketServer) {
     invulnUntilMs: 0,
     respawnCheckAt: 0,
     respawnAt: 0,
+    killcam: null,
+    taunt: null,
     connectedAt: now,
     lastSeen: now,
     lastActiveMs: now,
@@ -3081,6 +3101,10 @@ export function attachInstagibWs(wss: WebSocketServer) {
       handleShoot(c, { type: 'shoot', ox: o.x, oy: o.y, oz: o.z, dx: d.x, dy: d.y, dz: d.z, renderTime: now });
     },
     recover: (c, room, now) => recoverIfOob(c, room, now),
+    taunt(c, room) {
+      tauntBegins(c, Date.now());
+      broadcastRoom(room, { type: 'taunt', id: c.id, look: c.looks.emote ?? { d: 'emote.cheer' } });
+    },
   });
 
   // Every session of an account has ended (a new password): its connections go too, and
@@ -3717,6 +3741,7 @@ export function attachInstagibWs(wss: WebSocketServer) {
           if (record.respawnAt > ts) break; // dead / in the killcam
           if (ts - record.lastTauntMs < TAUNT_COOLDOWN_MS) break;
           record.lastTauntMs = ts;
+          tauntBegins(record, ts);
           const taunt = { type: 'taunt', id: record.id, look: record.looks.emote ?? { d: 'emote.cheer' } };
           if (room) broadcastRoom(room, taunt);
           else hub.around(record, taunt, true);
@@ -3877,6 +3902,7 @@ export function attachInstagibWs(wss: WebSocketServer) {
             record.pos.x = msg.x;
             record.pos.y = msg.y;
             record.pos.z = msg.z;
+            if (record.killcam && dist(from, record.pos) > 0.05) record.killcam = null; // back in their robot
             if (ticked && movementRoom) {
               watchPos(record.watch, msg.tick as number, msg.x, msg.y, msg.z);
               announceFeats(record, deedMove(record));
@@ -4055,6 +4081,7 @@ export function attachInstagibWs(wss: WebSocketServer) {
         const c = clients.get(id);
         if (!c || c.disconnectedAt > 0) continue;
         if (c.respawnCheckAt > 0 && now >= c.respawnCheckAt) recheckSpawn(c, room);
+        holdShield(c, now, tickDtMs);
         poseAt(c, now, tickDtMs);
         // Snap the outgoing position to the wire grid BEFORE recording history.
         // The browser decodes these exact values, so lag-comp rewinds to the

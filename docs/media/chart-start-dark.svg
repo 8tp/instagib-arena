@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 282" width="760" height="282" role="img" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif"><title>From the address to a Play button you can press. Seconds, on two slow lines. 3 Mbit/s: 4.6 before, 1.7; 1.5 Mbit/s: 7.1 before, 2.8</title>
+<text x="0" y="20" font-size="18" fill="#f0f6fc" font-weight="600">From the address to a Play button you can press</text>
+<text x="0" y="43" font-size="14" fill="#9198a1">Seconds, on two slow lines</text>
+<path d="M190 96V220" stroke="#30363d"/><text x="190" y="240" font-size="13" fill="#9198a1" text-anchor="middle">0</text>
+<path d="M318.5 96V220" stroke="#30363d"/><text x="318.5" y="240" font-size="13" fill="#9198a1" text-anchor="middle">2</text>
+<path d="M447 96V220" stroke="#30363d"/><text x="447" y="240" font-size="13" fill="#9198a1" text-anchor="middle">4</text>
+<path d="M575.5 96V220" stroke="#30363d"/><text x="575.5" y="240" font-size="13" fill="#9198a1" text-anchor="middle">6</text>
+<path d="M704 96V220" stroke="#30363d"/><text x="704" y="240" font-size="13" fill="#9198a1" text-anchor="middle">8 s</text>
+<rect x="0" y="63" width="12" height="12" rx="3" fill="#59636e"/>
+<text x="19" y="74" font-size="13" fill="#f0f6fc">Before 2.0</text>
+<rect x="114" y="63" width="12" height="12" rx="3" fill="#c98f00"/>
+<text x="133" y="74" font-size="13" fill="#f0f6fc">2.0</text>
+<text x="176" y="132" font-size="14" fill="#f0f6fc" text-anchor="end">3 Mbit/s</text>
+<path d="M190 106h291.5a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-291.5z" fill="#59636e"/>
+<text x="493.5" y="121" font-size="14" fill="#9198a1">4.6</text>
+<path d="M190 128h105.2a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-105.2z" fill="#c98f00"/>
+<text x="307.2" y="143" font-size="14" fill="#f0f6fc" font-weight="600">1.7</text>
+<text x="176" y="194" font-size="14" fill="#f0f6fc" text-anchor="end">1.5 Mbit/s</text>
+<path d="M190 168h452.2a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-452.2z" fill="#59636e"/>
+<text x="654.2" y="183" font-size="14" fill="#9198a1">7.1</text>
+<path d="M190 190h175.9a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-175.9z" fill="#c98f00"/>
+<text x="377.9" y="205" font-size="14" fill="#f0f6fc" font-weight="600">2.8</text>
+<text x="0" y="274" font-size="12" fill="#9198a1">Both versions in turns on the same Linux machine, December 25, 2026</text>
+</svg>

@@ -33,6 +33,7 @@ before(async () => {
   put('mine/corner/clap_1.mp3', 'clap');
   put('mine/corner/music/night-shift.mp3', 'a song');
   put('mine/voice/arena/pack.json', '{}');
+  put('mine/trailer.mp4', 'the trailer');
   put('mine/notes.md', 'not a clip');
   const { said } = await run(['--pack', join(box, 'clips.tar.gz')], { SOUNDS_DIR: join(box, 'mine') });
   sum = /SOUNDS_SHA256=(\w{64})/.exec(said)![1];
@@ -44,11 +45,11 @@ after(() => { server.close(); rmSync(box, { recursive: true, force: true }); });
 
 const inside = (dir: string) => (existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => f.name).sort() : []);
 
-test('the packed file arrives whole, clips and credits only', async () => {
+test('the packed file arrives whole, clips, credits and trailer only', async () => {
   const to = join(box, 'to');
   const { code, said } = await run(['--if-set'], { SOUNDS_DIR: to, SOUNDS_FROM: address, SOUNDS_KEY: 'open', SOUNDS_SHA256: sum });
   assert.equal(code, 0, said);
-  assert.deepEqual(inside(to), ['CREDITS.txt', 'clap_1.mp3', 'first-blood_1.mp3', 'night-shift.mp3', 'pack.json', 'potg_1.mp3']);
+  assert.deepEqual(inside(to), ['CREDITS.txt', 'clap_1.mp3', 'first-blood_1.mp3', 'night-shift.mp3', 'pack.json', 'potg_1.mp3', 'trailer.mp4']);
   assert.equal(readFileSync(join(to, 'sfx/potg_1.mp3'), 'utf8'), 'a sound '.repeat(200));
 });
 

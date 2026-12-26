@@ -76,7 +76,11 @@ const CASES: Case[] = [
     },
   },
   { name: 'gib bystander @10m', dur: 1.0, run: (e) => e.gibAt(...front(10), 0.6, T0) },
-  { name: 'death', dur: 1.2, run: (e) => e.death(0.6, T0) },
+  ...['death', 'death again', 'death once more'].map((name): Case => ({ name, dur: 2.2, run: (e) => e.death(1, false, T0) })),
+  { name: 'death (synth only)', bare: true, dur: 2.2, run: (e) => e.death(1, false, T0) },
+  { name: 'death under water', dur: 2.2, map: 'deepend', run: (e) => { e.mixer.setUnderwater(true); e.death(1, true, T0); } },
+  { name: 'killcam zoom', dur: 1.4, run: (e) => e.killcam('zoom', 0.6, T0) },
+  { name: 'killcam burst', dur: 1.8, run: (e) => e.killcam('burst', 0, T0) },
   { name: 'footstep (reactor)', dur: 0.4, map: 'reactor', run: (e) => e.localMove('step', 10, T0) },
   { name: 'footstep (lounge)', dur: 0.4, map: 'lounge', run: (e) => e.localMove('step', 10, T0) },
   { name: 'footstep (nuketown)', dur: 0.4, map: 'nuketown', run: (e) => e.localMove('step', 10, T0) },
@@ -120,7 +124,7 @@ const CASES: Case[] = [
   { name: 'impact @8m (synth only)', bare: true, dur: 0.9, map: 'reactor', run: (e) => e.sampleAt('impact', ...front(8), 0.5, T0) },
   { name: 'near miss', dur: 0.6, map: 'reactor', run: (e) => e.sampleAt('near-miss', ...right(1), 0.6, T0) },
   { name: 'near miss (synth only)', bare: true, dur: 0.6, map: 'reactor', run: (e) => e.sampleAt('near-miss', ...right(1), 0.6, T0) },
-  ...SAMPLE_NAMES.filter((n) => !sampleOf(n).loop && !['rail', 'kill', 'impact', 'near-miss'].includes(n))
+  ...SAMPLE_NAMES.filter((n) => !sampleOf(n).loop && !['rail', 'kill', 'impact', 'near-miss', 'death', 'death-parts', 'death-water', 'cam-burst'].includes(n))
     .map((n): Case => ({ name: `ui ${n}`, dur: 3.4, run: (e) => e.sample(n, 1, T0) })),
   ...MAPS.map(
     (m): Case => ({

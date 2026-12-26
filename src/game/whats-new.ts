@@ -3,6 +3,7 @@
 // (scripts/wavedash-notes.ts) are all made from this list. Newest first.
 //
 // `tiles` are for looking at: a picture of our own, a name, three to six words.
+// An entry without tiles is a patch: one line on the page that opens, no dot.
 // The lines under `added`, `fixed` and `changed` are for reading: one thing each,
 // only what a player can notice, nothing they had before.
 
@@ -34,14 +35,35 @@ const hall = (words: string): string => {
   HALL.add(words);
   return words;
 };
-export const whatsNew = (hallOpen: boolean): readonly NewsEntry[] => hallOpen ? WHATS_NEW : WHATS_NEW.map((v) => ({
+const whatsNew = (hallOpen: boolean): readonly NewsEntry[] => hallOpen ? WHATS_NEW : WHATS_NEW.map((v) => ({
   ...v, tiles: v.tiles?.filter((t) => !HALL.has(t.name)), added: v.added?.filter((l) => !HALL.has(l)),
 }));
 
+// As a page tells it: the last update with pictures, the patches since, and all before it.
+export function newsPage(hallOpen: boolean): { now: NewsEntry; since: readonly NewsEntry[]; before: readonly NewsEntry[] } {
+  const all = whatsNew(hallOpen);
+  const i = all.findIndex((v) => v.tiles);
+  return { now: all[i], since: all.slice(0, i), before: all.slice(i + 1) };
+}
+
 export const WHATS_NEW: readonly NewsEntry[] = [
   {
-    id: VERSION,
+    id: '2.0.1',
     date: '2026-12-25', // set it to the day of the release
+    title: 'Who got you',
+    changed: [
+      'The camera flies to whoever got you and follows them',
+      'Dying is louder, and the edge of the screen goes red',
+      'Bots taunt now and then',
+    ],
+    fixed: [
+      'The gun no longer sits sideways after a respawn',
+      'A quick press on Play always counts',
+    ],
+  },
+  {
+    id: VERSION,
+    date: '2026-12-25',
     title: 'The big update',
     headline: 'The Drive-in, King of the Hill and three new maps',
     summary: 'Almost everything you see is new, and there are more free cases for playing.',

@@ -54,7 +54,7 @@ process.on('uncaughtException', (err) => console.error('[fatal] uncaughtExceptio
 process.on('unhandledRejection', (reason) => console.error('[fatal] unhandledRejection', reason));
 
 const dev = process.env.NODE_ENV !== 'production';
-const host = process.env.HOST || (dev ? 'localhost' : '0.0.0.0');
+const host = process.env.HOST || (dev ? '127.0.0.1' : '0.0.0.0');
 const port = parseInt(process.env.PORT || '8787', 10);
 
 const distDir = path.join(process.cwd(), 'dist');

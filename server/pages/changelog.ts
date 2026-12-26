@@ -1,7 +1,7 @@
 // /changelog. Everything on it comes from src/game/whats-new.ts, like the page in
 // the game and the update notes for Wavedash.
 
-import { whatsNew, type NewsEntry } from '../../src/game/whats-new';
+import { newsPage, type NewsEntry } from '../../src/game/whats-new';
 import { hallOpen, longDate, type Page } from './page';
 
 const list = (lines: readonly string[] = []): string => `<ul>${lines.map((l) => `\n<li>${l}</li>`).join('')}\n</ul>`;
@@ -11,7 +11,7 @@ const older = (v: NewsEntry): string => `
 ${list([...(v.added ?? []), ...(v.changed ?? []), ...(v.fixed ?? [])])}
 </details>`;
 
-const [now, ...before] = whatsNew(hallOpen);
+const { now, since, before } = newsPage(hallOpen);
 
 export const CHANGELOG: Page = {
   path: '/changelog',
@@ -24,6 +24,6 @@ export const CHANGELOG: Page = {
 <p class="meta">Version ${now.id}, ${longDate(now.date)}</p>
 <ul class="cards">${(now.tiles ?? []).map((t) => `
 <li><img src="${t.pic.src}" width="${t.pic.width}" height="${t.pic.height}" alt="${t.pic.alt}" loading="lazy"><strong>${t.name}</strong><p>${t.line}</p></li>`).join('')}
-</ul>${part('New', now.added)}${part('Changed', now.changed)}${part('Fixed', now.fixed)}
+</ul>${part('New', now.added)}${part('Changed', now.changed)}${part('Fixed', now.fixed)}${since.length ? `\n<h2 id="since">Since then</h2>${since.map(older).join('')}` : ''}
 <h2 id="before">Before that</h2>${before.map(older).join('')}`,
 };

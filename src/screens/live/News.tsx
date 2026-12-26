@@ -1,7 +1,7 @@
-// What's new: the version that is out now as pictures, everything else as a line that
+// What's new: the last big update as pictures, everything else as a line that
 // opens. All of it comes from src/game/whats-new.ts.
 import { useState } from 'react';
-import { whatsNew, type NewsEntry } from '../../game/whats-new';
+import { newsPage, type NewsEntry } from '../../game/whats-new';
 import { Slab } from '../../kit';
 import { hallOpen } from '../../live';
 import { longDay } from '../words';
@@ -23,7 +23,7 @@ function More({ title, count, lines }: { title: string; count?: string; lines: r
 }
 
 export function News() {
-  const [[now, ...before]] = useState(() => whatsNew(hallOpen()));
+  const [{ now, since, before }] = useState(() => newsPage(hallOpen()));
   return (
     <div className='p-main nw' id='news'>
       <div className='mk-scroll p-scroll'>
@@ -39,7 +39,7 @@ export function News() {
         {now.also && <p className='nw-also k-x'>{now.also}</p>}
         <ul className='nw-more'>
           <More title='Also changed' lines={[...(now.changed ?? []), ...(now.fixed ?? [])]} />
-          {before.map((v) => <More key={v.id} title={`${v.id}  ${v.title}`} count={dayOf(v)} lines={[...(v.added ?? []), ...(v.changed ?? []), ...(v.fixed ?? [])]} />)}
+          {[...since, ...before].map((v) => <More key={v.id} title={`${v.id}  ${v.title}`} count={dayOf(v)} lines={[...(v.added ?? []), ...(v.changed ?? []), ...(v.fixed ?? [])]} />)}
         </ul>
       </div>
     </div>

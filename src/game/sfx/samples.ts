@@ -45,6 +45,11 @@ export const SAMPLES = {
   // Layers over the synth's own rail and kill (weapon-sfx.ts), not played alone.
   'rail':           { set: 'match', n: 3, gain: 0.55, vary: 0.02, bus: 'body', cat: 'self', space: NEAR },
   'kill':           { set: 'match', n: 3, gain: 0.5, vary: 0.05, bus: 'body', cat: 'self', space: NEAR },
+  // Layers of your own death and its killcam (death-sfx.ts). The pieces and the burst are stereo.
+  'death':          { set: 'match', n: 4, gain: 0.9, vary: 0.04, bus: 'body', cat: 'death', space: NEAR },
+  'death-parts':    { set: 'match', n: 4, gain: 0.95, vary: 0.05, bus: 'body', cat: 'death', space: NEAR },
+  'death-water':    { set: 'match', n: 2, gain: 0.85, vary: 0.05, bus: 'body', cat: 'death', space: NEAR },
+  'cam-burst':      { set: 'match', n: 3, gain: 0.9, vary: 0.05, bus: 'body', cat: 'death', space: NEAR },
   'impact':         { set: 'match', n: 3, gain: 0.4, vary: 0.06, bus: 'body', cat: 'impact', space: NEAR },
   'near-miss':      { set: 'match', n: 3, gain: 0.55, vary: 0.04, bus: 'body', cat: 'impact', space: WHIP },
   'potg':           { set: 'match', n: 1, gain: 0.7, vary: 0, bus: 'hud', cat: 'hud', space: ARENA },

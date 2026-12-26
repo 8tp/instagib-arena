@@ -183,6 +183,10 @@ export type BrainStats = {
   travOkKind: number[];
 };
 
+// A taunt for the person it just killed (`mayGloat` in replay-clock.ts says when).
+const GLOAT_AFTER = 0.55;
+export const GLOAT_SEC = 2.6;
+
 export class BotBrain {
   readonly id: string;
   skill!: BotSkill;
@@ -210,6 +214,9 @@ export class BotBrain {
   engagedId: string | null = null;
 
   readonly stats: BrainStats = { shots: 0, travOk: 0, travFail: 0, repaths: 0, stuckSec: 0, travFailKind: [0, 0, 0, 0, 0, 0], travOkKind: [0, 0, 0, 0, 0, 0] };
+
+  private restLeft = 0; // it stands still, unless an enemy shows up
+  private tauntIn = 0;
 
   private clock = 0;
   private frame = 0;
@@ -313,6 +320,7 @@ export class BotBrain {
     this.dashCooldown = 0;
     this.boostCooldown = 0;
     this.pendingAirJump = false;
+    this.restLeft = this.tauntIn = 0;
     this.shotAtTimer = 0;
     this.decideTimer = rand(0, this.mv.decideInterval);
     this.mem.clear();
@@ -335,6 +343,21 @@ export class BotBrain {
     this.pitch = 0;
     this.yawVel = 0;
     this.pitchVel = 0;
+  }
+
+  // Stand still for a taunt. `takeTaunt` says when.
+  gloat() {
+    this.tauntIn = GLOAT_AFTER;
+    this.restLeft = GLOAT_AFTER + GLOAT_SEC;
+  }
+  get resting(): boolean {
+    return this.restLeft > 0;
+  }
+  // True once: play it now.
+  takeTaunt(): boolean {
+    if (this.tauntIn <= 0 || this.restLeft > GLOAT_SEC || !this.onGround) return false;
+    this.tauntIn = 0;
+    return true;
   }
 
   // Countdown freeze: stand still, keep nothing moving.
@@ -414,6 +437,7 @@ export class BotBrain {
     let wishX = 0;
     let wishZ = 0;
     let airRate = this.mv.airRate;
+    if (target) this.restLeft = this.tauntIn = 0;
     if (target) {
       if (this.engagedId !== target.id) this.onEngage();
       this.engagedId = target.id;
@@ -426,10 +450,13 @@ export class BotBrain {
       if (this.engagedId) this.onDisengage();
       this.engagedId = null;
       this.percId = null;
-      const w = this.navigate(dt, nav);
-      wishX = w.x;
-      wishZ = w.z;
-      if (this.trav) airRate = TRAVERSE_AIR_RATE;
+      if (this.restLeft > 0) this.restLeft -= dt;
+      else {
+        const w = this.navigate(dt, nav);
+        wishX = w.x;
+        wishZ = w.z;
+        if (this.trav) airRate = TRAVERSE_AIR_RATE;
+      }
     }
 
     this.updateAim(dt, target);

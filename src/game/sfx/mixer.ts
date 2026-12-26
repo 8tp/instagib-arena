@@ -5,11 +5,15 @@
 //   reverb wet ──────────┼─ medium (water) ─┬─ sfxBus (SFX vol) ─┬─ mix → limiter → safety clip → out (master vol) → destination
 //   ambience → duck ─────┘                  │                    │
 //   hud (dry)  ─────────────────────────────┘                    │
+//   blow (SFX vol): your own death and the killcam ──────────────┤
 //   voiceIn → dry + short arena tail → announcerBus ─────────────┘
 //   sends (lo/mid/hi, per-voice for 3D) → reverbIn → convolver → wet
 //
 // The announcer ducks the ambience and your own gun and body, never `others` or
 // `hud`: another player's rail or footsteps carry exactly as far with it on or off.
+//
+// Your own death goes straight to the mix: no water, no replay filter, no duck. For
+// that moment `drop` turns down everything that passes `medium`.
 //
 // The limiter + soft safety clip sit BEFORE the master volume, so the mix never
 // exceeds -1 dBFS at any volume and the balance doesn't change with the slider.
@@ -24,17 +28,18 @@ const VOICE_TAIL = 0.16;
 
 // Max concurrent voices per category (worst case ≈ 30 voices, ~350 nodes).
 const CAPS: Record<VoiceCat, number> = {
-  // Your own shot / kill confirm / death — their own pool, so movement or
+  // Your own shot / kill confirm — their own pool, so movement or
   // other players' frags can never steal them (oldest-first stealing would
   // otherwise pick your 1.2 s rail tail first).
   self: 3,
+  death: 4, // your death and the killcam's own sounds: nothing else may cut them short
   local: 7, // own movement
   hud: 5, // hit tick, ready cue, charge hum, medal stings
   rail: 5, // other players' rail shots (3D)
   impact: 5, // kill confirm / gibs / death
   remote: 8, // other players' + bots' footsteps / jumps / landings (3D)
 };
-const CAPS_LOW: Record<VoiceCat, number> = { self: 2, local: 4, hud: 4, rail: 3, impact: 3, remote: 4 };
+const CAPS_LOW: Record<VoiceCat, number> = { self: 2, death: 3, local: 4, hud: 4, rail: 3, impact: 3, remote: 4 };
 
 export type RoomProfile = {
   /** RT60 of the generated impulse response, seconds. */
@@ -66,6 +71,7 @@ export class Mixer {
   readonly voiceIn: GainNode; // announcer lines go in here
   readonly hud: GainNode; // dry interface-like SFX (tick, ready, stings) — never reverbed
   readonly ambience: GainNode;
+  readonly blow: GainNode; // your own death and the killcam: past the medium, the ducks and the replay
   readonly sendLo: GainNode;
   readonly sendMid: GainNode;
   readonly sendHi: GainNode;
@@ -78,6 +84,7 @@ export class Mixer {
   // The air (or water) between you and the world: the interface and the announcer
   // don't pass through it. Wide open it changes nothing at all.
   private readonly medium: BiquadFilterNode;
+  private readonly dropGain: GainNode; // the world falling away as you die
   private readonly mix: GainNode;
   // Replay treatment (killcam / Play of the Match): SFX only (the announcer stays
   // clean) → a fade gain + a low-pass that is transparent (20 kHz) until a replay
@@ -110,6 +117,8 @@ export class Mixer {
     this.voiceIn = g(VOICE_TRIM);
     this.hud = g(1);
     this.ambience = g(1);
+    this.blow = g(1);
+    this.dropGain = g(1);
     this.duckGain = g(1);
     this.ownDuck = g(1);
     this.voiceTail = g(VOICE_TAIL);
@@ -142,7 +151,7 @@ export class Mixer {
     this.medium = ctx.createBiquadFilter();
     this.medium.type = 'lowpass';
     this.medium.frequency.value = ctx.sampleRate / 2; // at Nyquist the filter is an exact pass-through
-    this.medium.connect(this.sfxBus);
+    this.medium.connect(this.dropGain).connect(this.sfxBus);
     this.world.connect(this.ownDuck).connect(this.medium);
     this.others.connect(this.medium);
     // The voice: dry and up front, plus a short tail that puts it in an arena.
@@ -159,6 +168,7 @@ export class Mixer {
     this.reverbIn.connect(this.convolver).connect(this.wet).connect(this.medium);
     this.sfxBus.connect(this.replayGain).connect(this.replayLP).connect(this.mix);
     this.announcerBus.connect(this.mix);
+    this.blow.connect(this.mix);
     this.mix.connect(lim).connect(clip).connect(this.out).connect(dest);
   }
 
@@ -196,21 +206,21 @@ export class Mixer {
     if (this.live.length > this.peakVoices) this.peakVoices = this.live.length;
   }
 
-  /** Fade a voice out over ~12 ms and stop its sources (steal / cancel). */
-  stop(v: Voice) {
+  /** Fade a voice out (~12 ms: steal / cancel) and stop its sources. */
+  stop(v: Voice, sec = 0.012) {
     const now = this.ctx.currentTime;
     const p = v.out.gain;
     p.cancelScheduledValues(now);
     p.setValueAtTime(p.value, now);
-    p.linearRampToValueAtTime(0, now + 0.012);
+    p.linearRampToValueAtTime(0, now + sec);
     for (const s of v.srcs) {
       try {
-        s.stop(now + 0.015);
+        s.stop(now + sec + 0.003);
       } catch {
         // already stopped
       }
     }
-    v.end = Math.min(v.end, now + 0.015);
+    v.end = Math.min(v.end, now + sec + 0.003);
   }
 
   get voiceCount(): number {
@@ -330,6 +340,35 @@ export class Mixer {
     f.cancelScheduledValues(now);
     f.setValueAtTime(f.value, now);
     f.exponentialRampToValueAtTime(on ? 850 : this.ctx.sampleRate / 2, now + (on ? 0.09 : 0.14));
+  }
+
+  setSfx(v: number) {
+    this.sfxBus.gain.value = v;
+    this.blow.gain.value = v;
+  }
+
+  /**
+   * You died: the world is gone for half a second, comes back soft, and is whole again
+   * after `sec` by itself. `much` 0..1.
+   */
+  drop(much: number, sec: number) {
+    const now = this.ctx.currentTime;
+    const p = this.dropGain.gain;
+    const to = (part: number) => 1 - part * clamp(much, 0, 1);
+    p.cancelScheduledValues(now);
+    p.setValueAtTime(p.value, now);
+    p.setTargetAtTime(to(0.93), now, 0.006);
+    p.setTargetAtTime(to(0.4), now + 0.45, 0.13);
+    p.setTargetAtTime(1, now + sec, 0.06);
+  }
+
+  /** …or now: you are back. */
+  undrop() {
+    const now = this.ctx.currentTime;
+    const p = this.dropGain.gain;
+    p.cancelScheduledValues(now);
+    p.setValueAtTime(p.value, now);
+    p.linearRampToValueAtTime(1, now + 0.1);
   }
 
   /** Make room for an announcer line of `sec` seconds. */

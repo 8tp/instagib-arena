@@ -193,6 +193,8 @@ const log = (id: string, ts: number, detail: object) => sqlite.prepare(`INSERT I
 const hat = 'hat.firstwave';
 
 test('the hat is for who had played a match by the release, decided once', () => {
+  // In the first three days after the release, opening this empty database has decided it already.
+  sqlite.prepare(`DELETE FROM instagib_meta WHERE k = 'first_wave_at'`).run();
   const before = player(), left = player(), late = player(), careerOnly = player(), caughtUp = player(), none = player(), leftTwice = player();
   const guest = createGuest('Early Guest', RELEASE - 5_000);
   // Most players come through Wavedash: an account of its own, made at the first launch.

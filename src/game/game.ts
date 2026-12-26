@@ -171,6 +171,9 @@ import { sceneryOf } from './hub/scenery-handle';
 import { Shoulder, underCrosshair } from './hub/shoulder';
 import { applyFinishLook, asV3, emoteKindOfLook, loadoutTokens, looksToLegacy } from './look-runtime';
 import { makeReplaySfx } from './replay-audio';
+import { HIT_SEC, KillerCam, aside, type Quarry } from './replay-chase';
+import { killcamClock, mayGloat, newPress, runKillcam as runClock, waysHeld, type KillcamClock } from './replay-clock';
+import { DeathGrade } from './replay-grade';
 import { emoteClip, type AnyEmoteKind } from './emotes';
 import type { ItemSlot, Loadout, Look } from './items/types';
 import {
@@ -183,12 +186,17 @@ import {
 import { encodeReplay } from './replay-codec';
 import { EndCinematic, mapIsEmpty, starOf, type CinematicHost } from './replay-cinematic';
 import { PortraitStage, type PictureKind } from './replay-stage';
-import { cardLook, holdPictures, wantCard, wantFaces } from './card-look';
+import { holdPictures, wantCard, wantFaces } from './card-look';
 import { shotFacts, type PlayPick, type ShotFacts } from './replay-pick';
 import { playTune } from '../music/signals';
 import { tuneFor } from '../music/verdict';
 import { byStanding, finalOrder, winnerOf } from './standings';
 
+// The killcam while it runs. `you`: your own robot, until its pieces are gone; `standIn`: the
+// killer as they fired, where the live one may not be shown; `burst`: when it did, 0 = not yet.
+const ramp01 = (x: number) => Math.max(0, Math.min(1, x));
+type Dying = { cam: KillerCam; sec: number; you: RemotePlayer | null; burst: number; yaw: number; pitch: number; standIn: RemotePlayer | null; pose: ReplayPose | null; clock: KillcamClock };
+const WAKE_SEC = 0.12;
 // Play-of-the-Match replay bodies (one per player): pre-built one at a time in
 // the countdown or every REPLAY_WARM_SEC and reused across the cinematic's segments, so
 // match end never builds a crowd of characters on one frame.
@@ -574,6 +582,10 @@ export class Game {
   private killFlash: KillFlash | null = null;
   private damageFlash = 0; // 0..1, set on death, decays — red "you were hit" vignette
   private killcam: KillcamState | null = null;
+  private dying: Dying | null = null; // what it draws
+  private readonly grade: DeathGrade;
+  private wakeSec = 0; // the picture is still coming back after a respawn
+  private heldDead: boolean[] = []; // which ways you hold down, a tick ago (wakesYou)
   // Where the match-ending shot dropped you: you stay down for the recording
   // although the killcam has given way to the replays.
   private fellAt: Vec3 | null = null;
@@ -621,6 +633,7 @@ export class Game {
   private frameDt = 1 / 60; // last real frame delta (s) — for framerate-independent juice
 
   private tmpForward = new THREE.Vector3();
+  private tmpKillcam = new THREE.Vector3();
   private tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
   private tmpRight = new THREE.Vector3();
   private tmpUp = new THREE.Vector3();
@@ -812,6 +825,7 @@ export class Game {
     this.canvas.addEventListener('webglcontextlost', this.onContextLost);
     this.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
     this.effects.warm(this.scene); // FX lights present before the first compile
+    this.grade = new DeathGrade(this.scene, () => this.lowSpec);
     this.player = new Player(this.map.spawn);
     this.faceArena(this.map.spawn);
     // Gibs bounce on the real floor under the victim (closure reads the current map).
@@ -1481,13 +1495,14 @@ export class Game {
     style.syncViewport(this.renderer);
     const frame = ++this.outlineFrame;
     const tdm = this.teamGame && this.localTeam != null;
+    const star = this.killcam?.killerId;
     for (const rp of this.remotePlayers.values()) {
-      this.markOutline(rp.body, !this.hub && !(tdm && rp.team === this.localTeam) && rp.deadTimer <= 0, style, frame);
+      this.markOutline(rp.body, !this.hub && !(tdm && rp.team === this.localTeam) && rp.deadTimer <= 0 && rp.id !== star, style, frame);
     }
     if (this.bots) {
       for (const b of this.bots.bots) {
         const friend = this.localTeam != null && b.getTeam() === this.localTeam;
-        this.markOutline(b.body, !friend && b.state.alive, style, frame);
+        this.markOutline(b.body, !friend && b.state.alive && b.state.id !== star, style, frame);
       }
     }
     this.trainingRange?.outlined((body, show) => this.markOutline(body, show, style, frame));
@@ -1805,7 +1820,7 @@ export class Game {
     if (this.spectator || !this.locked || this.matchOver || this.vote || this.killcam || this.replay) return false;
     if (this.chatOpen || this.taunt || this.shoulder.active || this.posing || this.hideViewmodel || this.viewmodelMotion.inspecting) return false;
     if (performance.now() - this.lastShotMs < 200) return false;
-    if (this.wantZoom) return false;
+    if (this.wantZoom || !this.viewmodelMotion.inHand) return false;
     // On the move it is held low, off the crosshair.
     const moving = !this.player.onGround || Math.hypot(this.player.vel.x, this.player.vel.z) > 0.4;
     this.viewmodelMotion.startInspect(this.reducedEffects, this.handsLive, moving);
@@ -2425,44 +2440,138 @@ export class Game {
 
   // ── Killcam ────────────────────────────────────────────────────────────────
 
-  // Their portrait at the spot they fired from: frozen in place and time, so it
-  // never tells where they are now (their live rails aren't drawn meanwhile).
-  private openKillcam(killerId: string, killerName: string, killerCard?: CardPayload) {
+  // One live shot (replay-chase.ts): out of your eyes, over to whoever got you, and with them
+  // until you are back. The match goes on around it. In ranked it goes to the place and the pose
+  // they fired from, and nobody's live body is drawn: it never tells where they are now.
+  private openKillcam(killerId: string, killerName: string, killerCard?: CardPayload, hit?: Vec3) {
     padNow.hands?.feel('hurt');
     const deathPos = { ...this.player.pos };
     if (!this.recorder.profiles.has(killerId)) this.sampleReplayFrame(); // (dressed from their profile)
     this.recorder.setCard(killerId, killerCard);
     const killer = starOf(this.recorder, killerId, killerName);
+    const side = this.teamColorHex(this.teamOf(killerId));
+    if (side) killer.color = side;
     this.killcam = { killerId, killer, deathPos, remaining: KILLCAM_DURATION_SEC, total: KILLCAM_DURATION_SEC };
-    const body = this.borrowReplayBody(killerId);
-    const fired = this.recorder.lastShotBy(killerId)?.origin;
-    const bot = this.bots?.bots.find((b) => b.state.id === killerId)?.state.pos;
-    const at = bot ?? (fired ? { x: fired.x, y: fired.y - EYE_HEIGHT, z: fired.z } : this.remotePlayers.get(killerId)?.group.position);
-    if (!body || !at) return; // (no body to show: the view stays where you fell)
-    const boxes = this.map.boxes;
     wantCard(killer.card, killer.color, this.lowSpec);
-    this.stage.begin({
-      kind: 'killcam',
-      actor: body,
-      at: { x: at.x, y: floorBelow(boxes, at.x, at.y + 0.1, at.z) ?? at.y, z: at.z },
-      toward: deathPos,
-      boxes,
-      card: () => cardLook(killer.card, killer.color),
-      halo: !!this.recorder.profiles.get(killerId)?.looks?.hat?.e,
-      sec: KILLCAM_DURATION_SEC,
-      reduced: this.reducedEffects,
-    });
-    body.setStreak(this.recorder.streakOf(killerId));
+    const eyeOf = (p: Vec3) => ({ x: p.x, y: p.y + EYE_HEIGHT, z: p.z });
+    const live = this.quarry(killerId);
+    const fired = this.bots && live ? eyeOf(live.feet) : (this.recorder.lastShotBy(killerId)?.origin ?? (live && eyeOf(live.feet)));
+    const { yaw, pitch } = this.player;
+    const eye = eyeOf(this.seenEyeOk ? this.seenEye : deathPos);
+    const cam = new KillerCam(this.map.boxes, { eye, yaw, pitch, fov: this.camera.fov, from: fired, hit: eyeOf(hit ?? deathPos) }, this.reducedEffects);
+    this.dying = { cam, sec: -1, you: this.reducedEffects ? null : this.borrowReplayBody('you'), burst: 0, yaw, pitch, standIn: null, pose: null, clock: killcamClock() };
+    this.dying.you?.setPlateSuppressed(true);
+    this.dying.you?.setTeamColor(this.teamColorHex(this.localTeam));
+    if (fired && (this.ranked || !live)) {
+      const feet = fired.y - EYE_HEIGHT;
+      this.dying.standIn = this.borrowReplayBody(killerId);
+      this.dying.standIn?.setPlateSuppressed(true);
+      this.dying.standIn?.setTeamColor(side);
+      this.dying.standIn?.setStreak(this.recorder.streakOf(killerId));
+      this.dying.pose = {
+        x: fired.x, y: floorBelow(this.map.boxes, fired.x, feet + 0.1, fired.z) ?? feet, z: fired.z,
+        yaw: Math.atan2(fired.x - eye.x, fired.z - eye.z), pitch: Math.atan2(eye.y - fired.y, Math.hypot(eye.x - fired.x, eye.z - fired.z)), visible: true,
+      };
+    }
+    this.starInKillcam(killerId, true);
+  }
+
+  // Whoever the killcam follows, now.
+  private quarry(id: string): Quarry | null {
+    const bot = this.bots?.bots.find((b) => b.state.id === id);
+    if (bot) return { feet: bot.group.position, yaw: bot.getFacing() + Math.PI, alive: bot.state.alive, taunting: bot.isTaunting };
+    const rp = this.remotePlayers.get(id);
+    if (!rp) return null;
+    return { feet: rp.group.position, yaw: this.net?.remotes.get(id)?.yaw ?? 0, alive: rp.deadTimer <= 0, taunting: rp.isTaunting };
+  }
+
+  private teamOf(id: string): number | null {
+    return this.bots?.bots.find((b) => b.state.id === id)?.getTeam() ?? this.remotePlayers.get(id)?.team ?? null;
+  }
+
+  // Up close they wear their own colours (or their team's), and the page has their name.
+  private starInKillcam(id: string, on: boolean) {
+    const bot = this.bots?.bots.find((b) => b.state.id === id);
+    bot?.setPlateSuppressed(on);
+    bot?.setHighlight(on ? null : this.enemyColor);
+    const rp = this.remotePlayers.get(id);
+    rp?.setPlateSuppressed(on);
+    if (rp && on) rp.setHighlight(null);
+    else if (rp) this.applyRemoteColor(rp);
+  }
+
+  // One frame of it, before the picture is drawn.
+  private runKillcam(dt: number) {
+    const k = this.killcam;
+    const d = this.dying;
+    if (!k || !d) return;
+    const step = d.sec < 0 ? 0 : dt; // (the first picture is the moment itself)
+    const before = d.sec;
+    d.sec += d.sec < 0 ? 1 : dt;
+    if (before < HIT_SEC && d.sec >= HIT_SEC) this.audio.killcam('zoom', d.cam.there - HIT_SEC);
+    if (d.standIn && d.pose) d.standIn.snap(d.pose, step);
+    const them = d.pose ? { feet: d.pose, yaw: d.pose.yaw, alive: true, taunting: false } : this.quarry(k.killerId);
+    d.cam.update(step, them);
+    const { at, yaw, pitch, roll, fov } = d.cam;
+    this.camera.position.set(at.x, at.y, at.z);
+    this.camera.rotation.set(pitch, yaw + aside(fov, this.camera.aspect, d.cam.closeness), roll, 'YXZ');
+    this.setLens(fov);
+    this.fallApart(d, k, step);
+    // The colours go out of the world and come back on the way; your robot and its pieces keep
+    // theirs. Once they are out it is darker as long as it flies: walls go by so fast that light
+    // and dark ones would flicker. And a blink before you are back.
+    const gone = this.lowSpec ? 0 : ramp01(d.sec / 0.16) * (1 - ramp01((d.sec - 0.4) / 0.4));
+    const fly = ramp01((d.sec - Math.min(0.44, d.burst || 1) - 0.06) / 0.1) * (1 - ramp01((d.sec - d.cam.there + 0.15) / 0.2));
+    this.grade.set(gone, fly, d.you?.group ?? null);
+    this.light(ramp01(k.remaining / 0.1));
+  }
+
+  // Your own robot stands where you were as soon as the camera is out of it, and bursts when it
+  // is in the picture.
+  private fallApart(d: Dying, { killerId, deathPos }: KillcamState, dt: number) {
+    const { you } = d;
+    const mid = this.tmpKillcam.set(deathPos.x, deathPos.y + 1.1, deathPos.z);
+    const far = mid.distanceTo(this.camera.position);
+    if (!d.burst) {
+      this.camera.updateMatrixWorld();
+      mid.project(this.camera);
+      const seen = far > 0.8 && mid.z < 1 && Math.abs(mid.x) < 0.75 && Math.abs(mid.y) < 0.9;
+      if (d.sec >= 0.3 && (seen || d.sec >= 0.5)) {
+        d.burst = d.sec;
+        this.audio.killcam('burst');
+        const finisher = this.replayFinisher(killerId);
+        if (you) you.replayFinisher = finisher;
+        this.spawnKillEffect(new THREE.Vector3(deathPos.x, deathPos.y + 0.9, deathPos.z), false, finisher, killerId);
+      }
+    }
+    if (!you) return;
+    you.snap({ ...deathPos, yaw: d.yaw, pitch: d.pitch, visible: !d.burst }, dt);
+    if (!d.burst && far < 0.8) you.group.visible = false;
+  }
+
+  private setLens(fov: number) {
+    if (Math.abs(this.camera.fov - fov) < 1e-3) return;
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private light(k: number) {
+    const css = k > 0.995 ? '' : `brightness(${k.toFixed(2)})`;
+    if (this.canvas.style.filter !== css) this.canvas.style.filter = css;
   }
 
   private closeKillcam() {
     if (!this.killcam) return;
+    this.starInKillcam(this.killcam.killerId, false);
     this.killcam = null;
-    const body = this.stage.end();
-    if (body) this.releaseReplayActor(body);
+    this.grade.clear();
+    for (const body of [this.dying?.you, this.dying?.standIn]) if (body) this.releaseReplayActor(body);
+    this.dying = null;
+    this.wakeSec = WAKE_SEC;
+    this.audio.killcam('end');
     // Back at full view at once: the respawn never waits for a lens to ease out.
-    this.camera.fov = this.baseFov;
-    this.camera.updateProjectionMatrix();
+    this.shake = 0;
+    this.setLens(this.baseFov);
   }
 
   // FAIRNESS: the taunt camera must never reveal anything the first-person eye
@@ -2861,6 +2970,7 @@ export class Game {
     this.openings.dispose();
     window.removeEventListener('keydown', this.skipKeyHandler, true);
     this.stage.dispose();
+    this.grade.dispose();
     this.forgetHeads();
     // (After the replay above hands its bodies back.) Parked bodies are off
     // the scene graph, so disposeScene() below would miss them.
@@ -3144,8 +3254,8 @@ export class Game {
     const railId = b.id ? this.net?.cosmeticsOf(b.id)?.railColor : undefined;
     const rc = railColorById(railId && isRailColor(railId) ? railId : DEFAULT_RAIL_COLOR);
     const c = rc.data;
-    // (Not your killer's, while the killcam is up: it would say where they went.)
-    const hidden = this.killcam !== null && b.id === this.killcam.killerId;
+    // (Not your killer's, while a ranked killcam is up: it would say where they went.)
+    const hidden = this.ranked && this.killcam !== null && b.id === this.killcam.killerId;
     if (!hidden) {
       this.weapon.spawnBeam(origin, end, this.scene, c.core, c.helix, this.map, rc.mode);
       this.railPassed(origin, end);
@@ -3968,7 +4078,7 @@ export class Game {
     this.boostAim = null;
     this.wantZoom = input.zoom;
     if (input.chatPressed) this.openChat(); // open the composer (guards inside)
-    const dead = this.killcam !== null;
+    const dead = this.killcam !== null && !this.wakesYou(input);
 
     // While dead, movement is frozen — the camera is owned by the killcam in
     // render(). (Look is drained every frame in applyLook(), so it can't pile up
@@ -4076,6 +4186,8 @@ export class Game {
         this.motionSfx.sample(b.state.id, p.x, p.y, p.z, this.elapsed, b.state.alive);
         this.heardFootfalls(b.state.id, b.footfalls, p.x, p.y, p.z);
         b.setStreak(this.streaks.get(b.state.id) ?? 0);
+        if (b.gloated) this.recorder.logTaunt(b.state.id, b.loadout.emote);
+        b.gloated = false;
       }
       // During the countdown bots are frozen (no intents); afterwards they frag.
       if (!this.inCountdown) for (const intent of intents) this.handleBotShot(intent);
@@ -4243,7 +4355,7 @@ export class Game {
       },
       hurt: (dead) => {
         if (!this.reducedEffects) this.damageFlash = 1;
-        this.audio.death(dead ? 0.6 : 0.3);
+        this.audio.death(dead ? 1 : 0.3);
         if (dead) this.addShake(SHAKE_DEATH);
       },
       steps: (id, pos, plants) => {
@@ -4573,15 +4685,11 @@ export class Game {
     // above stays on the eye line), so the flash sits on the claw it came from.
     const shooter = this.bots?.bots.find((b) => b.state.id === intent.botId);
     const visible = shooter?.gunMuzzle(this.tmpBotMuzzle) ?? origin;
-    // (Not your killer's, while the killcam is up: it would say where they went.)
-    const hidden = this.killcam !== null && this.killcam.killerId === intent.botId;
-    if (!hidden) {
-      this.weapon.spawnBeam(visible, end, this.scene, undefined, undefined, this.map);
-      this.railPassed(intent.origin, end);
-    }
+    this.weapon.spawnBeam(visible, end, this.scene, undefined, undefined, this.map);
+    this.railPassed(intent.origin, end);
     // A bot holding a gun flashes its own muzzle claw; the world flash is only
     // the fallback (a gunless capsule).
-    if (!hidden && !shooter?.gunMuzzle(this.tmpBotMuzzle)) this.effects.spawnMuzzleFlash(this.scene, visible, undefined, dir);
+    if (!shooter?.gunMuzzle(this.tmpBotMuzzle)) this.effects.spawnMuzzleFlash(this.scene, visible, undefined, dir);
     shooter?.notifyFire(RAIL_HELIX_COLOR);
     this.recorder.logShot({
       origin: { x: visible.x, y: visible.y, z: visible.z }, // the beam as drawn (gun muzzle)
@@ -4643,7 +4751,11 @@ export class Game {
     // Now and then a bot celebrates a frag with its emote (solo variety).
     // Purely visual (the bot keeps moving and shooting) and the roll is always taken,
     // so the sim — and the weekly challenge — never depends on reducedEffects.
-    if (Math.random() < 0.07 && shooter?.taunt()) {
+    const roll = Math.random();
+    if (victimKind === 'player') {
+      const eyes = this.bots?.bots.filter((b) => b !== shooter && b.state.alive).map((b) => b.state.pos) ?? [];
+      if (shooter && mayGloat(this.map.boxes, shooter.state.pos, eyes, roll)) shooter.gloat();
+    } else if (roll < 0.07 && shooter?.taunt()) {
       this.recorder.logTaunt(intent.botId, shooter.loadout.emote);
     }
     this.checkMatchEnd();
@@ -4686,9 +4798,7 @@ export class Game {
     this.player.onGround = false;
     this.weapon.cooldown = 0;
     this.weaponWasReady = true;
-    this.audio.death(0.6); // (also cuts the recharge hum)
-    this.addShake(SHAKE_DEATH);
-    if (!this.reducedEffects) this.damageFlash = 1;
+    this.audio.death(1); // (also cuts the recharge hum)
     this.medals.onDeath();
       this.killXp.died();
     this.viewmodelMotion.cancelInspect(true);
@@ -4702,6 +4812,7 @@ export class Game {
       weapon: 'rail',
       special: null,
     });
+    this.emitHud(); // (the page's part of the hit is on the same frame)
   }
 
   // Offline TDM team frag totals [team0, team1] = each team's members' frags.
@@ -5275,7 +5386,7 @@ export class Game {
     // Killstreaks for the third-person sheen / eyes (yours is the medal tracker's).
     if (!iAmKiller) this.streaks.set(ev.killerId, (this.streaks.get(ev.killerId) ?? 0) + 1);
     this.streaks.delete(ev.victimId);
-    this.spawnKillEffect(burstAt, ev.headshot, finisher, iAmKiller ? 'you' : ev.killerId);
+    if (!iAmVictim) this.spawnKillEffect(burstAt, ev.headshot, finisher, iAmKiller ? 'you' : ev.killerId); // (yours: fallApart)
 
     if (iAmKiller) {
       this.kills += 1;
@@ -5318,8 +5429,8 @@ export class Game {
       });
       this.awardMedals(ev.xp ? killXpMedals(ev.xp) : medals); // as the server counted them, bots included
     } else if (iAmVictim) {
-      // BEFORE teleporting to respawn: the killcam is shot from where you fell.
-      this.openKillcam(ev.killerId, ev.killerName, ev.killerCard);
+      // BEFORE teleporting to respawn: the killcam starts from where you fell.
+      this.openKillcam(ev.killerId, ev.killerName, ev.killerCard, ev.hitPos);
       // Snap the player data to the server-picked respawn. The camera
       // stays at deathPos during the killcam — see render().
       this.player.pos = {
@@ -5331,9 +5442,7 @@ export class Game {
       this.player.vel = { x: 0, y: 0, z: 0 };
       this.weapon.cooldown = 0;
       this.weaponWasReady = true;
-      this.audio.death(0.6); // (also cuts the recharge hum)
-      this.addShake(SHAKE_DEATH);
-      if (!this.reducedEffects) this.damageFlash = 1;
+      this.audio.death(1); // (also cuts the recharge hum)
       this.medals.onDeath();
       this.killXp.died();
       this.viewmodelMotion.cancelInspect(true);
@@ -5360,7 +5469,8 @@ export class Game {
       special: ev.headshot ? 'headshot' : null,
     });
     // Now, and once per kill: of two with one rail the HUD would only see the last.
-    if (iAmKiller) this.emitHud();
+    // Your own death: the page's part of the hit is on the same frame.
+    if (iAmKiller || iAmVictim) this.emitHud();
   }
 
   private nameFontOf(name: string): string | undefined {
@@ -5480,14 +5590,37 @@ export class Game {
       if (this.killFlash.remaining <= 0) this.killFlash = null;
     }
     if (this.damageFlash > 0) this.damageFlash = Math.max(0, this.damageFlash - dt / 0.5);
+    if (this.wakeSec > 0) this.wakeSec -= dt;
     if (this.killcam) {
-      this.killcam.remaining -= dt;
-      if (this.killcam.remaining <= 0) {
-        this.closeKillcam();
-        this.playLocalSpawnEffect(); // you materialize at your new spawn
-        this.maybeAnnounceSpawn(); // occasional deploy/encouragement line
-      }
+      const d = this.dying;
+      if (d) {
+        // It stays to see them taunt, and your shield waits with it (online: holdShield).
+        const held = runClock(d.clock, dt, !d.pose && !d.cam.lost && !!this.quarry(this.killcam.killerId)?.taunting);
+        if (held > 0) this.localRespawnInvuln += held;
+        this.killcam.remaining = d.clock.left;
+      } else this.killcam.remaining -= dt;
+      if (this.killcam.remaining <= 0) this.backInYourRobot();
     }
+  }
+
+  private backInYourRobot() {
+    this.closeKillcam();
+    this.playLocalSpawnEffect(); // you materialize at your new spawn
+    this.maybeAnnounceSpawn(); // occasional deploy/encouragement line
+  }
+
+  // You are alive, the killcam still stays for a taunt, and a new press ends it (replay-clock.ts).
+  // A shot or a boost would go where you never looked, and a shot takes your shield: that press
+  // does no more than this.
+  private wakesYou(input: InputState): boolean {
+    const pressed = newPress(input, this.heldDead);
+    this.heldDead = waysHeld(input);
+    if (!pressed || !this.dying || this.dying.sec < KILLCAM_DURATION_SEC) return false;
+    input.firePressed = input.boostPressed = false;
+    this.trigger.clear();
+    this.backInYourRobot();
+    this.emitHud();
+    return true;
   }
 
   // Play the local player's spawn-in effect at their feet. Suppressed under
@@ -5827,8 +5960,9 @@ export class Game {
     const row = this.row?.active ? this.row : null;
     this.postFx.overlay = row ?? (this.openings.active ? this.openings : this.stage);
     const posed = this.stage.active || this.openings.active || row !== null;
-    const filmed = this.replay !== null || posed;
-    if (this.killcam && !row) this.stage.update(this.frameDt);
+    const filmed = this.replay !== null || posed || this.killcam !== null;
+    if (this.killcam && !this.replay && !row) this.runKillcam(this.frameDt);
+    else this.light(1 - 0.9 * ramp01(this.wakeSec / WAKE_SEC));
     if (filmed) {
       // (nothing to place)
     } else if (this.spectator) {
@@ -5842,9 +5976,6 @@ export class Game {
         this.camera.position.set(snap.pos.x, snap.pos.y + EYE_HEIGHT, snap.pos.z);
         this.camera.rotation.set(snap.pitch, snap.yaw, 0, 'YXZ');
       }
-    } else if (this.killcam) {
-      const d = this.killcam.deathPos; // no body to show: look on from where you fell
-      this.camera.position.set(d.x, d.y + EYE_HEIGHT, d.z);
     } else {
       // Interpolate the camera between the last two 64Hz sim positions by the
       // leftover accumulator fraction, so motion is smooth at any refresh rate
@@ -5893,7 +6024,7 @@ export class Game {
     const zooming =
       this.wantZoom && this.locked && !this.killcam && !this.matchOver && !this.vote && !this.replay;
     const targetFov = this.replay?.fov ?? (zooming ? this.zoomFov : this.baseFov);
-    if (!posed && !this.pair.view.active && !this.seatView.active && !this.carView.active && Math.abs(this.camera.fov - targetFov) > 0.01) {
+    if (!posed && !this.killcam && !this.pair.view.active && !this.seatView.active && !this.carView.active && Math.abs(this.camera.fov - targetFov) > 0.01) {
       this.camera.fov += (targetFov - this.camera.fov) * (this.replay ? 1 : 1 - Math.exp(-18 * this.frameDt));
       this.camera.updateProjectionMatrix();
     }
@@ -5946,7 +6077,7 @@ export class Game {
       // shaders (vmWarming) instead of stalling a frame.
       const rp = this.replay;
       this.viewmodel.visible =
-        !this.hideViewmodel && !this.vmWarming && (this.locked || !!this.onDrawn || specPov || !!rp) && !posed && !rp?.isOutside && !this.taunt && !this.shoulder.active && !this.pair.view.active && !this.seatView.active && !this.carView.active;
+        !this.hideViewmodel && !this.vmWarming && (this.locked || !!this.onDrawn || specPov || !!rp) && !posed && (!this.killcam || !!rp) && !rp?.isOutside && !this.taunt && !this.shoulder.active && !this.pair.view.active && !this.seatView.active && !this.carView.active;
       if (rp && this.viewmodelRail) {
         // Replay: the star's killstreak drives the gun's sheen as it climbs…
         const n = rp.starStreak;
@@ -5964,7 +6095,9 @@ export class Game {
       const p = this.player;
       // Back in your hands after a spawn, a killcam or a taunt: the gun comes up.
       const shown = this.viewmodel.visible;
-      if (shown && localPov && !this.gunShown) this.viewmodelMotion.onSpawn(this.reducedEffects);
+      // (The one place where its pose starts over: every respawn, and both ends of a replay.)
+      const passed = this.viewmodelMotion.heldBy(rp ?? this.killcam ?? this.spectatedId);
+      if (shown && localPov && (passed || !this.gunShown)) this.viewmodelMotion.onSpawn(this.reducedEffects);
       this.gunShown = shown;
       const hands = this.handsLive ? this.hands : null;
       const action = this.viewmodelRail?.sampleAction();
@@ -6025,7 +6158,7 @@ export class Game {
     // re-centred under the (now finalized) camera inside render().
     this.postFx.muteVignette(this.reducedEffects);
     this.drawHill();
-    if (filmed) this.hideLiveBodiesForReplay();
+    if (this.replay || posed || this.dying?.pose) this.hideLiveBodiesForReplay();
     this.syncEnemyOutlines();
     this.gateEnemyPlates();
     this.busts.shift()?.();

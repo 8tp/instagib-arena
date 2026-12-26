@@ -75,6 +75,7 @@ export function createRenderer(canvas: HTMLCanvasElement, antialias = false, alp
     canvas,
     antialias,
     alpha,
+    stencil: true, // replay-grade.ts
     powerPreference: 'high-performance',
   });
   // Reading a program's link log stalls until the driver has finished with it,
@@ -614,6 +615,7 @@ export class PostFxPipeline {
 
   private buildComposer() {
     const composer = new EffectComposer(this.renderer);
+    for (const t of [composer.renderTarget1, composer.renderTarget2]) t.stencilBuffer = true; // replay-grade.ts
     if (this.samples) this.sample(composer);
     composer.addPass(new RenderPass(this.scene, this.camera));
     composer.addPass(new ViewmodelPass(this.viewmodel, () => this.overlay));

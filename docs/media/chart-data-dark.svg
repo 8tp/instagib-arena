@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 272" width="760" height="272" role="img" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif"><title>What the server sends to each player. Kilobytes a second. Match: 7.0; Drive-in: 9.6; Games hall: 11.1</title>
+<text x="0" y="20" font-size="18" fill="#f0f6fc" font-weight="600">What the server sends to each player</text>
+<text x="0" y="43" font-size="14" fill="#9198a1">Kilobytes a second</text>
+<path d="M190 72V210" stroke="#30363d"/><text x="190" y="230" font-size="13" fill="#9198a1" text-anchor="middle">0</text>
+<path d="M318.5 72V210" stroke="#30363d"/><text x="318.5" y="230" font-size="13" fill="#9198a1" text-anchor="middle">3</text>
+<path d="M447 72V210" stroke="#30363d"/><text x="447" y="230" font-size="13" fill="#9198a1" text-anchor="middle">6</text>
+<path d="M575.5 72V210" stroke="#30363d"/><text x="575.5" y="230" font-size="13" fill="#9198a1" text-anchor="middle">9</text>
+<path d="M704 72V210" stroke="#30363d"/><text x="704" y="230" font-size="13" fill="#9198a1" text-anchor="middle">12 kB</text>
+<text x="176" y="93" font-size="14" fill="#f0f6fc" text-anchor="end">Match</text>
+<text x="176" y="110" font-size="12" fill="#9198a1" text-anchor="end">8 players</text>
+<path d="M190 85h295.8a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-295.8z" fill="#c98f00"/>
+<text x="497.8" y="100" font-size="14" fill="#f0f6fc" font-weight="600">7.0</text>
+<text x="176" y="139" font-size="14" fill="#f0f6fc" text-anchor="end">Drive-in</text>
+<text x="176" y="156" font-size="12" fill="#9198a1" text-anchor="end">32 people, walking about</text>
+<path d="M190 131h407.2a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-407.2z" fill="#c98f00"/>
+<text x="609.2" y="146" font-size="14" fill="#f0f6fc" font-weight="600">9.6</text>
+<text x="176" y="185" font-size="14" fill="#f0f6fc" text-anchor="end">Games hall</text>
+<text x="176" y="202" font-size="12" fill="#9198a1" text-anchor="end">at a machine</text>
+<path d="M190 177h471.5a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-471.5z" fill="#c98f00"/>
+<text x="673.5" y="192" font-size="14" fill="#f0f6fc" font-weight="600">11.1</text>
+<text x="0" y="264" font-size="12" fill="#9198a1">scripts/hub-load.mts, 40 seconds on a shared Linux machine, December 25, 2026</text>
+</svg>

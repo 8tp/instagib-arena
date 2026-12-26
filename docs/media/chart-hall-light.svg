@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 358" width="760" height="358" role="img" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif"><title>Of 100 coins bet, this many come back. On average. Blackjack and Jukebox Poker: played the best way. The Minefield: at most. Blackjack: 99.4; Jukebox Poker: 98.3; Drop: 98.0; The Minefield: 98.0; Popcorn: 95.1; The Late Show: 95.0; Overcharge: 95.0</title>
+<text x="0" y="20" font-size="18" fill="#1f2328" font-weight="600">Of 100 coins bet, this many come back</text>
+<text x="0" y="43" font-size="14" fill="#59636e">On average. Blackjack and Jukebox Poker: played the best way. The Minefield: at most</text>
+<path d="M190 72V296" stroke="#d1d9e0"/><text x="190" y="316" font-size="13" fill="#59636e" text-anchor="middle">94</text>
+<path d="M275.7 72V296" stroke="#d1d9e0"/><text x="275.7" y="316" font-size="13" fill="#59636e" text-anchor="middle">95</text>
+<path d="M361.3 72V296" stroke="#d1d9e0"/><text x="361.3" y="316" font-size="13" fill="#59636e" text-anchor="middle">96</text>
+<path d="M447 72V296" stroke="#d1d9e0"/><text x="447" y="316" font-size="13" fill="#59636e" text-anchor="middle">97</text>
+<path d="M532.7 72V296" stroke="#d1d9e0"/><text x="532.7" y="316" font-size="13" fill="#59636e" text-anchor="middle">98</text>
+<path d="M618.3 72V296" stroke="#d1d9e0"/><text x="618.3" y="316" font-size="13" fill="#59636e" text-anchor="middle">99</text>
+<path d="M704 72V296" stroke="#d1d9e0"/><text x="704" y="316" font-size="13" fill="#59636e" text-anchor="middle">100</text>
+<text x="176" y="93" font-size="14" fill="#1f2328" text-anchor="end">Blackjack</text>
+<circle cx="652.6" cy="88" r="8" fill="#7c4ab5" stroke="#ffffff" stroke-width="2"/>
+<text x="666.6" y="93" font-size="14" fill="#1f2328" font-weight="600">99.4</text>
+<text x="176" y="125" font-size="14" fill="#1f2328" text-anchor="end">Jukebox Poker</text>
+<circle cx="558.4" cy="120" r="8" fill="#7c4ab5" stroke="#ffffff" stroke-width="2"/>
+<text x="572.4" y="125" font-size="14" fill="#1f2328" font-weight="600">98.3</text>
+<text x="176" y="157" font-size="14" fill="#1f2328" text-anchor="end">Drop</text>
+<circle cx="532.7" cy="152" r="8" fill="#7c4ab5" stroke="#ffffff" stroke-width="2"/>
+<text x="546.7" y="157" font-size="14" fill="#1f2328" font-weight="600">98.0</text>
+<text x="176" y="189" font-size="14" fill="#1f2328" text-anchor="end">The Minefield</text>
+<circle cx="532.7" cy="184" r="8" fill="#7c4ab5" stroke="#ffffff" stroke-width="2"/>
+<text x="546.7" y="189" font-size="14" fill="#1f2328" font-weight="600">98.0</text>
+<text x="176" y="221" font-size="14" fill="#1f2328" text-anchor="end">Popcorn</text>
+<circle cx="284.2" cy="216" r="8" fill="#7c4ab5" stroke="#ffffff" stroke-width="2"/>
+<text x="298.2" y="221" font-size="14" fill="#1f2328" font-weight="600">95.1</text>
+<text x="176" y="253" font-size="14" fill="#1f2328" text-anchor="end">The Late Show</text>
+<circle cx="275.7" cy="248" r="8" fill="#7c4ab5" stroke="#ffffff" stroke-width="2"/>
+<text x="289.7" y="253" font-size="14" fill="#1f2328" font-weight="600">95.0</text>
+<text x="176" y="285" font-size="14" fill="#1f2328" text-anchor="end">Overcharge</text>
+<circle cx="275.7" cy="280" r="8" fill="#7c4ab5" stroke="#ffffff" stroke-width="2"/>
+<text x="289.7" y="285" font-size="14" fill="#1f2328" font-weight="600">95.0</text>
+<text x="0" y="350" font-size="12" fill="#59636e">Calculated by scripts/casino-returns.mts, held by tests/casino-returns.test.ts</text>
+</svg>

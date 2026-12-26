@@ -4,15 +4,15 @@ Thanks for your interest — bug reports, ideas, and pull requests are all welco
 
 ## Ways to contribute
 
-- **Report a bug or suggest a feature** — use the in-game **Send feedback** button
-  (it goes straight to the admin panel) or
+- **Report a bug or suggest a feature** — use the **Feedback** button in the
+  game's Settings (it goes straight to the admin panel) or
   [open a GitHub issue](https://github.com/8tp/instagib-arena/issues/new/choose).
 - **Send a pull request** — fix a bug, add a map/mode/cosmetic, improve the netcode
   or the docs.
 
 ## Development setup
 
-Requires **Node ≥ 20.19**. See the [README](README.md#quick-start):
+Requires **Node 24**. See the [README](README.md#quick-start):
 
 ```bash
 npm install
@@ -21,7 +21,9 @@ npm run dev
 
 ## Before you open a PR
 
-- Run **`npm run lint`** and **`npm run typecheck`** — both must pass.
+- Run **`npm run typecheck`**, **`npm run lint`** and **`npm test`** — all three must
+  pass; CI runs them too. One test file:
+  `node --import tsx --test tests/<name>.test.ts`.
 - **Match the surrounding code.** This codebase favors small, well-commented,
   dependency-free solutions (e.g. SQLite via prepared statements, hand-rolled SVG
   charts, no ORM). Don't add a dependency without discussing it first.

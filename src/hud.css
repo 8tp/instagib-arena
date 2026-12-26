@@ -1,15 +1,10 @@
 /* The frame around the match's HUD, and how the killcam comes and goes. What is
    in the HUD: src/screens/match, src/juice/hud. */
 .hud-killcam {
-  animation:
-    hud-fade-in 200ms ease-out both,
-    hud-fade-out 240ms ease-in forwards; /* HUD_EXIT_MS in ui/hud-const.ts */
-  animation-delay: calc(-1 * var(--hud-age, 0ms)), var(--hud-out-delay, 9999s);
-  will-change: opacity;
+  will-change: opacity; /* (there at once: its first picture is the hit) */
 }
-/* Gone before its time: fade now. */
+/* HUD_EXIT_MS in ui/hud-const.ts */
 .hud-killcam.hud-leaving {
   animation: hud-fade-out 240ms ease-in both;
 }
-@keyframes hud-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes hud-fade-out { from { opacity: 1; } to { opacity: 0; } }

@@ -1,5 +1,7 @@
 // Vite plugin: serves the git-ignored sounds/ folder as /sounds in dev and copies
-// it into a build. Without it the client is told so, and asks for nothing.
+// it into a build. Without it the client is told so, and asks for nothing. The trailer
+// for link previews (index.html) lies in there too: the site has it as /trailer.mp4,
+// the Wavedash build does without.
 import { cpSync, createReadStream, existsSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Plugin } from 'vite';
@@ -10,11 +12,13 @@ const PUBLIC = /^\/((sfx|voice|music|intro|corner)\/[a-z0-9_/-]+\.(mp3|json)|CRE
 export function soundFiles(): Plugin {
   const have = existsSync(join(HOME, 'sfx'));
   let out = '';
+  let site = true;
   return {
     name: 'sound-files',
     config: () => ({ define: { 'import.meta.env.HAS_SOUNDS': JSON.stringify(have) } }),
     configResolved(config) {
       if (config.command === 'build') out = resolve(config.root, config.build.outDir);
+      site = config.mode !== 'wavedash';
       if (!have) config.logger.warn('[sounds] no recorded clips here: building without them (npm run sounds)');
     },
     configureServer(server) {
@@ -40,7 +44,10 @@ export function soundFiles(): Plugin {
       });
     },
     closeBundle() {
-      if (out && have) cpSync(HOME, join(out, 'sounds'), { recursive: true, filter: (f) => !f.endsWith('list.json') });
+      if (!out || !have) return;
+      const trailer = join(HOME, 'trailer.mp4');
+      cpSync(HOME, join(out, 'sounds'), { recursive: true, filter: (f) => !f.endsWith('list.json') && f !== trailer });
+      if (site && existsSync(trailer)) cpSync(trailer, join(out, 'trailer.mp4'));
     },
   };
 }

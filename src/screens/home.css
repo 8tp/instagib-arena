@@ -27,6 +27,9 @@
   height: calc(288 * var(--u));
   padding: 0;
 }
+/* The picture takes the empty plate's place when the next match is known. With the mouse
+   already down on the plate no browser would send the click. */
+.h-play .h-map { pointer-events: none; }
 .h-play > .k-name { position: absolute; inset: 0; }
 .h-word { position: absolute; z-index: 1; left: calc(18 * var(--u)); top: calc(2 * var(--u)); font: var(--k-big-w) var(--k-huge) / 1 var(--k-font-big); letter-spacing: var(--k-track-big); }
 .h-map { position: absolute; left: calc(12 * var(--u)); right: calc(12 * var(--u)); top: calc(112 * var(--u)); width: calc(100% - 24 * var(--u)); height: calc(110 * var(--u)); object-fit: cover; }

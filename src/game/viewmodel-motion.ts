@@ -63,6 +63,7 @@ const CLIP_OUT = 14; // 1/s: a fidget stopped by an input
 const CUT_OUT = 30; // 1/s: the hand's way back after a shot (~0.1 s)
 const INSPECT_TURN = 0.6; // rad/s: a real turn lowers an inspect, a nudge does not
 const FIDGET_FIRST = 6; // s of standing still before the first one
+const IN_HAND = 1; // s after the gun came up before it can be looked over
 const NO_DELTA: GunDelta = [0, 0, 0, 0, 0, 0];
 
 // Resting placement layered onto VIEWMODEL_BASE (camera-local units / rad):
@@ -221,9 +222,11 @@ export class ViewmodelMotion {
   private fidgets = 0;
   private touch: Clip | null = null;
   private reload: Reload = 'pump';
+  private holder: unknown = null;
+  private up = 0; // s since the gun last came up
 
-  // For the hands (gun/hands): what the gun is going through right now.
-  readonly body = { kick: 0, air: 0, zoom: 0, quiet: 0, run: 0, bob: 0, water: 0, motion: 1, t: 0 };
+  // For the hands (gun/hands): what the gun is going through right now. `life` counts the fresh starts.
+  readonly body = { kick: 0, air: 0, zoom: 0, quiet: 0, run: 0, bob: 0, water: 0, motion: 1, t: 0, life: 0 };
 
   private readonly pose: ViewmodelPose = {
     x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, camPitch: 0, muzzle: 0, scale: VIEWMODEL_SCALE,
@@ -285,8 +288,16 @@ export class ViewmodelMotion {
     if (this.inspecting) this.stop(CUT_OUT, false);
   }
 
+  // It has come up and settled. Keys hit while you were dead land right after the
+  // respawn: an inspect then would take the place of the spawn clip and hold the gun
+  // side-on for three seconds, on the run.
+  get inHand(): boolean {
+    return this.up >= IN_HAND;
+  }
+
   // Moments. None of them delays or moves a shot: firing drops the clip.
   onSpawn(reduced: boolean): void {
+    this.up = 0;
     if (this.intensity > 0.05) this.play(RAISE, (reduced ? 0.5 : 1) * this.intensity);
   }
   onMultiKill(reduced: boolean): void {
@@ -358,18 +369,39 @@ export class ViewmodelMotion {
     this.lean.kick(-lateral * T.dashRollKick * k); // …and rolls into the movement
   }
 
+  // Who has the gun: you (null), the one who shot you while you are dead, a replay's
+  // star, the player you watch. When it changes hands nothing of the last pose goes
+  // along. Asked every frame; true = it just did.
+  heldBy(who: unknown): boolean {
+    if (who === this.holder) return false;
+    this.holder = who;
+    this.reset();
+    return true;
+  }
+
+  // As new, but for the gun, the intensity and whose turn it is among the fidgets.
   reset(): void {
+    this.t = 0;
     this.havePrev = false;
+    this.bobPhase = 0;
     this.bobEnv = 0;
     this.wet = 0;
+    this.tuck = 0;
     for (const s of [
       this.swayYaw, this.swayPitch, this.swayRoll, this.swayX, this.swayY,
       this.land, this.lean, this.dashX, this.dashZ, this.kickB, this.air, this.brace, this.lock,
     ]) s.reset();
     this.kickA = 0;
+    this.kickSide = 1;
     this.muzzle = 0;
+    this.wasReady = true;
     this.clip = null;
+    this.outRate = 0;
+    this.low = 0;
+    this.lowered = false;
     this.quiet = 0;
+    this.nextFidget = FIDGET_FIRST;
+    this.body.life++;
   }
 
   // ── Per-frame ───────────────────────────────────────────────────────────
@@ -378,6 +410,7 @@ export class ViewmodelMotion {
     const dt = Number.isFinite(f.dt) ? clamp(f.dt, 0, T.maxDt) : 0;
     const zoom = clamp(f.zoom, 0, 1);
     this.t += dt;
+    this.up += dt;
     // Look deltas → rates (rad/s), so the sway is independent of frame rate.
     let yawRate = 0;
     let pitchRate = 0;

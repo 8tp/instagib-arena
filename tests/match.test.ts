@@ -82,12 +82,12 @@ test('the break is 24 s, and up to 27 only for replays that would eat the result
   }
 });
 
-// The match itself is 10 s. One in four ends in a tie and goes on until the next kill,
-// which has no limit: on a busy machine it once took 25 s.
+// The match itself is 10 s. One in four ends in a tie and goes on until the next kill (or
+// the next point on the hill), which has no limit: on a busy machine it once took 25 s, on a hill 56.
 const TIE_MS = 75_000;
 // Each in its own room, so they can run side by side.
 describe('whole matches', { concurrency: true }, () => {
-  test('time runs out, the vote takes no longer than the break, and the next map starts with bots', { timeout: 180_000 }, async () => {
+  test('time runs out, the vote takes no longer than the break, and the next map starts with bots', { timeout: 240_000 }, async () => {
     const roomId = await createRoom(server, { isPublic: true, mapId: 'reactor' });
     const a = await player(server, roomId);
     assert.equal(a.net.match?.fragLimit, 25);
@@ -112,8 +112,8 @@ describe('whole matches', { concurrency: true }, () => {
     assert.notEqual(next.mapId, 'reactor');
     await until('a clean score and four bots', () => a.net.roster().length === 4 && a.net.roster().every((r) => r.bot && r.frags === 0), 1_500);
     await until('a full clock', () => a.net.match!.endsAtClient! > next.resumeAtClient + 6_000, 500);
-    // They play on: somebody scores on the new map.
-    await until('a frag on the new map, or somebody on its hill', () => { a.shootAt(); return a.net.hill?.by || a.net.localFrags + a.net.roster().reduce((n, r) => n + r.frags, 0) > 0; }, 40_000);
+    // They play on: somebody scores on the new map. (If it is King of the Hill, that alone took up to 56 s.)
+    await until('a frag on the new map, or somebody on its hill', () => { a.shootAt(); return a.net.hill?.by || a.net.localFrags + a.net.roster().reduce((n, r) => n + r.frags, 0) > 0; }, 90_000);
     a.dispose();
   });
 
@@ -126,14 +126,14 @@ describe('whole matches', { concurrency: true }, () => {
     a.dispose();
   });
 
-  test('a vote can change the mode, and the one after it offers the room’s own again', { timeout: 90_000 }, async () => {
+  test('a vote can change the mode, and the one after it offers the room’s own again', { timeout: 240_000 }, async () => {
     const a = await player(server, await createRoom(server, { isPublic: true, mode: 'hill', mapId: 'nuketown' }));
     const votes = () => a.events.filter((e) => e.type === 'vote-start').map((e) => e.data);
-    const first = await until('the end', () => votes()[0], 25_000);
+    const first = await until('the end', () => votes()[0], TIE_MS);
     assert.deepEqual([...first.modes].sort(), ['ffa', 'hill', 'hill']);
     a.net.sendVote(first.options[first.modes.indexOf('ffa')]);
     await until('a free-for-all', () => a.net.mode === 'ffa' && a.net.hill === null && a.net.match?.fragLimit === 25, 3_000);
-    const second = await until('its end', () => { a.shootAt(); return votes()[1]; }, 30_000);
+    const second = await until('its end', () => { a.shootAt(); return votes()[1]; }, 24_000 + TIE_MS);
     assert.deepEqual([...second.modes].sort(), ['ffa', 'hill', 'hill']);
     a.net.sendVote(second.options[second.modes.indexOf('hill')]);
     await until('a hill', () => a.net.mode === 'hill' && a.net.hill?.hill, 3_000);

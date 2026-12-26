@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 296" width="760" height="296" role="img" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif"><title>40 players on one Node process. Milliseconds of work for one tick, with a match of 8 and a full Drive-in of 32 at the same time. Match: 0.8; Drive-in: 2.5; Whole process: 5.5</title>
+<text x="0" y="20" font-size="18" fill="#f0f6fc" font-weight="600">40 players on one Node process</text>
+<text x="0" y="43" font-size="14" fill="#9198a1">Milliseconds of work for one tick, with a match of 8 and a full Drive-in of 32 at the same time</text>
+<path d="M190 96V234" stroke="#30363d"/><text x="190" y="254" font-size="13" fill="#9198a1" text-anchor="middle">0</text>
+<path d="M318.5 96V234" stroke="#30363d"/><text x="318.5" y="254" font-size="13" fill="#9198a1" text-anchor="middle">4</text>
+<path d="M447 96V234" stroke="#30363d"/><text x="447" y="254" font-size="13" fill="#9198a1" text-anchor="middle">8</text>
+<path d="M575.5 96V234" stroke="#30363d"/><text x="575.5" y="254" font-size="13" fill="#9198a1" text-anchor="middle">12</text>
+<path d="M704 96V234" stroke="#30363d"/><text x="704" y="254" font-size="13" fill="#9198a1" text-anchor="middle">16 ms</text>
+<rect x="0" y="63" width="12" height="12" rx="3" fill="#c98f00"/>
+<text x="19" y="74" font-size="13" fill="#f0f6fc">99 of 100 are shorter</text>
+<circle cx="197" cy="69" r="6" fill="#c98f00"/>
+<text x="210" y="74" font-size="13" fill="#f0f6fc">The longest</text>
+<text x="176" y="117" font-size="14" fill="#f0f6fc" text-anchor="end">Match</text>
+<text x="176" y="134" font-size="12" fill="#9198a1" text-anchor="end">64 ticks a second</text>
+<path d="M190 109h7.6a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-7.6z" fill="#c98f00"/>
+<circle cx="215.7" cy="119" r="8" fill="#c98f00" stroke="#0d1117" stroke-width="2"/>
+<text x="229.7" y="124" font-size="14" fill="#f0f6fc" font-weight="600">0.8</text>
+<text x="176" y="163" font-size="14" fill="#f0f6fc" text-anchor="end">Drive-in</text>
+<text x="176" y="180" font-size="12" fill="#9198a1" text-anchor="end">16 ticks a second</text>
+<path d="M190 155h38.7a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-38.7z" fill="#c98f00"/>
+<circle cx="270.3" cy="165" r="8" fill="#c98f00" stroke="#0d1117" stroke-width="2"/>
+<text x="284.3" y="170" font-size="14" fill="#f0f6fc" font-weight="600">2.5</text>
+<text x="176" y="209" font-size="14" fill="#f0f6fc" text-anchor="end">Whole process</text>
+<text x="176" y="226" font-size="12" fill="#9198a1" text-anchor="end">the longest pause</text>
+<circle cx="366.7" cy="211" r="8" fill="#c98f00" stroke="#0d1117" stroke-width="2"/>
+<text x="380.7" y="216" font-size="14" fill="#f0f6fc" font-weight="600">5.5</text>
+<path d="M692 88V234" stroke="#9198a1" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="696" y="82" font-size="13" fill="#9198a1" text-anchor="end">15.6 ms: the next tick of the match</text>
+<text x="0" y="288" font-size="12" fill="#9198a1">scripts/hub-load.mts, 40 seconds on a shared Linux machine, December 25, 2026</text>
+</svg>

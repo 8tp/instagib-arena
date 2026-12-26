@@ -2,7 +2,8 @@
 // served as /sounds). See docs/audio.md.
 //
 //   npm run sounds -- <folder>             the one with sfx/, voice/, music/ and intro/ in it, or a
-//                                          checkout that has them in sounds/ or public/sounds/
+//                                          checkout that has them in sounds/ or public/sounds/;
+//                                          a trailer.mp4 beside them comes along
 //   npm run sounds -- --pack <file.tar.gz> packs sounds/ and prints its checksum
 //
 // A build asks for them by itself (--if-set) when the environment says where they are:
@@ -19,7 +20,7 @@ import { gunzipSync } from 'node:zlib';
 
 const HOME = resolve(process.env.SOUNDS_DIR ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'sounds')); // (elsewhere: tests)
 const NEW = `${HOME}.new`;
-const OURS = /^(CREDITS\.txt|(sfx|music|intro|corner|corner\/music)\/[a-z0-9_-]+\.mp3|voice\/[a-z]+\/([a-z0-9_-]+\.mp3|pack\.json))$/;
+const OURS = /^(CREDITS\.txt|trailer\.mp4|(sfx|music|intro|corner|corner\/music)\/[a-z0-9_-]+\.mp3|voice\/[a-z]+\/([a-z0-9_-]+\.mp3|pack\.json))$/;
 const MAX_BYTES = 200e6; // unpacked
 const args = process.argv.slice(2);
 const quiet = args.includes('--if-set');

@@ -26,9 +26,11 @@ import type { HitSound } from '../../settings/play';
 import { SampleBank, sampleOf, type SampleName } from './samples';
 import { standIn } from './stand-ins';
 import type { Stuff } from '../fx/surfaces';
+import { camBurst, camZoom, deathHit } from './death-sfx';
 import { robotBreak, wallHit } from './hit-sfx';
-import { chargeHum, death, hitTick, railShot, readyCue } from './weapon-sfx';
+import { chargeHum, hitTick, railShot, readyCue } from './weapon-sfx';
 
+export type KillcamCue = 'zoom' | 'burst' | 'end';
 export type LocalMoveKind = 'step' | 'jump' | 'airjump' | 'walljump' | 'land' | 'dash' | 'boost';
 
 // 3D profiles. Rails carry across the arena; footsteps are close-range
@@ -37,6 +39,16 @@ const RAIL_3D: SpatialOpts = { ref: 6, rolloff: 0.85, max: 140, send: 0.38 };
 const GIB_3D: SpatialOpts = { ref: 5, rolloff: 1.2, max: 70, send: 0.3 };
 const STEP_3D: SpatialOpts = { ref: 2.5, rolloff: 1.5, max: 30, send: 0.08 };
 const MOVE_3D: SpatialOpts = { ref: 3, rolloff: 1.3, max: 45, send: 0.15 };
+
+// The world is whole again this long after your death, whatever the killcam does (its own length).
+const DROP_SEC = 2.4;
+// Your death against your own shot: about twice as loud, and no more (sfx/preview.ts measures
+// it): it has to be bearable the tenth time. The killcam's own sounds stay under it.
+const DEATH = 0.44;
+const ZOOM = 0.55;
+const BURST = 0.3;
+// A death still hits this long: 'end' leaves it alone until then.
+const HIT_SEC = 1.2;
 
 // Minimum gap between the local "hup" grunts — bunny-hopping re-jumps every
 // ~0.7 s, and a grunt on every hop is grating.
@@ -74,6 +86,8 @@ export class SfxEngine {
   private bed: AmbienceBed | null = null;
   private ambienceOn = false;
   private charge: Voice | null = null;
+  private fallen: Voice | null = null;
+  private cam: Voice[] = [];
   private stepSide = 1;
   private lastHup = -99;
   private lastRemoteHup = -99;
@@ -96,7 +110,7 @@ export class SfxEngine {
     this.mixer.out.gain.value = v;
   }
   setSfxVolume(v: number) {
-    this.mixer.sfxBus.gain.value = v;
+    this.mixer.setSfx(v);
   }
   setAnnouncerVolume(v: number) {
     this.mixer.announcerBus.gain.value = v;
@@ -360,13 +374,34 @@ export class SfxEngine {
     return this.commit(v, 'impact');
   }
 
-  /** You got fragged. */
-  death(vol = 1, at?: number) {
+  /** You got fragged: the loudest thing in the game, and the rest of it falls away. `wet`: your head was under water. */
+  death(vol = 1, wet = this.under !== null, at?: number) {
     this.chargeStop();
-    const v = this.voice(vol, at);
-    death(v, this.bank);
-    this.mixer.toWorld(v, this.mixer.sendLo);
-    return this.commit(v, 'self');
+    const v = this.voice(vol * DEATH, at);
+    deathHit(v, this.bank, wet, this.layer('death'), this.layer('death-parts'), wet ? this.layer('death-water') : undefined);
+    v.out.connect(this.mixer.blow);
+    this.mixer.drop(vol, DROP_SEC);
+    return (this.fallen = this.commit(v, 'death'));
+  }
+
+  /**
+   * The killcam's own sounds: 'zoom' is the flight to the killer, which arrives after `sec`;
+   * 'burst' your robot in front of the camera; 'end' ends it all, at any moment.
+   */
+  killcam(what: KillcamCue, sec = 0.6, at?: number) {
+    if (what === 'end') {
+      this.mixer.undrop();
+      const now = this.ctx.currentTime;
+      const old = this.fallen && now - this.fallen.t >= HIT_SEC ? [this.fallen] : [];
+      for (const v of [...this.cam, ...old]) if (v.end > now) this.mixer.stop(v, 0.1);
+      this.cam = [];
+      return;
+    }
+    const v = this.voice(what === 'zoom' ? ZOOM : BURST, at);
+    if (what === 'zoom') camZoom(v, this.bank, sec);
+    else camBurst(v, this.bank, this.layer('cam-burst'));
+    v.out.connect(this.mixer.blow);
+    this.cam = [...this.cam.filter((x) => x.end > v.t), this.commit(v, 'death')];
   }
 
   /** The multi-kill ladder (`level` = kills in the chain) or a streak milestone (1..5). */

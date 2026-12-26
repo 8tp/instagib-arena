@@ -13,6 +13,7 @@ import type { BotBrain, BotObjective, BotShot, BotTarget } from '../src/game/bot
 import { navFor } from '../src/game/bot-nav';
 import { mapById } from '../src/game/arena-map-data';
 import { ONLINE_MAP_POOL } from '../src/game/arena-data';
+import { mayGloat } from '../src/game/replay-clock';
 import type { GameMode } from '../src/game/constants';
 import { mediumAt } from '../src/game/water/pool';
 import type { Vec3 } from '../src/game/types';
@@ -104,6 +105,7 @@ export type BotHost<F extends Fighter, R extends BotRoom> = {
   announce: (room: R) => void; // the roster changed
   shoot: (bot: F, shot: BotShot, now: number) => void;
   recover: (bot: F, room: R, now: number) => void; // fell out of the world
+  taunt: (bot: F, room: R) => void;
 };
 
 export const newRoomBots = (asked: boolean | null): RoomBots => ({ asked, shortSince: 0, overSince: 0, debtMs: 0, slow: false, goal: null });
@@ -245,6 +247,12 @@ export class ServerBots<F extends Fighter, R extends BotRoom> {
     bots.forEach((b, i) => b.brain!.setLevel(level + ((i % 3) - 1) * 0.12));
   }
 
+  // A bot got a person. Now and then it taunts, if nobody else is there to see it.
+  gloat(room: R, bot: F, victim: F, now: number): void {
+    const eyes = [...room.members].flatMap((id) => this.host.clients.get(id) ?? []).filter((c) => c !== bot && c !== victim && c.disconnectedAt === 0 && c.respawnAt <= now);
+    if (mayGloat(mapById(room.mapId).boxes, bot.pos, eyes.map((c) => c.pos), Math.random())) bot.brain?.gloat();
+  }
+
   // A person and a bot settled a fight.
   fought(room: R, person: F, won: boolean): void {
     nudgeLevel(person, won, this.level(this.split(room).people));
@@ -322,6 +330,7 @@ export class ServerBots<F extends Fighter, R extends BotRoom> {
         c.pos.z = b.pos.z;
         c.yaw = wrap(b.yaw + Math.PI); // brains look down +z, players down -z
         c.pitch = b.pitch;
+        if (b.takeTaunt()) this.host.taunt(c, room);
         if (!shot) continue;
         this.host.shoot(c, shot, now);
         if (room.state !== 'active') return; // that was the winning one

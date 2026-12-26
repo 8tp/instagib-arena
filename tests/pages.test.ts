@@ -82,7 +82,7 @@ describe('every page', () => {
     const bad: string[] = [];
     await Promise.all([...wanted].map(async ([url, from]) => {
       // Built by Vite, or put there by `npm run sounds`.
-      if (url.startsWith('/src/') || url === '/sounds/CREDITS.txt') return;
+      if (url.startsWith('/src/') || url === '/sounds/CREDITS.txt' || url === '/trailer.mp4') return;
       const [path, hash] = url.split('#');
       const r = await fetch(base + path);
       if (r.status !== 200) return void bad.push(`${url} on ${from}: ${r.status}`);

@@ -20,8 +20,11 @@
     <!-- Social link previews: a pasted invite / share link renders as a game,
          not a naked URL. share.jpg (1200x630) is cut from public/cover.webp.
          OG image MUST be an absolute URL — relative paths fail in several
-         scrapers (Facebook, Slack, some Discord cases). -->
-    <meta property="og:type" content="website" />
+         scrapers (Facebook, Slack, some Discord cases).
+         The trailer plays inside the preview where a site can do that (Discord wants
+         og:type video for it); the rest show the picture. It comes with the sound
+         clips, not from this repository (docs/audio.md). -->
+    <meta property="og:type" content="video.other" />
     <meta property="og:site_name" content="Instagib Arena" />
     <meta property="og:url" content="https://instagib.win/" />
     <meta property="og:title" content="Instagib Arena: one shot, one kill" />
@@ -33,6 +36,11 @@
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="A blue robot aiming a railgun, and the instagib logo" />
+    <meta property="og:video" content="https://instagib.win/trailer.mp4" />
+    <meta property="og:video:secure_url" content="https://instagib.win/trailer.mp4" />
+    <meta property="og:video:type" content="video/mp4" />
+    <meta property="og:video:width" content="1280" />
+    <meta property="og:video:height" content="720" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:site" content="@huddledaim" />
     <meta name="twitter:creator" content="@huddledaim" />
@@ -62,6 +70,15 @@
         "sameAs": ["https://github.com/8tp/instagib-arena", "https://wavedash.com/games/instagib-arena"],
         "playMode": ["MultiPlayer", "SinglePlayer"],
         "inLanguage": "en",
+        "trailer": {
+          "@type": "VideoObject",
+          "name": "Instagib Arena 2.0 trailer",
+          "description": "Robots, railguns, taunts and hats: what is new in Instagib Arena 2.0.",
+          "thumbnailUrl": "https://instagib.win/share.jpg",
+          "contentUrl": "https://instagib.win/trailer.mp4",
+          "uploadDate": "2026-12-25T20:00:00-06:00",
+          "duration": "PT54S"
+        },
         "offers": {
           "@type": "Offer",
           "price": "0",

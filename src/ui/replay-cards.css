@@ -50,7 +50,50 @@
   font-size: calc(60 * var(--u));
 }
 .rc-killcam .pl-pins span {
-  animation: rc-stamp 0.26s calc(0.54s + var(--i) * 0.07s) both;
+  animation: rc-stamp 0.26s calc(1.1s + var(--i) * 0.07s) both;
+}
+/* Their card's picture, at the end of the plate: the name fades into it. */
+.rc-killcam .pl:has(.rc-strip) .pl-top {
+  padding-right: 13em;
+}
+.rc-strip {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 15em;
+  height: 100%;
+  -webkit-mask: linear-gradient(90deg, transparent, #000 4em);
+  mask: linear-gradient(90deg, transparent, #000 4em);
+}
+
+/* ── The hit: who it was (the rest is kill-screen.css) ── */
+.rc-by {
+  position: absolute;
+  left: 50%;
+  top: 13%;
+  translate: -50% 0;
+  padding: calc(12 * var(--u)) calc(30 * var(--u)) calc(14 * var(--u));
+  border-radius: calc(5 * var(--u));
+  background: linear-gradient(var(--c), var(--c)) 0 100% / 100% calc(6 * var(--u)) no-repeat, var(--hud-bg, rgba(12, 12, 14, 0.8));
+  color: var(--hud-text, #f5f1e8);
+  text-align: center;
+  white-space: nowrap;
+  animation: rc-by 0.9s linear both;
+}
+.rc-by small {
+  display: block;
+  font: 800 calc(26 * var(--u))/1 var(--k-font);
+  color: var(--hud-dim, #aaa7a2);
+}
+.rc-by b {
+  display: inline-block;
+  font: 800 calc(84 * var(--u))/1.1 var(--k-font);
+}
+.rc-by b[data-long] {
+  font-size: calc(60 * var(--u));
+}
+[data-calm] .rc-by {
+  animation-name: rc-by-calm;
 }
 
 /* It slides in from the left, the name a moment behind it. */
@@ -62,7 +105,7 @@
   --at: 0.05s;
 }
 .rc-killcam .rc-foot {
-  --at: 0.24s;
+  --at: 0.95s;
 }
 .rc-foot .pl {
   animation: rc-plate 0.16s var(--rc-out) var(--at) both;
@@ -74,7 +117,7 @@
   animation: rc-plate-out 0.14s ease-in both;
 }
 .rc-killcam .pl-nums span {
-  animation: rc-num 0.14s ease-out calc(0.42s + var(--i) * 0.06s) both;
+  animation: rc-num 0.14s ease-out calc(1.08s + var(--i) * 0.06s) both;
 }
 .rc-killcam[data-beat='leave'] .pl-pins,
 .rc-over[data-beat='leave']:not(.rc-play) :is(.rc-skip, .rc-heads) {
@@ -300,6 +343,8 @@
   }
 }
 
+@keyframes rc-by { 0% { scale: 1.3; } 7% { scale: 0.97; } 10%, 86% { scale: 1; opacity: 1; } 100% { opacity: 0; } }
+@keyframes rc-by-calm { 0%, 86% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes rc-plate { from { transform: translateX(calc(-100% - 60px)); } }
 @keyframes rc-plate-out { to { transform: translateX(calc(-100% - 60px)); } }
 @keyframes rc-name { from { transform: translateX(-16em); } }

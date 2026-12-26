@@ -1,101 +1,252 @@
 <div align="center">
 
-# ⚡ Instagib Arena
+<a href="https://instagib.win"><img src="docs/media/banner.webp" alt="Instagib Arena: a blue robot with a railgun on a street at sunset" width="100%"></a>
 
-**One railgun. One shot. One kill.**
+# Instagib Arena
 
-A browser-based, server-authoritative instagib FPS.<br/>
-No health bars, no loadouts — the whole game is **aim and movement**.
+**One railgun. One shot. One kill. Free, in your browser.**
 
-<a href="https://instagib.win"><strong>▶ &nbsp;PLAY NOW — instagib.win</strong></a><br/>
-<sub>free · no download · no install · optional account</sub>
+<a href="https://instagib.win"><img src="docs/media/button-play.svg" alt="Play now on instagib.win" height="60"></a>&nbsp;&nbsp;<a href="https://wavedash.com/games/instagib-arena"><img src="docs/media/button-wavedash.svg" alt="Play on Wavedash" height="60"></a>
 
-<br/>
+[![Version 2.0](https://img.shields.io/badge/version-2.0-ffc71f?style=flat-square&labelColor=432d57)](https://instagib.win/changelog) [![No download](https://img.shields.io/badge/no-download-ffc71f?style=flat-square&labelColor=432d57)](https://instagib.win) [![CI](https://img.shields.io/github/actions/workflow/status/8tp/instagib-arena/ci.yml?branch=main&label=CI&style=flat-square&labelColor=432d57&logo=githubactions&logoColor=fbf0dc)](https://github.com/8tp/instagib-arena/actions/workflows/ci.yml) [![License AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-ff4d2e?style=flat-square&labelColor=432d57)](LICENSE) [![Three.js](https://img.shields.io/badge/Three.js-WebGL-a4dd2b?style=flat-square&labelColor=432d57&logo=threedotjs&logoColor=fbf0dc)](https://threejs.org) [![TypeScript](https://img.shields.io/badge/TypeScript-end_to_end-a4dd2b?style=flat-square&labelColor=432d57&logo=typescript&logoColor=fbf0dc)](tsconfig.json) [![Node 24](https://img.shields.io/badge/Node-24-a4dd2b?style=flat-square&labelColor=432d57&logo=nodedotjs&logoColor=fbf0dc)](#quick-start)
 
-[![CI](https://github.com/8tp/instagib-arena/actions/workflows/ci.yml/badge.svg)](https://github.com/8tp/instagib-arena/actions/workflows/ci.yml)
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
-[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
-[![TypeScript](https://img.shields.io/badge/TypeScript-end_to_end-3178c6.svg)](tsconfig.json)
+</div>
 
-<br/>
+Instagib Arena is a free, open source **browser FPS**: a multiplayer **arena shooter** where every hit is a kill. That is what [instagib](https://instagib.win/what-is-instagib) means. Everybody has the same railgun, so aim and movement decide. It runs on **Three.js and WebGL** with a Node server of its own, and it needs no download and no account.
 
-<img src="public/cover.webp" alt="Instagib Arena, an instagib FPS in the browser" width="720" />
+<div align="center">
 
-<sub>Raw **Three.js** rendering · **64 Hz binary netcode** with lag compensation · one **Node** process (Express + `ws` + SQLite)</sub>
+<a href="https://instagib.win/trailer.mp4"><img src="docs/media/trailer.webp" alt="Watch the trailer: two robots shoot at each other in the air between platforms in deep space" width="720"></a>
+
+**[The game](#the-game)** · **[How it works](#how-it-works)** · **[Performance](#performance)** · **[Quick start](#quick-start)** · **[Documentation](#documentation)** · **[Contributing](#contributing)**
 
 </div>
 
 ---
 
-## Features
+## The game
 
-- **One-shot railgun.** No health, no armor, no other weapons. Pure duel of aim + movement.
-- **Fast movement.** Strafe-jump acceleration, air control, double-jump, wall-jump, a directional dash, and a boost off any floor or wall close by.
-- **Game modes.** Free-for-all, **Team Deathmatch** (Red vs Blue), **King of the Hill**, **Duel** (1v1) and **Ranked Duel** (Elo, needs an account). Bots keep public rooms going until people join.
-- **Server-authoritative multiplayer** with serious netcode (see [below](#the-netcode)):
-  - Lag compensation — the server rewinds every target to the shooter's render time before raycasting hitboxes. What you saw is what you hit.
-  - 64 Hz binary snapshots, clock sync, ping-aware interpolation of the other players, dead-reckoning through packet loss.
-  - Anti-cheat: fire-rate gate, shot-origin sanity, horizontal **and vertical** speed clamps, message-rate flood guard, and an **aim outlier watch** that writes a note for a person to look at. It never touches the match.
-  - **Reconnect / session resume** — a mid-match drop holds your slot + score for a grace window.
-- **Rooms & lobby.** Quick-match, open matches anyone can join or watch, and private matches with a link. After a match: the last kill and the play of the game, everybody's robot on the map just played, and a **vote** for the next map.
-- **The Drive-in.** A place without a score, always open from the menu, for 32 people at a time: a playground of roofs and cars, a course against the clock, third person, trades face to face, and your own car to sell from ([`docs/hub.md`](docs/hub.md)).
-- **Games hall and case battles.** Games of chance at the Drive-in, played with coins earned in the game: the server draws everything, every past round can be checked in the browser, and there is a limit for each day. No money goes in or out. `CASINO=off` closes both ([`docs/casino.md`](docs/casino.md)).
-- **Weekly challenge.** Every Monday another task in the training range, the same for everybody, with as many tries as you like. The best medal pays credits once.
-- **Progression.** XP, levels, credits, achievements, daily and weekly **challenges**, and a bonus for the first win of the day. A guest keeps what they earn for 30 days after their last visit; signing up turns the guest into an account.
-- **Items.** Four robots, hats, guns, dyes, rail colors, kill effects, emotes, player cards and intros for the play of the game, from levels, cases, a market and trades, and from the **Top Shelf**: things one has to earn before one can buy them. Coins are earned in the game and can't be bought. Purely visual, never an advantage. Checked server-side.
-- **Events.** Rush hour (every day, double coins for an hour), a double XP weekend every second week, and what staff put on: a coin day, the map of the week, a hill night. They count for everybody who is online.
-- **Offline play.** Matches against bots that see, hear and aim like people, at the difficulty you choose, and a **training range** with nine drills.
-- **Juice + feedback.** Killcams, medals, an announcer with several voice packs, hit markers, and a crosshair you can change.
-- **Leaderboards.** All-time, weekly and daily, for accounts.
-- **Friends.** See who is on, join them, invite them.
-- **Accessibility.** Reduced effects (no shake, no flashes), captions for the announcer, a screen-reader live region, a bright-enemy aid, every key can be changed, UI scaling.
-- **Admin dashboard** (`/admin`). KPIs, activity and retention, matches and players, and an inbox for the feedback sent from inside the game.
+<p>
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/still-play.webp">
+  <img src="docs/media/loop-play.webp" alt="Six seconds of a match on Deep End, seen by the player: a dive through the pool, and three kills with the railgun" width="100%">
+</picture>
+</p>
 
----
+One hit is a kill, and after a shot the railgun needs 1.2 seconds. So you had better hit, or keep moving: strafe-jump, dash, boost off a floor or a wall, kick off the next wall. All moves with their numbers: [instagib.win/movement](https://instagib.win/movement).
 
-## The netcode
+### Modes
 
-The hot path is engineered like a real arena shooter, not a tech demo. The
-short version:
+| Mode | Players | How you win |
+| --- | --- | --- |
+| **Free-for-all** | up to 8 | 25 kills, or 15 when only two or three play |
+| **Team Deathmatch** | up to 8 | 40 kills as a team, Red against Blue |
+| **[King of the Hill](https://instagib.win/king-of-the-hill)** | up to 8 | Points: one for every second alone on the marked spot. It moves every 45 seconds |
+| **Duel** | 2 | 15 kills |
+| **[Ranked duel](https://instagib.win/ranked)** | 2 | 15 kills, for your rank. With seasons, map bans and rematches |
+| **Solo** | you and bots | As in a match, against bots as good as you want them |
+| **[Training range](https://instagib.win/training)** | you | Nine drills, and a new weekly challenge every Monday |
 
-| Piece | How it works |
+A match lasts five minutes at most. On a tie the next kill wins. If too few people are on, bots fill the public rooms and leave when players join.
+
+### Maps
+
+<p>
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/still-maps.webp">
+  <img src="docs/media/loop-maps.webp" alt="Robots arrive on five maps: a street at sunset, a swimming pool, a library, a bridge in space and a drilling tower" width="100%">
+</picture>
+</p>
+
+<table>
+<tr>
+<td width="33%"><a href="https://instagib.win/maps/causeway"><img src="public/maps/causeway-card.webp" alt="Causeway: islands and bridges in deep space around one tower"></a><br><b>Causeway</b><br>Islands and bridges in deep space</td>
+<td width="33%"><a href="https://instagib.win/maps/cul-de-sac"><img src="public/maps/cul-de-sac-card.webp" alt="Cul-de-sac: a street at sunset with two houses and a water tower"></a><br><b>Cul-de-sac</b><br>Two houses that face each other</td>
+<td width="33%"><a href="https://instagib.win/maps/deep-end"><img src="public/maps/deep-end-card.webp" alt="Deep End: an indoor swimming pool with diving boards"></a><br><b>Deep End</b><br>A pool that fills and drains</td>
+</tr>
+<tr>
+<td><a href="https://instagib.win/maps/backrooms"><img src="public/maps/backrooms-card.webp" alt="Backrooms: yellow office rooms without windows over a flooded floor"></a><br><b>Backrooms</b><br>Doors that lead somewhere else</td>
+<td><a href="https://instagib.win/maps/reactor"><img src="public/maps/reactor-card.webp" alt="Reactor: a power plant with a glowing core"></a><br><b>Reactor</b><br>A power plant and its core</td>
+<td><a href="https://instagib.win/maps/lounge"><img src="public/maps/lounge-card.webp" alt="Lounge: a living room and kitchen, seen as small as a rat"></a><br><b>Lounge</b><br>A living room, and you are tiny</td>
+</tr>
+<tr>
+<td><a href="https://instagib.win/maps/overdue"><img src="public/maps/overdue-card.webp" alt="Overdue: a library in daylight"></a><br><b>Overdue</b><br>A library, made for duels</td>
+<td><a href="https://instagib.win/maps/container-yard"><img src="public/maps/container-yard-card.webp" alt="Container Yard: a container terminal at night with a yellow crane"></a><br><b>Container Yard</b><br>A terminal at night, for duels</td>
+<td><a href="https://instagib.win/maps/derrick"><img src="public/maps/derrick-card.webp" alt="Derrick: an oil refinery at dusk around a drilling tower"></a><br><b>Derrick</b><br>An oil refinery at dusk, for duels</td>
+</tr>
+</table>
+
+### Robots, hats and medals
+
+<table>
+<tr>
+<td width="50%"><img src="public/news/robots.webp" alt="The four robots side by side: Classic, Chunk, Dart and Crumb"></td>
+<td width="50%"><img src="public/news/top-shelf.webp" alt="A yellow robot holding a gun made of stained glass"></td>
+</tr>
+<tr>
+<td><b>Four robots</b> to play as, with hats, guns, dyes, rail colors, kill effects, emotes and player cards</td>
+<td><b>The Top Shelf</b>: things you have to earn before you can buy them, with coins from playing</td>
+</tr>
+</table>
+
+<p align="center"><img src="docs/media/medals/head.svg" alt="Medal for a headshot" width="84">&nbsp;<img src="docs/media/medals/double.svg" alt="Medal for a double kill" width="84">&nbsp;<img src="docs/media/medals/triple.svg" alt="Medal for a triple kill" width="84">&nbsp;<img src="docs/media/medals/quad.svg" alt="Medal for a quad kill" width="84">&nbsp;<img src="docs/media/medals/penta.svg" alt="Medal for a penta kill" width="84"><br>Medals for a headshot, and for a double, triple, quad and penta kill</p>
+
+**Nothing costs real money.** Coins and items come from playing, and coins can't be bought, sold or paid out. Items change how you look, never how you play.
+
+### The Drive-in
+
+<p>
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/still-drive-in.webp">
+  <img src="docs/media/loop-drive-in.webp" alt="The Drive-in at dusk: parked cars with things for sale, a big screen, and two robots trading a hat and shaking hands" width="100%">
+</picture>
+</p>
+
+A [place to hang out](https://instagib.win/drive-in) between matches, for 32 people at a time and without a score. Climb the roofs, race the course, trade face to face, or park your own car and sell from it.
+
+It also has a **games hall** with seven games of chance, and players can battle for the contents of cases. Both use only coins from the game. The chances are shown, there is a limit for each day, and you can switch the hall off in Settings.
+
+<details>
+<summary><b>What each game gives back</b></summary>
+<br>
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-hall-dark.svg">
+  <img src="docs/media/chart-hall-light.svg" alt="Of 100 coins bet, this many come back on average: Blackjack 99.4, Jukebox Poker 98.3, Drop 98, The Minefield at most 98, Popcorn 95.1, The Late Show 95, Overcharge 95" width="700">
+</picture>
+</p>
+
+Calculated by [`scripts/casino-returns.mts`](scripts/casino-returns.mts). The rules and pay tables are in [`docs/casino.md`](docs/casino.md).
+</details>
+
+### Controls
+
+| Action | Key |
 | --- | --- |
-| **Tick rates** | Client sim, position upload, and server snapshots all run at **64 Hz**. Hits are event-driven and sub-tick. |
-| **Binary wire** | The two hot messages are hand-packed binary ([`netcodec.ts`](src/game/netcodec.ts)): state rows quantize position to i16 (3.9 mm) → **~30–35 B/player/tick**; everything rare stays JSON. |
-| **State/meta split** | Per-tick snapshots carry only numbers; identity + cosmetics ride a separate `meta` channel sent **only on change**. |
-| **Anti-alias resample** | The server resamples every player's received positions to one consistent instant (per-sender adaptive lag, 20–180 ms) before snapshotting — and records **the same pose** into lag-comp history, so render == rewind *by construction*. |
-| **Lag compensation** | Shots carry the shooter's `renderTime`; the server rewinds every hitbox to exactly what was on the shooter's screen (favor-the-shooter). How far back a shot may reach is capped by what the server itself measured for that player, and never more than 500 ms ([`rewind-cap.ts`](server/rewind-cap.ts)). |
-| **Interpolation** | The delay follows each client's own latency: 55 to 220 ms, from the age of the last 4 s of snapshots, and it moves so slowly (at most 4 % of playback speed) that nobody sees it. Dead-reckoning covers brief loss. |
-| **Transport** | WebSocket with Nagle off + backpressure-aware sends, behind a **transport seam** that's ready for QUIC datagrams — a WebTransport channel is built and E2E-tested, gated on UDP ingress ([the plan](docs/NETCODE-UDP-PLAN.md)). |
-| **Headroom** | The 64 Hz loop holds **1200 simulated clients** on one core ([`scripts/netcode-stress.ts`](scripts/netcode-stress.ts)); `loopLagMs` on `/api/live` is the always-on event-loop health gauge. |
+| Move, aim, fire | <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd>, mouse, left click |
+| Jump | <kbd>Space</kbd>, again in the air, at a wall to kick off it, held to hop |
+| Dash | <kbd>Shift</kbd> |
+| Boost off a floor or wall close by | Right click |
+| Scoreboard, menu | <kbd>Tab</kbd>, <kbd>Esc</kbd> |
 
-Deep dives: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) ·
-[`docs/NETCODE-UDP-PLAN.md`](docs/NETCODE-UDP-PLAN.md) ·
-[`docs/NETCODE-TCP-LOAD.md`](docs/NETCODE-TCP-LOAD.md)
+Every key can be changed. **Controllers** for Xbox, PlayStation and Switch work in every menu and match, some with gyro aim ([what works in which browser](docs/controllers.md)). If flashing light bothers you, turn on "Reduced effects" in Settings, under Comfort, before you play.
 
 ---
 
-## Tech stack
+## How it works
 
-| Layer        | Choice                                                              |
-| ------------ | ------------------------------------------------------------------ |
-| Rendering    | [Three.js](https://threejs.org) (imperative, single `<canvas>`)    |
-| Client app   | React 19 + React Router, bundled by [Vite](https://vitejs.dev)     |
-| Styling      | Tailwind CSS v4                                                     |
-| Game server  | Node.js + [`ws`](https://github.com/websockets/ws), run via `tsx`  |
-| HTTP / API   | Express (static client + stats/auth/admin APIs)                     |
-| Store        | SQLite via `better-sqlite3` (no ORM, no migrations)                |
-| Language     | TypeScript end to end                                               |
+No game engine and no networking library: movement, netcode, bots and effects are in this repository.
 
-No game engine, no networking library, no framework on the hot path — the
-interesting parts are all in this repo.
+| Part | Made with |
+| --- | --- |
+| Picture | [Three.js](https://threejs.org) on one canvas, WebGL |
+| Menus and HUD | React 19, React Router, Tailwind CSS 4, built with [Vite](https://vite.dev) |
+| Server | Node 24, Express and [`ws`](https://github.com/websockets/ws), one process on one port |
+| Data | SQLite through `better-sqlite3`, no ORM |
+| Language | TypeScript on both sides |
+
+```mermaid
+flowchart LR
+  subgraph browser["Browser"]
+    ui["React<br/>menus and HUD"] <--> engine["Three.js<br/>movement, shots, picture, sound"]
+  end
+  subgraph node["Node server, one process, one port"]
+    http["Express<br/>the built game, pages, /api"]
+    game["Game server<br/>rooms, hits, scores<br/>64 ticks a second"]
+    db[("SQLite")]
+    http --> db
+    game --> db
+  end
+  ui <-->|"HTTP /api"| http
+  engine <-->|"WebSocket /ws/instagib<br/>positions binary, the rest JSON"| game
+  sounds["Sound store<br/>one packed file"] -.->|"when it is built"| http
+  wavedash["Wavedash<br/>its own build of the game,<br/>same server"] <-->|"sign-in, API and match"| node
+```
+
+### From a click to a kill
+
+The browser never reports a kill. It says where it shot and what time it was on the screen, and the server decides.
+
+```mermaid
+sequenceDiagram
+  participant A as Shooter's browser
+  participant S as Server
+  participant R as Everybody in the room
+  A->>A: Click: draws the beam and, if it looks like a hit, the hit marker
+  A->>S: shoot: eye, direction, time on the screen
+  S->>S: Too soon after the last shot, or an eye that can't be there? Dropped
+  S->>S: Puts everybody back to where the shooter saw them
+  S->>S: Finds the nearest one on the line, before the first wall
+  S->>R: beam: seen and heard by the others, hit or miss
+  S->>R: kill: who, whom, headshot or not
+  R->>R: Kill feed, medals, score. The victim gets the killcam
+```
+
+How far back a shot may reach is limited by what the server itself measured for that player, and is never more than 500 ms. What the shooter saw and what the server looks up are the same positions, because both come from the same history.
+
+### The life of a match
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  state "Get ready, 3 s" as ready
+  state "Match, 5 min at most" as live
+  state "Overtime" as over
+  state "Last kill, play of the game,<br/>results and vote" as vote
+  [*] --> ready
+  ready --> live
+  live --> vote: the score is reached,<br/>or time is up
+  live --> over: time is up, a tie
+  over --> vote: the next kill
+  vote --> ready: the next map, after about 24 s
+```
+
+Ranked duels end in a rating and an offer for a rematch instead of a vote. If you lose the connection, your place and score are kept for 20 seconds.
+
+### The netcode in short
+
+| What | How |
+| --- | --- |
+| **Rate** | Movement, uploads and snapshots run 64 times a second |
+| **Size** | A player in a snapshot takes about 15 bytes. Positions are exact to 3.9 mm |
+| **Others** | Drawn 55 to 220 ms in the past, depending on your connection, so that they move smoothly |
+| **Loss** | If packets are missing, the others go on as they moved, for up to 120 ms |
+| **Cheating** | The server checks speed, rate of fire, where a shot starts and every wall in between |
+
+The long version: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+---
+
+## Performance
+
+What we measured, how, and what got worse with 2.0: [`docs/performance.md`](docs/performance.md).
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-tick-dark.svg">
+  <img src="docs/media/chart-tick-light.svg" alt="40 players on one Node process. Longest tick of the match 0.8 ms, of the Drive-in 2.5 ms, longest pause of the whole process 5.5 ms. The next tick of the match comes after 15.6 ms" width="100%">
+</picture>
+</p>
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-start-dark.svg">
+  <img src="docs/media/chart-start-light.svg" alt="From the address to a Play button you can press. On 3 Mbit/s 4.6 seconds before 2.0 and 1.7 with it, on 1.5 Mbit/s 7.1 and 2.8" width="100%">
+</picture>
+</p>
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-data-dark.svg">
+  <img src="docs/media/chart-data-light.svg" alt="What the server sends to each player: 7 kilobytes a second in a match of 8, 9.6 at the Drive-in with 32 people, 11.1 at a machine in the games hall" width="100%">
+</picture>
+</p>
 
 ---
 
 ## Quick start
 
-**Prerequisites:** Node **24 LTS** (the build/toolchain needs it). With
-[`fnm`](https://github.com/Schniz/fnm) or `nvm`, e.g. `fnm use 24`.
+You need [Node](https://nodejs.org) 24.
 
 ```bash
 git clone https://github.com/8tp/instagib-arena.git
@@ -104,228 +255,121 @@ npm install
 npm run dev
 ```
 
-`npm run dev` runs two processes together (via `concurrently`):
-
-- **Vite** dev server on <http://localhost:5173> — the client, with HMR.
-- **Game server** on `:8787` — the WebSocket game + APIs.
-
-Vite proxies `/api` and `/ws/instagib` to the game server, so the browser always
-talks to a **single origin** — exactly like production. Open
-<http://localhost:5173> and press **Play**.
-
-You can also run them separately: `npm run dev:web` and `npm run dev:server`.
+Open <http://localhost:5173> and press Play. Vite serves the client there and passes `/api` and the game's socket on to the server on port 8787. The database is created on first start, in `data/`. No keys, no accounts, nothing else to set up.
 
 ### Production
 
 ```bash
-npm run build      # vite build -> dist/
-npm start          # NODE_ENV=production tsx server/index.ts
-# or both at once:
-npm run serve
+npm run build   # the client, to dist/
+npm start       # one server for everything, on port 8787
 ```
 
-In production the **single Node server** (default port `8787`) serves the built
-client from `dist/`, the APIs under `/api`, and the game socket at
-`/ws/instagib` — all on one port. Put any TLS terminator / reverse proxy /
-CDN in front of it; the WebSocket rides the same origin. See
-[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the Railway + Cloudflare setup
-the live site runs on.
+Or with Docker:
 
----
-
-## Controls
-
-| Input              | Action                              |
-| ------------------ | ----------------------------------- |
-| Mouse              | Aim                                 |
-| Left click         | Fire (one shot, one kill)           |
-| `W` `A` `S` `D`    | Move                                |
-| `Space`            | Jump, again in the air: double-jump, held: hop |
-| `Shift`            | Dash (directional, on a cooldown)   |
-| Right click        | Boost off a floor or wall close by  |
-| `Space` at a wall  | Wall-jump                           |
-| `Tab`              | Scoreboard                          |
-| `Esc`              | Release mouse / open the menu       |
-
-All keybinds, mouse sensitivity (cm/360), FOV, crosshair, and volumes are
-configurable in the in-game **Settings** menu and persist in `localStorage`. The moves with their
-numbers: [instagib.win/movement](https://instagib.win/movement).
-
-Or play with a controller, in every menu and match: [`docs/controllers.md`](docs/controllers.md).
-
----
-
-## Game modes
-
-| Mode | Players | Win condition |
-| ---- | ------- | ------------- |
-| **Free-for-all** | up to 8 | First to 25 kills, or to 15 when only two or three play. |
-| **Team Deathmatch** | up to 8 | Red vs Blue, no friendly fire. First team to 40 kills. |
-| **King of the Hill** | up to 8 | Alone on the marked spot: a point a second, and it moves. |
-| **Duel** | 2 | First to 15 kills. |
-| **Ranked Duel** | 2 | First to 15 kills, for Elo. Needs an account; leaving forfeits. |
-
-Every match also ends after five minutes: the leader wins, and in a tie the next kill does.
-The limits live in `src/game/constants.ts`, shared by the client and the server; how a match ends is
-in `server/match-rules.ts`.
-
----
-
-## Configuration
-
-Set these in your process manager or shell. All are optional; the ones that matter first:
-
-| Variable        | Default            | Purpose                                                        |
-| --------------- | ------------------ | -------------------------------------------------------------- |
-| `PORT`          | `8787`             | Port the Node server listens on.                               |
-| `HOST`          | `0.0.0.0` (prod)   | Bind address.                                                  |
-| `DATA_DIR`      | `./data`           | Directory for runtime data (the SQLite DB).                    |
-| `DATABASE_PATH` | `./data/instagib.sqlite` | Explicit DB file path (overrides `DATA_DIR`).           |
-| `APP_BASE_URL`  | _(unset)_          | Production WebSocket origin allow-list. When set, only browsers loading the app from this origin may open the game socket. Unset = same-origin only. |
-| `ADMIN_USERNAMES` | _(unset)_        | Comma-separated account names auto-promoted to admin.          |
-| `TRUST_PROXY_HOPS` | `1` on Railway, else `0` | How many proxies in front of the server to believe about addresses. |
-| `SERVER_BOTS`   | `on`               | Bots in public rooms; `off` turns them off.                    |
-| `CASINO`        | `all`              | Where the games hall and case battles are open: `all`, `site` (not for who plays on Wavedash) or `off`. Where they are closed, the guide and "What's new" don't mention them. |
-| `SOUNDS_FROM`   | _(unset)_          | Where the build gets the recorded sounds ([`docs/audio.md`](docs/audio.md)). |
-
-The full list, with what each one is for: [`.env.example`](.env.example).
-
----
-
-## Project structure
-
-```
-instagib-arena/
-├─ index.html             # Vite entry
-├─ src/
-│  ├─ main.tsx            # React root + router
-│  ├─ pages/Landing.tsx   # the front page
-│  ├─ Shell.tsx           # /play: the menu first, the game behind it
-│  ├─ InstagibClient.tsx  # the game client: canvas mount, match, menus
-│  ├─ screens/            # every screen of the menu, the match and the results
-│  ├─ kit/                # buttons, type, colors, symbols
-│  ├─ juice/              # motion of the menu
-│  ├─ economy/            # items, cases, market, trades (client side)
-│  ├─ AdminDashboard.tsx  # /admin
-│  └─ game/               # the Three.js engine (framework-agnostic)
-│     ├─ game.ts          #   main loop
-│     ├─ player.ts        #   movement: strafe-jump, dash, boost, wall-jump
-│     ├─ weapon.ts        #   railgun + hitscan
-│     ├─ maps/, world/    #   the maps, and how each one looks
-│     ├─ net.ts           #   client netcode: interpolation, clock sync
-│     ├─ netcodec.ts      #   binary wire codec (shared with the server)
-│     ├─ bots.ts, bot-*.ts #  bots (offline and on the server)
-│     ├─ replay*.ts       #   replays: recorder, codec, cameras, viewer
-│     ├─ training/        #   the training range and its drills
-│     ├─ character/, wearables/, gun/, items/
-│     └─ …
-├─ server/
-│  ├─ index.ts            # http + express static + /api + WS upgrade routing
-│  ├─ instagib-game.ts    # authoritative game server (rooms, lag comp, anti-cheat)
-│  ├─ match-rules.ts      # how a match ends, per mode
-│  ├─ db.ts               # better-sqlite3 store
-│  ├─ auth.ts, guests.ts, account-delete.ts, addresses.ts
-│  ├─ economy.ts, market.ts, trades.ts, friends.ts
-│  ├─ stats.ts, leaderboard.ts, ranked.ts, challenge.ts, achievements.ts
-│  ├─ admin.ts, feedback.ts
-│  ├─ seo-pages.ts        # the pages a search engine reads: guides, maps, privacy, terms, sitemap
-│  └─ pages/              #   their texts
-├─ tests/                 # one file per subject, `npm test`
-├─ scripts/               # load tests, bot simulation, sounds, page dates
-├─ public/                # fonts, pictures, robots.txt
-└─ docs/                  # architecture, netcode, operations (see below)
+```bash
+docker build -t instagib-arena .
+docker run -p 8787:8787 -v "$PWD/data:/app/data" instagib-arena
 ```
 
-The modules under `src/game/` that the server imports are deliberately Three.js-free: the server
-owns spawns, tunables and the wire format without pulling in a renderer.
+TLS, Railway, backups and updates: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
+
+### Sounds
+
+The recorded effects, the announcer and the songs are **not in this repository**, because their terms don't allow handing them out as files. Without them the game still runs: most effects are synthesized, the announcer only shows its banners, and there is no music. How a build gets them: [`docs/audio.md`](docs/audio.md).
+
+### Settings
+
+Everything has a default. The ones that matter first:
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `PORT` | `8787` | The port of the server |
+| `DATA_DIR` | `./data` | Where the database is |
+| `APP_BASE_URL` | _(unset)_ | The public address. Then only pages from there may open the game's socket |
+| `TRUST_PROXY_HOPS` | `0`, on Railway `1` | How many proxies stand in front of the server |
+| `ADMIN_USERNAMES` | _(unset)_ | Accounts that may open the staff page, `/admin` |
+| `SERVER_BOTS` | `on` | Bots in public rooms |
+| `CASINO` | `all` | Where the games hall and case battles are open: `all`, `site` (not on Wavedash) or `off` |
+
+All of them: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md#4-environment-variables) and [`.env.example`](.env.example).
+
+### Scripts
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Client and server together, both reload when you save |
+| `npm run dev:lan` | The same, open to other devices in your network |
+| `npm run typecheck` | Types of client and server |
+| `npm run lint` | ESLint |
+| `npm test` | All tests. One file: `node --import tsx --test tests/<name>.test.ts` |
+| `npm run build`, `npm start` | The client for production, and the server |
+| `npm run bots:sim` | Bots play whole matches without a picture |
+| `npm run netcode:load` | A load test of the netcode against a local server |
+| `npm run sounds` | Puts the recorded sounds in place |
+| `npm run db:backup` | A copy of the database, also while the server runs |
+
+### Where things are
+
+```
+src/
+  pages/, Shell.tsx       the front page, the menu
+  InstagibClient.tsx      a match: canvas, HUD, menus
+  screens/, kit/, juice/  every screen, what it is made of, how it moves
+  game/                   the engine
+    game.ts               the main loop
+    player.ts, locomotion.ts, weapon.ts   movement and the railgun
+    net.ts, netcodec.ts   netcode, and the bytes on the wire
+    maps/, world/         the maps, and how each one looks
+    bot-*.ts, training/, hill/, hub/, casino/, items/
+server/
+  index.ts                HTTP, pages, the socket
+  instagib-game.ts        rooms, hits, scores
+  match-rules.ts          how a match ends
+  db.ts, economy.ts, ranked.ts, hub.ts, casino.ts, …
+  pages/                  the guide, privacy, terms
+tests/                    one file for each subject
+scripts/                  simulations, load tests, pictures, sounds
+docs/                     see below
+```
+
+What the server shares with the client under `src/game/` never imports Three.js. `/?uilab=` on the dev server lists every screen with sample data.
 
 ---
 
 ## Documentation
 
-| Doc | What's inside |
+| For | Read |
 | --- | --- |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How the pieces fit: engine modules, netcode, lag compensation, anti-cheat boundary, wire protocol. |
-| [`docs/NETCODE-UDP-PLAN.md`](docs/NETCODE-UDP-PLAN.md) | The TCP head-of-line ceiling and the WebTransport/QUIC migration (phases, status, host constraints). |
-| [`docs/NETCODE-TCP-LOAD.md`](docs/NETCODE-TCP-LOAD.md) | Load-harness methodology + the baselines the netcode is held to. |
-| [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Production setup: Railway origin + Cloudflare CDN in front. |
-| [`docs/ADMIN-METRICS-API.md`](docs/ADMIN-METRICS-API.md) | Token-gated read-only metrics API for dashboards/monitoring. |
-| [`docs/progression.md`](docs/progression.md) | XP / levels / credits / unlock design. |
-| [`docs/economy.md`](docs/economy.md) | Items, cases, market, trades, the Top Shelf and events. |
-| [`docs/hub.md`](docs/hub.md) | The Drive-in: every message, trades face to face, cars, case battles. |
-| [`docs/casino.md`](docs/casino.md) | The games hall: rules, pay tables, fairness, limits. |
-| [`docs/audio.md`](docs/audio.md) | Sounds and voices: how they work, where they come from. |
-| [`docs/privacy-facts.md`](docs/privacy-facts.md) | Every promise on the privacy page, and the code that keeps it. |
-| [`docs/ROADMAP.md`](docs/ROADMAP.md) | Where this is going. |
-| [`docs/WAVEDASH.md`](docs/WAVEDASH.md) | The Wavedash build, sign-in and invites. |
-| [`docs/distribution-kit.md`](docs/distribution-kit.md) | Portals: what each one asks for, what we have, what is missing, and the texts and pictures. |
-| [`docs/instagib-arena-plan.md`](docs/instagib-arena-plan.md) | The original design doc (some of it aspirational). |
+| **Start here** | [Architecture](docs/ARCHITECTURE.md): engine, movement, netcode, messages, cheating<br>[Deployment](docs/DEPLOYMENT.md): Docker, proxy, Railway, all settings, backups<br>[Performance](docs/performance.md): what we measured, and how |
+| **The game** | [The Drive-in](docs/hub.md): trades, cars, case battles<br>[The games hall](docs/casino.md): rules, pay tables, fairness, limits<br>[Items and coins](docs/economy.md): cases, market, Top Shelf, events<br>[Progression](docs/progression.md): XP, levels, achievements<br>[Controllers](docs/controllers.md): what works in which browser |
+| **Sound** | [Sound](docs/audio.md): effects, announcer, music, where the files come from |
+| **Netcode** | [Load tests](docs/NETCODE-TCP-LOAD.md)<br>[The plan for UDP](docs/NETCODE-UDP-PLAN.md) |
+| **Running it** | [Metrics API](docs/ADMIN-METRICS-API.md)<br>[Wavedash](docs/WAVEDASH.md)<br>[Portals](docs/distribution-kit.md): texts and pictures for each<br>[Privacy facts](docs/privacy-facts.md): every promise, and the code that keeps it |
+| **Plans** | [Roadmap](docs/ROADMAP.md)<br>[The first plan](docs/instagib-arena-plan.md), kept as it was |
 
----
-
-## Accounts and privacy
-
-Accounts are **optional**. You play as a guest, and can sign up with a name and a password; an email
-address is optional too. What the game stores, for how long and who else sees it is on
-[instagib.win/privacy](https://instagib.win/privacy).
-
-Online matches are scored by the server, and only they count for the leaderboards, career stats and
-rank. Matches against bots on your own computer are reported by the client: they give a little XP, up to
-a limit per day, and nothing else. A weekly run is played again on the server, which works out the
-result itself.
-
----
-
-## Audio assets
-
-Most effects are **synthesized** with the Web Audio API at runtime; a few short
-recorded effects and the announcer's voice packs are files that are **not in this
-repository** (`npm run sounds` puts them in place; the game runs without them). How it all works,
-what was made with what, and how to regenerate it: [`docs/audio.md`](docs/audio.md).
-The sound files have their own terms, in the `CREDITS.txt` that comes with them.
-
----
-
-## npm scripts
-
-| Script             | What it does                                              |
-| ------------------ | -------------------------------------------------------- |
-| `npm run dev`      | Vite client + game server together (dev).                |
-| `npm run dev:web` / `dev:server` | Each on its own.                            |
-| `npm run build`    | Production client build to `dist/`.                      |
-| `npm start`        | Run the production server (expects `dist/`).             |
-| `npm run serve`    | `build` then `start`.                                    |
-| `npm run typecheck`| Type-check client and server projects.                   |
-| `npm run lint`     | ESLint.                                                  |
-| `npm test`         | Every test. One file: `node --import tsx --test tests/<name>.test.ts`. |
-| `npm run sounds`   | Put the recorded sounds in place ([`docs/audio.md`](docs/audio.md)). |
-| `npm run build:wavedash` | The build for Wavedash.                            |
-| `node --import tsx scripts/page-dates.ts` | After changing a page's text: its "last changed" date. |
-| `npm run netcode:load` | Netcode load harness against a local server.         |
+For players: [how to play](https://instagib.win/how-to-play), [movement](https://instagib.win/movement), [maps](https://instagib.win/maps), [questions and answers](https://instagib.win/faq), [what's new](https://instagib.win/changelog).
 
 ---
 
 ## Contributing
 
-PRs and issues welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Contributions
-require agreeing to the lightweight [Contributor License Agreement](CLA.md) via
-the checkbox in the pull request template. Found a bug or have an idea? Use the
-in-game **Feedback** button (it lands in the admin panel) or
-[open an issue](https://github.com/8tp/instagib-arena/issues/new/choose).
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how, and every pull request needs a yes to the [Contributor License Agreement](CLA.md). Before you open one:
 
-## Security
+```bash
+npm run typecheck && npm run lint && npm test
+```
 
-Report vulnerabilities — and any way to cheat (forge stats, bypass server
-validation) — privately. See [SECURITY.md](SECURITY.md).
+You don't write code? The **Feedback** button in Settings reaches us too, or write to support@instagib.win.
 
-## License
+**Found a security hole, or a way to cheat?** Please tell us in private: [SECURITY.md](SECURITY.md).
 
-The **source code** is licensed under the **GNU AGPL-3.0** — see [`LICENSE`](LICENSE).
-The AGPL is strong copyleft: if you run a modified version as a network service, you
-must offer your users the corresponding source under the same terms.
+## License and credits
 
-**Game assets** (3D models, audio) are licensed separately — see [`NOTICE`](NOTICE).
+The code is under the **[GNU AGPL-3.0](LICENSE)**. You can run it, change it and pass it on. If you let others play a changed version over a network, you have to offer them its source under the same terms. For a license without these terms, ask [@8tp](https://github.com/8tp).
 
-**Commercial / dual licensing:** to use this code in a closed-source or commercial
-product without the AGPL's obligations, a separate commercial license is available —
-contact [@8tp](https://github.com/8tp).
+Models, sounds and fonts have terms of their own: [NOTICE](NOTICE). The fonts are under the [Open Font License](public/fonts/kit/OFL.txt).
+
+<div align="center">
+<br>
+<a href="https://instagib.win"><img src="docs/media/button-play.svg" alt="Play now on instagib.win" height="60"></a>
+</div>

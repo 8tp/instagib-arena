@@ -119,6 +119,7 @@ export class FirstPersonHands {
   private claim = 0; // the recharge wants the left hand
   private off = 0; // finger off the trigger
   private fresh = true;
+  private life = 0; // of the motion it follows
   private readonly sL: Sample<HandKey> = { a: { on: 'grip' }, b: { on: 'grip' }, k: 0 };
   private readonly sR: Sample<PoseName> = { a: 'trigger', b: 'trigger', k: 0 };
 
@@ -218,6 +219,11 @@ export class FirstPersonHands {
     const g = this.grip;
     const t = m.t;
     const calm = m.motion;
+    if (m.life !== this.life) {
+      this.life = m.life;
+      this.fresh = true;
+      this.claim = this.off = 0;
+    }
 
     // The kick (and every other move) reaches the wrists first, then the elbows,
     // then the shoulders, each later and smaller.

@@ -5,7 +5,8 @@ server, the netcode (including lag compensation and the anti-cheat boundary),
 and the wire protocol.
 
 For the high-level "what is this / how do I run it," see the
-[README](../README.md). For the original (partly aspirational) design rationale,
+[README](../README.md); it also has the way of a shot and the life of a match as
+diagrams. What it costs is in [`performance.md`](performance.md). For the original (partly aspirational) design rationale,
 see [`instagib-arena-plan.md`](instagib-arena-plan.md).
 
 ---
@@ -17,11 +18,11 @@ see [`instagib-arena-plan.md`](instagib-arena-plan.md).
                     │  React (menus / HUD / lobby)   Three.js (<canvas> world) │
                     │            src/InstagibClient.tsx + src/game/*           │
                     └───────────────┬───────────────────────────┬─────────────┘
-                                    │ /api/stats (HTTP)          │ /ws/instagib (WS)
+                                    │ /api (HTTP)                │ /ws/instagib (WS)
                                     ▼                            ▼
                     ┌──────────────────────────  Node server  ─────────────────────────┐
-                    │  express: static dist/ + stats API        ws: authoritative game  │
-                    │  server/index.ts → server/stats.ts        server/instagib-game.ts │
+                    │  express: static dist/, pages, /api       ws: authoritative game  │
+                    │  server/index.ts → server/*-routes.ts …   server/instagib-game.ts │
                     │                    → server/db.ts (SQLite)                          │
                     └────────────────────────────────────────────────────────────────────┘
 ```
@@ -76,7 +77,7 @@ Module map:
 | `types.ts`        | **THREE-free.** Shared structural types (`Vec3`, `AABB`, …). |
 | `net.ts`          | Client netcode: the `LobbyClient`, snapshot buffering, and **interpolation** of remote players against a delayed render clock. |
 | `remote-player.ts`| A remote avatar: skinned model, interpolated transform, nameplate. |
-| `bots.ts`         | Offline bot body: model, animation, cosmetics, respawn; wraps a `BotBrain`. Offline only — bots have map geometry; the online server does not. |
+| `bots.ts`         | Offline bot body: model, animation, cosmetics, respawn; wraps a `BotBrain`. Solo play only; the bots of public rooms run on the server with the same brain (`server/bots.ts`). |
 | `bot-brain.ts`    | **THREE-free.** Bot AI: perception (view cone + LOS, hearing gunfire/footsteps, memory, spawn reads), human-like aim (smoothed crosshair chasing a lagged *perceived* target), nav-driven movement with real jumps/boosts, combat strafing and repositioning, per-difficulty skill (`BOT_DIFFICULTY` in `constants.ts`). |
 | `bot-nav.ts`      | **THREE-free.** Per-map nav graph built from the boxes (standing nodes; walk / jump / double-jump / boost / drop links; core component; per-node visibility → power positions), A*, box spatial index, spawn helpers. QA headless with `npm run bots:sim`. |
 | `audio.ts`        | The match's sound: owns the AudioContext, routes effects (`sfx/`) and announcer lines (`announcer/`), and exports `audio` for other modules. See `docs/audio.md`. |
@@ -93,9 +94,9 @@ Module map:
 | `intros/`         | What opens the play of the game. `defs/` (one file each: the robot's clip, the camera, the light, what is built), `stage.ts` plays one, `lens.ts` draws it (low graphics: straight onto the canvas), `show.ts` adds a robot in somebody's clothes, `match.ts` has it ready when a match ends: rehearsed behind the loading screen or in the countdown, a little per frame, else the plain opening. The Locker and the Market play them through `src/screens/stage/intro.ts`. |
 | `character-preview.ts` | `CharacterPreview`: the Locker's live 3D loadout viewer (soldier + hat/unusual + emote + showcase rail beam → kill burst), one focused view per tab. |
 
-The three **THREE-free** modules are the contract between client and server: the
-server imports `constants`, `arena-data`, and `types` directly and never pulls in
-a renderer.
+The **THREE-free** modules are the contract between client and server: the server
+imports them directly (`constants`, `arena-data`, `arena-map-data`, `bot-brain`,
+`items/` and more) and never pulls in a renderer.
 
 A match that is loading has the connection to itself. `src/downloads.ts` decides that: the
 client's code and the arena's lightmap go first (`comesFirst`, `useGoFirst`), while sounds, the
@@ -221,9 +222,9 @@ shoot { ox, oy, oz,  dx, dy, dz,  maxDist?,  renderTime? }
 ```
 
 - `o*` — ray origin (the shooter's eye), `d*` — ray direction (normalized server-side).
-- `maxDist` — the distance at which the shot hit a **wall** on the client. The
-  server owns no map geometry, so the client supplies this wall cap; the server
-  only needs to know "the ray was occluded at this range."
+- `maxDist` — the distance at which the shot hit a **wall** on the client. It can
+  only shorten the shot: the server has the same collision boxes (`mapById`) and
+  finds the first wall on the line itself.
 - `renderTime` — the server-clock time the shooter was *displaying others at*
   (i.e. the interpolation delay). This is the key to lag comp.
 
@@ -233,39 +234,47 @@ The server then, for the shooter's room:
    position history — reconstructing what the shooter actually saw.
 2. Builds each rewound player's **AABB hitbox** (`PLAYER_RADIUS` × `PLAYER_HEIGHT`)
    and raycasts the shot against them.
-3. Takes the **nearest** hit inside `maxDist` (so walls still block) and resolves
-   a kill — headshot if the hit Y is in the top fraction of the box.
+3. Takes the **nearest** hit before the first wall and resolves a kill — headshot
+   if the hit Y is in the top fraction of the box.
 
-A kill broadcasts `kill { killerId, victimId, headshot, victimPos, respawnPos }`;
-the victim is respawned server-side with brief spawn invulnerability. Reaching
-the frag limit opens the end-of-match map vote.
+Hit or miss, the rest of the room gets a `beam`, so everybody sees and hears the shot.
 
-This is why online play has **no bots**: bots need map geometry to navigate, and
-the server intentionally has none.
+A kill broadcasts `kill` (who, whom, headshot, where, how far); the victim is
+respawned server-side with brief spawn invulnerability. Reaching the limit, or the
+end of the time, opens the map vote.
+
+**Bots online** (`server/bots.ts`) keep a public room at five fighters and step
+aside as people arrive. A bot is an ordinary member of the room with a brain
+(`bot-brain.ts`) and no socket, so spawns, rewinding, kills and scores treat it like
+anybody else. It is always marked as a bot, and leaderboards, career stats and ranked
+leave it out. `SERVER_BOTS=off` turns them off.
 
 ---
 
 ## 6. Anti-cheat boundary
 
 Because the server is authoritative for hits and score, a modified client is the
-threat model. The server is *geometry-free*, so anti-cheat is distance/rate
-based rather than occlusion based:
+threat model. The server checks what a client says against its own clock and the
+map's collision boxes:
 
 - **Fire-rate gate** — shots faster than the railgun cooldown (minus a small
   jitter tolerance) are dropped.
-- **Shot-origin sanity** — the ray origin must be within a few meters of the
-  shooter's authoritative server-side eye, so a modified client can't place the
-  origin flush against a victim and fire "through" walls.
-- **Speed clamp** — `pos` updates implying faster-than-possible movement are
-  rejected (they'd otherwise poison both the broadcast snapshot and the
-  lag-comp rewind buffer).
-- **Rewind clamp** — a shot may only rewind targets so far into the past, so a
-  spoofed `renderTime` can't resurrect long-dead positions.
-- **Message-rate flood guard** — a socket exceeding an inbound message budget per
-  second is closed.
+- **Shot origin** — the ray origin must be within a few meters of the shooter's
+  authoritative server-side eye, with no wall in between.
+- **Walls** — the shot ends at the first collision box on its line, whatever the
+  client says.
+- **Movement** — `pos` updates that are too fast or go through a wall are dropped
+  (they'd otherwise poison both the broadcast snapshot and the lag-comp rewind
+  buffer).
+- **Rewind clamp** (`server/rewind-cap.ts`) — a shot may rewind the others only as
+  far as the round trip and the lateness that the server itself measured allow, and
+  never more than 500 ms.
+- **Message budget** (`server/flood-guard.ts`) — messages over it are dropped, and a
+  socket that keeps going over it is closed. A stall of the server itself doesn't
+  count against anybody.
 
-These make modified clients *bounded*, not impossible — stats are explicitly
-unranked and best-effort.
+These make modified clients *bounded*, not impossible: a program that only aims well
+passes all of them. For that there are reports, and a person who looks at them.
 
 ---
 
@@ -335,57 +344,43 @@ invite rooms so a shared code doesn't race a reap).
 
 ## 8. Wire protocol summary
 
+The messages every match uses. Types and all the others: `ClientMessage` in
+`server/instagib-game.ts` and `src/game/net.ts`; the Drive-in's in
+`src/game/hub/protocol.ts`.
+
 **Client → server:** `hello` · `list` · `create` · `quickmatch` · `join` ·
-`leave` · `vote` · `pos` · `ping` · `shoot`
+`spectate` · `resume` · `leave` · `vote` · `pos` · `ping` · `shoot` · `loadout` ·
+`chat`
 (`create` and `quickmatch` carry a `mode` — `ffa` | `duel` | `tdm` | `hill`; `hello`
 says which later modes a client knows, so an old one never gets into a hill room.)
 
 **Server → client:** `welcome` · `rooms` · `created` · `matched` · `joined` ·
-`join-failed` · `peer-joined` · `peer-left` · `state` · `kill` · `respawn` ·
-`vote-start` · `vote-update` · `vote-result` · `round` · `hill` · `pong`
+`join-failed` · `peer-joined` · `peer-left` · `state` · `meta` · `beam` · `kill` ·
+`respawn` · `vote-start` · `vote-update` · `vote-result` · `hill` · `progression` ·
+`pong`
 (`welcome` carries `noHall` where the games hall and the case battles are closed, see
-`docs/casino.md`; `joined` carries `mode`/`team`/`roundsToWin`; `state` players carry `team`;
-`vote-start` carries `winnerTeam` for TDM; `round` is the Duel between-round
-reset with the round tally.)
+`docs/casino.md`; `joined` carries `mode` and `team`; `vote-start` carries
+`winnerTeam` for TDM.)
 
-The wire format is JSON. (The original plan called for a hand-packed binary
-snapshot path; JSON is what ships today and is comfortable at the current snapshot
-rate — see the plan doc for the binary-protocol notes if you want to revisit it.)
+`pos` and `state`, the two that run 64 times a second, are binary
+(`src/game/netcodec.ts`). Everything else is JSON.
 
 ---
 
-## 9. Stats subsystem
+## 9. Accounts, stats and progression
 
-`/api/stats` (Express, `server/stats.ts`) is auth-free:
+- **Who somebody is:** an account signs in with a name and a password and gets a
+  session cookie (`igsession`, `server/auth.ts`). A guest who owns something has one
+  too (`server/guests.ts`). The same cookie rides the WebSocket upgrade, so the game
+  server knows whose match it is and what they own.
+- **Online matches** are recorded by the game server from its own counts and sent to
+  the player as `progression`. The client reports nothing.
+- **Matches against bots offline** come in through `POST /api/stats`: XP only, scaled
+  down, capped per day, and never in career totals or on a leaderboard.
+- **Leaderboards:** `GET /api/leaderboard?sort=kills|wins|accuracy|kd&window=all|weekly|daily&limit=N`
+  (`server/leaderboard.ts`), one prepared statement per sort and window, no user input
+  reaching SQL. Accuracy asks for at least 5 games, K/D for at least 100 kills.
 
-- First request mints a random id into an `httpOnly`, `SameSite=Lax` cookie
-  (`igpid`); subsequent requests carry it back. No login, no external provider.
-- `GET` returns the player's aggregate stats; `POST` records one match.
-- Reported integers are **clamped** server-side, then applied as an **atomic
-  SQL upsert** (`column + delta`, with `max()` for bests) in `server/db.ts`, so
-  concurrent submits can't clobber each other.
-
-The store is a few SQLite tables created on first import — no ORM, no migrations
-(additive columns are added via guarded `ALTER TABLE`). It lives under `DATA_DIR`
-(default `./data`).
-
-**Progression** rides the same cookie + table. `POST /api/stats` derives XP from
-the clamped delta (curve `floor(100·n^1.5)`), grants level-gated unlocks + credits,
-and returns `xpGained` / `level` / `leveledUp` / `newUnlocks` / `creditsGained`.
-`GET /api/profile` returns level / XP / credits / unlocked + equipped cosmetics;
-`POST /api/equip`, `/api/shop/buy`, `/api/shop/open-case`, and `/api/challenges*`
-manage the Locker + daily/weekly challenges. Definitions live in the THREE-free
-`src/game/cosmetics.ts` manifest (no DB rows for cosmetic definitions). In MP the
-`igpid` cookie also rides the WS upgrade so the game server can **ownership-check**
-cosmetic equips.
-
-`GET /api/leaderboard?sort=kills|wins|accuracy|kd&window=all|weekly|daily&limit=N`
-(`server/leaderboard.ts`) — one prepared statement per (sort × window), no user
-input reaching SQL. `all` reads `instagib_stats`; `weekly`/`daily` read
-`instagib_period_stats` (buckets keyed `d:YYYYMMDD` / `w:<Monday>`, upserted on
-online matches only). It pins the caller's own rank, floors the accuracy board at
-≥5 games and K/D at ≥100 kills, and only surfaces players with `total_games > 0`. To keep the board from
-being trivially inflated, `POST /api/stats` is rate-limited (a dependency-free
-in-memory sliding window: ~30 submits per identity per minute, keyed by the player
-cookie or IP).
-```
+The store is SQLite under `DATA_DIR` (default `./data`), with tables created on first
+start — no ORM. XP, levels and achievements are in [`progression.md`](progression.md);
+items, cases, the market and trades in [`economy.md`](economy.md).
