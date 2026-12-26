@@ -82,12 +82,14 @@ test('the hall: each once, a title, and not a coin or a case', async () => {
 
 test('House Guest: 10,000 in all, the round that is still open not with it', async () => {
   const id = await rich();
-  for (let i = 0; i < 39; i++) round(id, 'drop', 250, DROP);
+  // (None of them loses: forty unlucky ones would end at the limit of a day.)
+  const drop = () => { wish(id, 'drop', 250, DROP, (p) => p.won >= 250 * 100); return round(id, 'drop', 250, DROP); };
+  for (let i = 0; i < 39; i++) drop();
   assert.equal(achievementsOf(id, []).list.find((a) => a.id === 'hall_10k')?.have, 9_750);
   const open = deal(id, { game: 'mines', bet: 250, mines: 1 });
   assert.equal(open.over, undefined);
   assert.ok(!earnedOf(id).has('hall_10k'));
-  assert.deepEqual(round(id, 'drop', 250, DROP), ['hall_10k']);
+  assert.deepEqual(drop(), ['hall_10k']);
 });
 
 test('a round that fails counts nothing', async () => {

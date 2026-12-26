@@ -132,6 +132,28 @@ test('it starts in your eyes, gets to them in time and stays close, upright', ()
   }
 });
 
+test('somebody who runs on behind their corner is met at chest height, never run through', () => {
+  // Where you stood, where they shot from, and how they ran on for half a second (m/s).
+  const runs = [[3, 0, -13.4, 6, -6], [3, -0.4, -14.4, 6, -3], [0, 0.2, -14.4, 0, 3]];
+  for (const side of [1, -1]) for (const [ex, fx, fz, vx, vz] of runs) {
+    // A wall that ends beside the line they shot along.
+    const wall: AABB = { min: { x: side > 0 ? 0.5 : -20, y: 0, z: -12.4 }, max: { x: side > 0 ? 20 : -0.5, y: 5, z: -11.6 } };
+    const [eye, from] = [{ x: side * ex, y: 1.6, z: 0 }, { x: side * fx, y: 1.6, z: fz }];
+    assert.ok(clearLine([wall], from, eye), 'they had a line on you');
+    const them = (t: number): Quarry => ({ feet: { x: from.x + side * vx * Math.min(t, 0.5), y: 0, z: fz + vz * Math.min(t, 0.5) }, yaw: 0, alive: true, taunting: t > 0.5 });
+    const cam = new KillerCam([...OPEN, wall], { eye, yaw: 0.2, pitch: 0, fov: 90, from, hit: eye }, false);
+    for (let i = 0; i <= 1.5 * HZ; i++) {
+      const [t, q] = [i / HZ, them(i / HZ)];
+      cam.update(i ? 1 / HZ : 0, q);
+      const flat = Math.hypot(cam.at.x - q.feet.x, cam.at.z - q.feet.z);
+      const what = `${[ex, fx, fz, vx, vz]}, wall ${side > 0 ? 'right' : 'left'}, ${t.toFixed(2)} s`;
+      assert.ok(Math.hypot(flat, cam.at.y - 1.1) > 1.4, `${what}: ${flat.toFixed(2)} m from them`);
+      if (flat < 2.2) assert.ok(cam.at.y > 1.15, `${what}: ${cam.at.y.toFixed(2)} m above the floor`);
+    }
+    assert.ok(clearLine([wall], cam.at, { ...them(1.5).feet, y: 1.1 }), 'out of sight');
+  }
+});
+
 test('it holds where they were when they die or leave', () => {
   for (const gone of [(t: number) => ({ ...runner(1.4), alive: t < 1.4 }), () => null]) {
     const s = shot(HZ, (t) => (t < 1.4 ? runner(t) : gone(t)));

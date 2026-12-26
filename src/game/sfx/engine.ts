@@ -27,6 +27,8 @@ import { SampleBank, sampleOf, type SampleName } from './samples';
 import { standIn } from './stand-ins';
 import type { Stuff } from '../fx/surfaces';
 import { camBurst, camZoom, deathHit } from './death-sfx';
+import { partingShot } from './parting-sfx';
+import type { PartingKind } from '../parting';
 import { robotBreak, wallHit } from './hit-sfx';
 import { chargeHum, hitTick, railShot, readyCue } from './weapon-sfx';
 
@@ -47,6 +49,7 @@ const DROP_SEC = 2.4;
 const DEATH = 0.44;
 const ZOOM = 0.55;
 const BURST = 0.3;
+const PARTING = 0.3; // under DEATH, always
 // A death still hits this long: 'end' leaves it alone until then.
 const HIT_SEC = 1.2;
 
@@ -400,6 +403,15 @@ export class SfxEngine {
     const v = this.voice(what === 'zoom' ? ZOOM : BURST, at);
     if (what === 'zoom') camZoom(v, this.bank, sec);
     else camBurst(v, this.bank, this.layer('cam-burst'));
+    v.out.connect(this.mixer.blow);
+    this.cam = [...this.cam.filter((x) => x.end > v.t), this.commit(v, 'death')];
+  }
+
+  /** The Parting Shot of whoever got you. It is one of the killcam's sounds: 'end' ends it. */
+  parting(kind: PartingKind, at?: number) {
+    if (kind === 'red') return;
+    const v = this.voice(PARTING, at);
+    partingShot(v, this.bank, kind, this.layer(`parting-${kind}`));
     v.out.connect(this.mixer.blow);
     this.cam = [...this.cam.filter((x) => x.end > v.t), this.commit(v, 'death')];
   }

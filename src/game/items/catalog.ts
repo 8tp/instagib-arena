@@ -161,6 +161,20 @@ const INTRO_LIST: W[] = [
   ['intro.statue', 'Statue', 'legendary', 'They built it before you won.'],
 ];
 
+// ── Parting Shots (src/game/parting.ts): the screen of whoever you killed ─────
+export const PLAIN_PARTING = 'parting.red';
+const PARTING_LIST: W[] = [
+  ['parting.shattered', 'Shattered', 'common', 'That was their good visor.'],
+  ['parting.splat', 'Splat', 'common', 'Your color. All of it.'],
+  ['parting.frostbite', 'Frostbite', 'uncommon', 'They forgot their gloves.'],
+  ['parting.signal', 'Bad Signal', 'uncommon', 'Have they tried hitting it?'],
+  ['parting.denied', 'Denied', 'rare', 'No reason given.'],
+  ['parting.bite', 'Bite', 'rare', 'Three bites. No napkin.'],
+  ['parting.ducks', 'Ducks', 'epic', 'All of them float.'],
+  ['parting.swallowed', 'Swallowed', 'relic', 'It was still hungry.'],
+  ['parting.curtains', 'Curtains', 'legendary', 'The show is over. For them.'],
+];
+
 // ── Re-tiered legacy looks ──────────────────────────────────────────────────
 const LEGACY_TIER: Record<string, Tier> = {
   // finishes
@@ -238,6 +252,8 @@ export const ITEM_DEFS: readonly ItemDef[] = [
   ...legacy('emote', EMOTES),
   { id: PLAIN_INTRO, slot: 'intro', name: 'Portrait', blurb: 'You, as the shot goes off.', tier: 'common', art: 'plain', default: true, tradable: false, inCases: false },
   ...INTRO_LIST.map(([id, name, tier, blurb]): ItemDef => ({ id, slot: 'intro', name, blurb, tier, art: id.slice('intro.'.length), tradable: true, inCases: true })),
+  { id: PLAIN_PARTING, slot: 'parting', name: 'Red Edge', blurb: 'Short, red, to the point.', tier: 'common', art: PLAIN_PARTING, default: true, tradable: false, inCases: false },
+  ...wearables('parting', PARTING_LIST),
   // Cards stay UNLOCKABLE (level-gated entitlements, like titles) — never case items / tradable.
   ...legacy('card', CARD_STYLES).map((d) => ({ ...d, tradable: false, inCases: false })),
   ...CARD_PART_SLOTS.flatMap((slot) => legacy(slot, CARD_PARTS[slot]).map((d) => ({ ...d, tradable: false, inCases: false }))),
@@ -273,6 +289,7 @@ export const DEFAULT_LOADOUT: Record<ItemSlot, string> = {
   trail: 'trail.none',
   mark: 'mark.none',
   intro: PLAIN_INTRO,
+  parting: PLAIN_PARTING,
   car: DEFAULT_CAR,
 };
 

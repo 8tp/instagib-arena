@@ -1,5 +1,6 @@
-/* What a kill puts on your screen (kill-screen.tsx). Every layer runs for KILL_SCREEN_SEC,
-   moves only its opacity and size, and leaves the middle of the picture free. */
+/* What a kill puts on your screen (kill-screen.tsx). Whatever moves in it runs for
+   KILL_SCREEN_SEC without a delay (so that it can stand still anywhere), moves only its
+   opacity, place and size, and is off the killer once the camera is there. */
 .ks,
 .ks > i {
   position: absolute;
@@ -9,12 +10,12 @@
 .ks {
   overflow: hidden;
 }
-.ks > i {
+.ks > * {
   animation-duration: 0.95s;
   animation-timing-function: linear;
   animation-fill-mode: both;
 }
-.ks[data-still] > i {
+.ks[data-still] > * {
   animation-play-state: inherit;
   animation-delay: inherit;
 }
@@ -36,6 +37,255 @@
 }
 @keyframes ks-red { 0%, 16% { opacity: 1; scale: 1; } 34% { opacity: 0.8; scale: 1.02; } 46% { opacity: 0.95; scale: 1; } 100% { opacity: 0; scale: 1.08; } }
 @keyframes ks-beat { 0% { opacity: 0.9; } 30% { opacity: 0.35; } 45% { opacity: 0.85; } 92%, 100% { opacity: 0; } }
+
+/* Shattered. */
+.ks-dark {
+  background: radial-gradient(75% 75% at 50% 48%, transparent 45%, rgba(4, 8, 14, 0.85));
+  animation-name: ks-dark;
+}
+.ks-glass {
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  width: max(112vw, 160vh);
+  aspect-ratio: 1;
+  margin: calc(max(112vw, 160vh) / -2);
+  overflow: visible;
+  stroke: rgba(255, 255, 255, 0.92);
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 0.25vmin rgba(0, 10, 20, 0.9));
+  will-change: transform, opacity;
+}
+.ks-glass path { fill: rgba(190, 225, 245, 0.05); }
+.ks-glass .is-whole { stroke: none; }
+.ks-glass [data-tone='1'] { fill: rgba(225, 242, 255, 0.24); }
+.ks-glass [data-tone='3'] { fill: rgba(6, 18, 30, 0.34); }
+.ks-glass [data-tone='4'] { fill: rgba(225, 242, 255, 0.12); }
+.ks-glass [data-tone='6'] { fill: rgba(6, 18, 30, 0.18); }
+.ks-glass.is-0 { animation-name: ks-glass-0; }
+.ks-glass.is-1 { animation-name: ks-glass-1; }
+.ks-glass.is-2 { animation-name: ks-glass-2; }
+@keyframes ks-dark { 0%, 40% { opacity: 1; } 95%, 100% { opacity: 0; } }
+@keyframes ks-glass-0 { 0% { transform: scale(1.04); } 5%, 44% { transform: none; opacity: 1; animation-timing-function: ease-in; } 90%, 100% { transform: translate(9%, 34%) rotate(7deg) scale(1.2); opacity: 0; } }
+@keyframes ks-glass-1 { 0% { transform: scale(1.04); } 5%, 38% { transform: none; opacity: 1; animation-timing-function: ease-in; } 86%, 100% { transform: translate(-16%, 40%) rotate(-9deg) scale(1.2); opacity: 0; } }
+@keyframes ks-glass-2 { 0% { transform: scale(1.04); } 5%, 50% { transform: none; opacity: 1; animation-timing-function: ease-in; } 94%, 100% { transform: translate(6%, 44%) rotate(4deg) scale(1.25); opacity: 0; } }
+
+/* Splat: the art is grey, the paint under it the killer's. It runs down and out, the bigger the
+   sooner, and leaves a thin film that goes last. */
+.ks-paint,
+.ks-film {
+  position: absolute;
+  aspect-ratio: 1;
+  translate: -50% -37%; /* (the splash is a little above the middle of its picture) */
+}
+.of-b { aspect-ratio: 7 / 8; }
+.ks-paint b,
+.ks-film b {
+  position: absolute;
+  inset: 0;
+  background: var(--art) 0 0 / 100% 100% var(--by, #e8d53a);
+  background-blend-mode: hard-light;
+  mask: var(--art) 0 0 / 100% 100%;
+  scale: var(--turn) 1;
+}
+.ks-film b { background-image: var(--film); mask-image: var(--film); }
+.ks-paint { transform-origin: 50% 36%; animation-name: ks-paint-0; }
+.ks-paint.is-1 { animation-name: ks-paint-1; }
+.ks-paint.is-2, .ks-paint.is-4 { animation-name: ks-paint-2; }
+.ks-film { transform-origin: 50% 0; animation-name: ks-film; }
+@keyframes ks-paint-0 { 0% { transform: scale(0.45); opacity: 0; } 4% { transform: scale(1.07); opacity: 1; } 8%, 24% { transform: none; animation-timing-function: ease-in; } 52% { transform: translateY(7vh) scale(0.98, 1.2); animation-timing-function: ease-in; } 100% { transform: translateY(150vh) scale(0.94, 1.9); } }
+@keyframes ks-paint-1 { 0% { transform: scale(0.45); opacity: 0; } 4% { transform: scale(1.06); opacity: 1; } 8%, 16% { transform: none; animation-timing-function: ease-in; } 46% { transform: translateY(9vh) scale(0.98, 1.22); animation-timing-function: ease-in; } 92%, 100% { transform: translateY(170vh) scale(0.94, 2); } }
+@keyframes ks-paint-2 { 0%, 2% { transform: scale(0.45); opacity: 0; } 6% { transform: scale(1.07); opacity: 1; } 10%, 20% { transform: none; animation-timing-function: ease-in; } 50% { transform: translateY(6vh) scale(0.98, 1.16); animation-timing-function: ease-in; } 97%, 100% { transform: translateY(150vh) scale(0.94, 1.8); } }
+@keyframes ks-film { 0%, 18% { transform: scaleY(0.6); opacity: 0; } 40% { transform: scaleY(0.9); opacity: 1; } 70% { transform: scaleY(1.7); opacity: 0.8; } 98%, 100% { transform: scaleY(2.2); opacity: 0; } }
+
+/* Frostbite: one corner of ice, turned over for the other three. */
+.ks-cold {
+  box-shadow: inset 0 0 22vmin 3vmin rgba(214, 238, 255, 0.62);
+  animation-name: ks-cold;
+}
+.ks-ice {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 66%;
+  height: 78%;
+  filter: drop-shadow(0 0 0.5vmin rgba(20, 50, 90, 0.55));
+  transform-origin: 0 0;
+  animation-name: ks-ice;
+}
+.ks-ice.is-1 { scale: -1 0.9; translate: 100% 0; left: auto; right: 0; }
+.ks-ice.is-2 { scale: 1.1 -0.86; translate: 0 100%; top: auto; bottom: 0; }
+.ks-ice.is-3 { scale: -1 -1; translate: 100% 100%; left: auto; right: 0; top: auto; bottom: 0; }
+@keyframes ks-cold { 0% { opacity: 0; } 35%, 55% { opacity: 1; } 95%, 100% { opacity: 0; } }
+@keyframes ks-ice { 0% { transform: scale(0.35); opacity: 0.6; animation-timing-function: ease-out; } 38%, 55% { transform: none; opacity: 1; } 95%, 100% { transform: scale(0.9); opacity: 0; } }
+
+/* Bad Signal: color bars in torn strips, an empty channel, and the picture shrinks to a line. */
+.ks > .ks-bars {
+  left: -8%;
+  right: -8%;
+  background: linear-gradient(90deg, #c9c9c4 0 14.3%, #c8bd1f 0 28.6%, #1fb9bd 0 42.9%, #22b14a 0 57.1%, #b828a8 0 71.4%, #c22c22 0 85.7%, #2434b4 0);
+  animation-timing-function: steps(1);
+}
+.ks-bars.is-0 { clip-path: inset(0 0 83% 0); animation-name: ks-bars-0; }
+.ks-bars.is-1 { clip-path: inset(38% 0 49% 0); animation-name: ks-bars-1; }
+.ks-bars.is-2 { clip-path: inset(58% 0 35% 0); animation-name: ks-bars-2; }
+.ks-bars.is-3 { clip-path: inset(74% 0 0 0); animation-name: ks-bars-0; }
+.ks > .ks-snow {
+  inset: -30vmin;
+  background-size: 56vmin 56vmin;
+  image-rendering: pixelated;
+  mix-blend-mode: hard-light;
+  animation-name: ks-snow;
+  animation-timing-function: steps(1);
+}
+.ks-tube {
+  background: repeating-linear-gradient(rgba(0, 0, 0, 0.34) 0 0.28vmin, transparent 0 0.62vmin), radial-gradient(82% 88% at 50% 50%, transparent 62%, rgba(0, 0, 0, 0.9));
+  animation-name: ks-tube;
+}
+.ks-shut { background: #020203; animation-name: ks-shut; }
+.ks > .ks-shut.is-top { bottom: 50%; transform-origin: 50% 0; }
+.ks > .ks-shut.is-low { top: 50%; transform-origin: 50% 100%; }
+.ks > .ks-line {
+  inset: calc(50% - 0.35vmin) 0;
+  border-radius: 1vmin;
+  background: #eef6ff;
+  box-shadow: 0 0 3vmin 0.8vmin rgba(150, 200, 255, 0.8);
+  animation-name: ks-line;
+}
+@keyframes ks-bars-0 { 0% { opacity: 0.86; transform: none; } 9% { transform: translateX(-2.4%); } 19% { transform: translateX(1.6%); opacity: 0.86; } 36%, 100% { opacity: 0; } }
+@keyframes ks-bars-1 { 0% { opacity: 0.86; transform: translateX(6%); } 7% { transform: translateX(-4%); } 15% { transform: translateX(3%); } 23% { transform: translateX(-6%); opacity: 0.86; } 36%, 100% { opacity: 0; } }
+@keyframes ks-bars-2 { 0% { opacity: 0.86; transform: translateX(-5%); } 11% { transform: translateX(5%); } 21% { transform: translateX(-2%); opacity: 0.86; } 36%, 100% { opacity: 0; } }
+@keyframes ks-snow { 0% { opacity: 0.5; transform: none; } 4% { transform: translate(17vmin, -9vmin); } 8% { transform: translate(-11vmin, 13vmin); } 12% { transform: translate(7vmin, 21vmin); } 16% { transform: translate(-19vmin, -5vmin); } 20% { transform: translate(3vmin, -17vmin); } 24% { transform: translate(-7vmin, 9vmin); } 28% { transform: translate(13vmin, 3vmin); } 32% { transform: translate(-15vmin, -12vmin); opacity: 0.5; } 36%, 100% { opacity: 0; } }
+@keyframes ks-tube { 0%, 34% { opacity: 1; } 55%, 100% { opacity: 0; } }
+@keyframes ks-shut { 0%, 26% { transform: scaleY(0); opacity: 1; animation-timing-function: ease-in; } 35%, 42% { transform: scaleY(1); opacity: 1; } 62%, 100% { transform: scaleY(1); opacity: 0; } }
+@keyframes ks-line { 0%, 32% { transform: none; opacity: 0; } 35% { transform: none; opacity: 1; animation-timing-function: ease-out; } 41% { transform: scaleX(0.006); opacity: 1; } 45%, 100% { transform: scaleX(0.004); opacity: 0; } }
+
+/* Denied: the rubber (dark, letters raised) hits, goes up again, and its ink stays a while. */
+.ks-paper {
+  background: rgba(240, 228, 204, 0.3);
+  animation-name: ks-paper;
+}
+.ks-ink,
+.ks-rubber {
+  position: absolute;
+  left: 50%;
+  top: 60%;
+  width: 0;
+  color: #c1121f;
+  font: 900 min(46vh, 30vw)/0.84 var(--k-font);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.ks-ink { animation-name: ks-ink; }
+.ks-rubber { animation-name: ks-rubber; }
+.ks-ink b,
+.ks-rubber b {
+  position: absolute;
+  translate: -50% -50%;
+  padding: 0.06em 0.2em 0.1em;
+  border: 0.085em solid;
+  border-radius: 0.09em;
+  outline: 0.03em solid;
+  outline-offset: 0.045em;
+}
+.ks-ink b {
+  mask-size: 104% 108%;
+  mask-position: 50% 50%;
+  mask-clip: no-clip;
+}
+.ks-ink svg { position: absolute; width: 3.2em; translate: -50% -50%; fill: currentColor; overflow: visible; }
+.ks-rubber b {
+  background: #3b0b10;
+  color: #e02a35;
+  text-shadow: 0.012em 0.016em 0 #16050a;
+  box-shadow: 0 0 0 0.12em #3b0b10, 0.02em 0.05em 0.02em 0.13em #14060a, 0.05em 0.12em 0.2em 0.12em rgba(0, 0, 0, 0.55);
+}
+@keyframes ks-paper { 0%, 6% { opacity: 0; } 10%, 55% { opacity: 1; } 92%, 100% { opacity: 0; } }
+@keyframes ks-rubber { 0% { transform: rotate(-3deg) scale(2.7); opacity: 0; animation-timing-function: ease-in; } 3% { opacity: 1; animation-timing-function: ease-in; } 9.5% { transform: rotate(-12deg) scale(0.97); opacity: 1; } 12% { transform: translate(0.9vmin, -0.8vmin) rotate(-11.2deg) scale(0.985); } 14.5% { transform: translate(-0.7vmin, 0.5vmin) rotate(-12.5deg) scale(0.98); } 17% { transform: rotate(-12deg) scale(0.985); opacity: 1; animation-timing-function: ease-in; } 30%, 100% { transform: translate(7vmin, -15vmin) rotate(-6deg) scale(1.75); opacity: 0; } }
+@keyframes ks-ink { 0%, 9% { transform: rotate(-12deg); opacity: 0; } 9.5% { opacity: 1; } 12% { transform: translate(0.9vmin, -0.8vmin) rotate(-11.2deg); } 14.5% { transform: translate(-0.7vmin, 0.5vmin) rotate(-12.5deg); } 17%, 68% { transform: rotate(-12deg); opacity: 1; } 97%, 100% { transform: rotate(-12deg); opacity: 0; } }
+
+/* Bite: one after the other, and the crumbs fall. */
+.ks-bite,
+.ks-bits {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+}
+.ks-bite { filter: drop-shadow(0 0.6vmin 1vmin rgba(0, 0, 0, 0.6)); }
+.ks-crust { fill: #8d5a26; }
+.ks-crumb { fill: #f0c987; }
+.ks-gone { fill: #0b070c; }
+.ks-bits { fill: #e6b56c; stroke: #8d5a26; stroke-width: 1.5; overflow: visible; }
+.ks-bite.is-0 { animation-name: ks-bite-0; }
+.ks-bite.is-1 { animation-name: ks-bite-1; }
+.ks-bite.is-2 { animation-name: ks-bite-2; }
+.ks-bits.is-0 { animation-name: ks-bits-0; }
+.ks-bits.is-1 { animation-name: ks-bits-1; }
+.ks-bits.is-2 { animation-name: ks-bits-2; }
+@keyframes ks-bite-0 { 0% { opacity: 0; transform: translate(9%, -9%); } 3%, 58% { opacity: 1; transform: none; animation-timing-function: ease-in; } 92%, 100% { opacity: 0; transform: translate(22%, -26%); } }
+@keyframes ks-bite-1 { 0%, 14% { opacity: 0; transform: translate(-12%, 0); } 17%, 60% { opacity: 1; transform: none; animation-timing-function: ease-in; } 94%, 100% { opacity: 0; transform: translate(-26%, 0); } }
+@keyframes ks-bite-2 { 0%, 28% { opacity: 0; transform: translate(4%, 12%); } 31%, 62% { opacity: 1; transform: none; animation-timing-function: ease-in; } 96%, 100% { opacity: 0; transform: translate(4%, 34%); } }
+@keyframes ks-bits-0 { 0%, 2% { opacity: 0; transform: translate(2%, -4%); } 3% { opacity: 1; animation-timing-function: ease-out; } 14% { transform: translate(-1%, -2%); animation-timing-function: ease-in; } 80%, 100% { opacity: 1; transform: translate(-4%, 104%); } }
+@keyframes ks-bits-1 { 0%, 16% { opacity: 0; transform: translate(-2%, 0); } 17% { opacity: 1; animation-timing-function: ease-out; } 28% { transform: translate(1%, -3%); animation-timing-function: ease-in; } 88%, 100% { opacity: 1; transform: translate(4%, 100%); } }
+@keyframes ks-bits-2 { 0%, 30% { opacity: 0; transform: translate(0, 3%); } 31% { opacity: 1; animation-timing-function: ease-out; } 46% { transform: translate(-1%, -7%); animation-timing-function: ease-in; } 92%, 100% { opacity: 1; transform: translate(-3%, 60%); } }
+
+/* Ducks: up, two good bobs, and down. */
+.ks-duck {
+  position: absolute;
+  margin-left: -20vh;
+}
+.ks-duck img { display: block; width: 100%; filter: drop-shadow(0 0.5vmin 1vmin rgba(30, 10, 0, 0.45)); }
+.ks-duck img[data-turned] { transform: scaleX(-1); }
+.ks-duck { animation-timing-function: ease-in-out; }
+.ks-duck.is-0 { animation-name: ks-duck-0; }
+.ks-duck.is-1 { animation-name: ks-duck-1; }
+.ks-duck.is-2 { animation-name: ks-duck-2; }
+@keyframes ks-duck-0 { 0%, 2% { transform: translateY(75vh); animation-timing-function: ease-out; } 21% { transform: translateY(-4vh) rotate(-7deg); } 34% { transform: translateY(2vh) rotate(5deg); } 47% { transform: translateY(-1.5vh) rotate(-5deg); } 59% { transform: translateY(1.5vh) rotate(4deg); } 68% { transform: rotate(-2deg); animation-timing-function: ease-in; } 96%, 100% { transform: translateY(82vh) rotate(8deg); } }
+@keyframes ks-duck-1 { 0%, 4% { transform: translateY(75vh); animation-timing-function: ease-out; } 26% { transform: translateY(-3vh) rotate(8deg); } 39% { transform: translateY(2vh) rotate(-5deg); } 52% { transform: translateY(-1.5vh) rotate(5deg); } 63% { transform: translateY(1vh) rotate(-3deg); } 71% { transform: none; animation-timing-function: ease-in; } 98%, 100% { transform: translateY(82vh) rotate(-8deg); } }
+@keyframes ks-duck-2 { 0%, 7% { transform: translateY(75vh); animation-timing-function: ease-out; } 31% { transform: translateY(-5vh) rotate(-4deg); } 43% { transform: translateY(2vh) rotate(6deg); } 55% { transform: translateY(-1vh) rotate(-5deg); } 66% { transform: rotate(2deg); animation-timing-function: ease-in; } 94%, 100% { transform: translateY(82vh) rotate(-6deg); } }
+
+/* Swallowed: the 3D picture itself turns (game/swallow.ts). Where it doesn't, a spiral lies on it. */
+.ks-hole {
+  background: radial-gradient(70% 78% at 50% 50%, transparent 40%, rgba(8, 2, 22, 0.88));
+  animation-name: ks-hole;
+}
+.ks-swirl {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 150vmax;
+  height: 150vmax;
+  margin: -75vmax;
+  animation-name: ks-swirl;
+}
+.ks[data-bent] .ks-swirl { display: none; }
+@keyframes ks-hole { 0% { opacity: 0; } 40%, 48% { opacity: 1; } 95%, 100% { opacity: 0; } }
+@keyframes ks-swirl { 0% { transform: rotate(150deg) scale(0.1); opacity: 0; animation-timing-function: ease-out; } 12% { opacity: 1; } 44% { transform: scale(1); opacity: 1; animation-timing-function: ease-in; } 70% { opacity: 0.9; } 95%, 100% { transform: rotate(-170deg) scale(0.02); opacity: 0; } }
+
+/* Curtains. */
+.ks-dim { background: rgba(12, 2, 6, 0.55); animation-name: ks-hole; }
+.ks > .ks-velvet {
+  width: 51%;
+  background-size: 100% 100%;
+  filter: drop-shadow(0 0 2.4vmin rgba(0, 0, 0, 0.75));
+}
+.ks > .ks-velvet.is-left { right: auto; transform-origin: 0 0; animation-name: ks-left; }
+.ks > .ks-velvet.is-right { left: auto; transform-origin: 100% 0; animation-name: ks-right; }
+.ks > .ks-rail {
+  bottom: auto;
+  height: 5.2vmin;
+  background: radial-gradient(circle at 50% 50%, transparent 1.1vmin, #ffe39a 1.2vmin 1.5vmin, #a86c17 1.6vmin 1.85vmin, transparent 1.95vmin) 0 0 / 6.4vmin 5.2vmin, linear-gradient(transparent 26%, #6b4210 0, #f6cf6d 40%, #b87a1e 58%, #5a360b 70%, transparent 0);
+  filter: drop-shadow(0 0.6vmin 0.8vmin rgba(0, 0, 0, 0.6));
+  animation-name: ks-rail;
+}
+@keyframes ks-left { 0% { transform: translateX(-104%); animation-timing-function: ease-out; } 20% { transform: translateX(0.8%); } 25% { transform: none; animation-timing-function: cubic-bezier(0.35, 0.05, 0.4, 1); } 84% { transform: scaleX(0.26); animation-timing-function: ease-in; } 100% { transform: translateX(-34%) scaleX(0.24); } }
+@keyframes ks-right { 0% { transform: translateX(104%); animation-timing-function: ease-out; } 20% { transform: translateX(-0.8%); } 25% { transform: none; animation-timing-function: cubic-bezier(0.35, 0.05, 0.4, 1); } 84% { transform: scaleX(0.26); animation-timing-function: ease-in; } 100% { transform: translateX(34%) scaleX(0.24); } }
+@keyframes ks-rail { 0% { transform: translateY(-100%); } 8%, 88% { transform: none; } 100% { transform: translateY(-100%); } }
+
+/* Lowest graphics: nothing is blurred or mixed with the 3D picture. */
+.ks[data-low] * { filter: none; }
+.ks[data-low] .ks-snow { mix-blend-mode: normal; }
 
 /* Reduced effects: it comes and goes once, softly. */
 .ks[data-calm] .ks-red {

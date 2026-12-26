@@ -18,7 +18,7 @@ import { SureSlab, Ware } from '../Ware';
 type Tab = 'buy' | 'sell' | 'mine' | 'shelf';
 const KINDS: readonly Choice<ItemSlot | ''>[] = [
   { id: '', label: 'Everything' }, { id: 'hat', label: 'Hats' }, { id: 'face', label: 'Faces' }, { id: 'back', label: 'Backs' }, { id: 'dye', label: 'Colors' }, { id: 'finish', label: 'Guns' },
-  { id: 'beam', label: 'Beams' }, { id: 'finisher', label: 'Finishers' }, { id: 'spawn', label: 'Spawns' }, { id: 'emote', label: 'Taunts' }, { id: 'intro', label: 'Intros' },
+  { id: 'beam', label: 'Beams' }, { id: 'finisher', label: 'Finishers' }, { id: 'spawn', label: 'Spawns' }, { id: 'emote', label: 'Taunts' }, { id: 'intro', label: 'Intros' }, { id: 'parting', label: 'Parting Shots' },
 ];
 const RARE: readonly Choice<string>[] = [
   { id: '', label: 'Any rarity' }, ...TIERS.filter((t) => t !== 'unobtainable').map((t) => ({ id: t, label: TIER_WORD[t] })),

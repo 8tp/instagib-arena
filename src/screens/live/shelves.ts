@@ -240,6 +240,7 @@ export function lockerFrom(h: Have): LockerData {
     spawn: [{ id: 'trail', shape: 'wide', things: grownThings('trail', h) }, items('spawn')],
     taunt: [items('emote')],
     intro: [items('intro')],
+    parting: [items('parting')],
     car: [items('car')],
     voice: h.voice === undefined ? [] : [{ id: 'announcer', shape: 'flat', asIs: true, things: ANNOUNCER_PACKS.map((p): Thing => ({ key: `voice:${p.id}`, part: 'announcer', id: p.id, name: p.name, tier: 'common', own: true, on: p.id === h.voice, keep: true })) }],
   };

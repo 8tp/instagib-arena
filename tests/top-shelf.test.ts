@@ -68,6 +68,20 @@ test('given by staff it is bound as well, whatever box they tick', () => {
   assert.equal(econ.mintItem({ owner: p, def: 'gun.repeater', origin: 'admin', tradable: true }).tradable, false);
 });
 
+test('Curtains: 25 ended streaks, then it is bought, worn and theirs for good', () => {
+  const p = player(2_000);
+  const ends = { deeds: deeds({ m: { enders: 1 } }) };
+  play(p, 24, ends);
+  assert.deepEqual([row(p, 'parting.curtains')?.have, shelf.buyFromShelf(p, 'parting.curtains')], [24, { ok: false, error: 'not_earned' }]);
+  assert.ok(play(p, 1, ends).shelf?.includes('parting.curtains'), 'the results say so');
+  const r = shelf.buyFromShelf(p, 'parting.curtains');
+  assert.ok(r.ok, JSON.stringify(r));
+  const [mine] = itemsOf(p).filter((i) => i.def === 'parting.curtains');
+  assert.equal(mine.tradable, 0);
+  assert.ok(econ.equipSlot(p, 'parting', mine.uid).ok);
+  assert.equal(econ.getInventory(p).looks.parting?.d, 'parting.curtains');
+});
+
 test('not without having earned it, whatever one pays', () => {
   const p = player(99_999);
   for (const t of TOP_SHELF) {

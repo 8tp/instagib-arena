@@ -10,6 +10,7 @@ import { Announcer, type Clock, type PlayingLine } from '../announcer/announcer'
 import { ANNOUNCER_PACKS, type AnnouncerPackId } from '../announcer/packs';
 import { mapById } from '../arena-map-data';
 import { MULTI_VOICE } from '../medals';
+import { PARTING_KINDS } from '../parting';
 import { seedSfxRandom } from './core';
 import { SfxEngine } from './engine';
 import { FloorEars } from './floor-ears';
@@ -78,6 +79,11 @@ const CASES: Case[] = [
   { name: 'gib bystander @10m', dur: 1.0, run: (e) => e.gibAt(...front(10), 0.6, T0) },
   ...['death', 'death again', 'death once more'].map((name): Case => ({ name, dur: 2.2, run: (e) => e.death(1, false, T0) })),
   { name: 'death (synth only)', bare: true, dur: 2.2, run: (e) => e.death(1, false, T0) },
+  ...PARTING_KINDS.flatMap((k): Case[] => k === 'red' ? [] : [
+    { name: `parting ${k}`, dur: 1.6, run: (e) => e.parting(k, T0) },
+    { name: `parting ${k} (synth only)`, bare: true, dur: 1.6, run: (e) => e.parting(k, T0) },
+    { name: `parting ${k} over the death`, dur: 2.2, run: (e) => { e.death(1, false, T0); e.parting(k, T0); } },
+  ]),
   { name: 'death under water', dur: 2.2, map: 'deepend', run: (e) => { e.mixer.setUnderwater(true); e.death(1, true, T0); } },
   { name: 'killcam zoom', dur: 1.4, run: (e) => e.killcam('zoom', 0.6, T0) },
   { name: 'killcam burst', dur: 1.8, run: (e) => e.killcam('burst', 0, T0) },
@@ -124,7 +130,7 @@ const CASES: Case[] = [
   { name: 'impact @8m (synth only)', bare: true, dur: 0.9, map: 'reactor', run: (e) => e.sampleAt('impact', ...front(8), 0.5, T0) },
   { name: 'near miss', dur: 0.6, map: 'reactor', run: (e) => e.sampleAt('near-miss', ...right(1), 0.6, T0) },
   { name: 'near miss (synth only)', bare: true, dur: 0.6, map: 'reactor', run: (e) => e.sampleAt('near-miss', ...right(1), 0.6, T0) },
-  ...SAMPLE_NAMES.filter((n) => !sampleOf(n).loop && !['rail', 'kill', 'impact', 'near-miss', 'death', 'death-parts', 'death-water', 'cam-burst'].includes(n))
+  ...SAMPLE_NAMES.filter((n) => !sampleOf(n).loop && !['rail', 'kill', 'impact', 'near-miss', 'death', 'death-parts', 'death-water', 'cam-burst'].includes(n) && !n.startsWith('parting-'))
     .map((n): Case => ({ name: `ui ${n}`, dur: 3.4, run: (e) => e.sample(n, 1, T0) })),
   ...MAPS.map(
     (m): Case => ({
@@ -308,7 +314,7 @@ export async function renderCase(name: string, wantWav: boolean): Promise<CaseRe
   return measure(name, await ctx.startRendering(), e.mixer.peakVoices, wantWav, c.steady);
 }
 
-const loadAll = (e: SfxEngine) => Promise.all((['match', 'menu', 'feat', 'hill', 'water'] as SampleSet[]).map((s) => e.samples.load(s)));
+const loadAll = (e: SfxEngine) => Promise.all((['match', 'menu', 'feat', 'hill', 'water', 'parting'] as SampleSet[]).map((s) => e.samples.load(s)));
 
 /**
  * A chain of kills as the game plays it: shot, kill, sting, and the real announcer

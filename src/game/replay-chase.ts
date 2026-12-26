@@ -36,6 +36,11 @@ const SQUEEZE = 0.15; // on the way
 const SOON = [0.14, 0.28]; // seconds: it makes room for where they are about to be
 const LATER = 0.6; // ...and picks its side for this
 const TIGHT_M = 1.8;
+const KEEP_M = 1.5; // it never flies past them closer than this...
+const KEEP_UP = 0.25; // ...or lower: over their chest
+const RING = 12; // points round them
+const OVER_M = 2; // over their head is this much further
+const KEEP_SEC = 0.35; // ...and for a moment after it has arrived
 const STEP_M = 0.3; // between two of their steps we remember
 const GONE_M = 3; // further than anybody moves in a frame: through a door, or a new life
 
@@ -190,6 +195,40 @@ export class KillerCam {
 
   // Where it stands. Returns what is ahead of it if it can't see them from there yet.
   private stand(t: number, before: number, dt: number): Vec3 | null {
+    const was = this.at;
+    const ahead = this.fly(t, before, dt);
+    if (t <= HIT_SEC || t > this.there + KEEP_SEC || !this.feet) return ahead;
+    const flown = this.at;
+    this.keepOff(dt);
+    // (Both together still no faster than it may go.)
+    const over = far(was, this.at) / (this.fastest * dt);
+    if (over > 1) {
+      const p = between(was, this.at, 1 / over);
+      this.at = this.sees(was, p, HARD / 2) ? p : flown;
+    }
+    return ahead;
+  }
+
+  // Out of their way: back first, and up where a wall is behind it.
+  private keepOff(dt: number) {
+    const c = this.chest();
+    const [x, z, d] = [this.at.x - c.x, this.at.z - c.z, Math.hypot(this.at.x - c.x, this.at.z - c.z)];
+    if (d > KEEP_M * 1.5 || Math.abs(this.at.y - c.y) > 2.5) return;
+    const most = this.fastest * dt;
+    const go = (dir: Vec3, m: number) => {
+      const free = Math.max(0, Math.min(m, most, room(this.boxes, this.at, dir, m, HARD) - 0.01));
+      this.at = v(this.at.x + dir.x * free, this.at.y + dir.y * free, this.at.z + dir.z * free);
+    };
+    const low = c.y + KEEP_UP - this.at.y;
+    if (low > 0.01) go(v(0, 1, 0), low * Math.min(1, (1.5 * KEEP_M - d) / 0.5));
+    const rest = (m: number) => Math.sqrt(Math.max(0, KEEP_M ** 2 - m ** 2));
+    const out = rest(this.at.y - c.y) - d;
+    if (out > 0.01 && d > 0.05) go(v(x / d, 0, z / d), out);
+    const up = rest(Math.hypot(this.at.x - c.x, this.at.z - c.z)) - (this.at.y - c.y);
+    if (up > 0.01) go(v(0, 1, 0), up);
+  }
+
+  private fly(t: number, before: number, dt: number): Vec3 | null {
     if (t <= HIT_SEC) {
       this.at = between(this.you.eye, this.back, 1 - (1 - ramp(t, STILL_SEC, HIT_SEC)) ** 3);
       return null;
@@ -204,7 +243,8 @@ export class KillerCam {
     // (Shot from behind: it turns to you first, then goes.)
     const eased = (x: number) => smoother(ramp(x, HIT_SEC + 0.08 * this.behind, this.there));
     const [a, b] = [eased(before), eased(t)];
-    const route = this.route(goal);
+    const way = this.route(goal);
+    const route = this.around(way);
     let left = 0;
     route.forEach((p, i) => (left += far(i ? route[i - 1] : this.at, p)));
     let go = Math.min(b >= 1 ? left : left * ((b - a) / (1 - a)), this.fastest * dt);
@@ -216,8 +256,9 @@ export class KillerCam {
         break;
       }
       go -= d;
-      this.at = { ...route.shift()! };
-      if (route.length > 0) this.leg++;
+      const next = route.shift()!;
+      this.at = { ...next };
+      if (route.length > 0 && way.includes(next)) this.leg++;
     }
     if (route.length < 2) return null;
     // Round the corner: a few metres on.
@@ -228,6 +269,59 @@ export class KillerCam {
       if (d >= on) return between(p, next, on / d);
       on -= d;
       p = next;
+    }
+    return null;
+  }
+
+  // The way, but round them instead of through them.
+  private around(route: readonly Vec3[]): Vec3[] {
+    if (!this.feet) return [...route];
+    const c = this.chest();
+    const goal = route[route.length - 1];
+    const all: Vec3[] = [];
+    let a = this.at;
+    let left = false; // out a point that they stand on
+    for (const b of route) {
+      if (b !== goal && passes(c, b, b, KEEP_M)) {
+        left = true;
+        continue;
+      }
+      if (passes(c, a, b, KEEP_M - 0.05) || (left && !this.sees(a, b))) {
+        const ring = this.ring(c, a, b);
+        if (!ring) return [...route];
+        all.push(...ring);
+      }
+      all.push(b);
+      a = b;
+      left = false;
+    }
+    return all;
+  }
+
+  // The shortest way from `a` to `b` by points round them, or over their head.
+  private ring(c: Vec3, a: Vec3, b: Vec3): Vec3[] | null {
+    const r = KEEP_M + 0.15;
+    const at = Array.from({ length: RING }, (_, i) => v(c.x + Math.sin((i / RING) * 2 * Math.PI) * r, c.y + KEEP_UP + 0.1, c.z + Math.cos((i / RING) * 2 * Math.PI) * r));
+    at.push(v(c.x, c.y + r + 0.3, c.z));
+    // (Already closer, or their place is: no closer than that.)
+    const m = Math.min(KEEP_M - 0.1, far(a, c) - 0.05, far(b, c) - 0.05);
+    const open = (p: Vec3, q: Vec3) => !passes(c, p, q, m) && this.sees(p, q, HARD);
+    const long = at.map((p, i) => (open(a, p) ? far(a, p) + (i === RING ? OVER_M : 0) : Infinity));
+    const from = at.map(() => -1);
+    const todo = new Set(at.keys());
+    while (todo.size > 0) {
+      const i = [...todo].reduce((x, y) => (long[y] < long[x] ? y : x));
+      if (long[i] === Infinity) return null;
+      if (open(at[i], b)) {
+        const way: Vec3[] = [];
+        for (let k = i; k >= 0; k = from[k]) way.unshift(at[k]);
+        return way;
+      }
+      todo.delete(i);
+      for (const k of i === RING ? todo : [(i + 1) % RING, (i + RING - 1) % RING, RING]) {
+        const d = long[i] + far(at[i], at[k]) + (k === RING ? OVER_M : 0);
+        if (todo.has(k) && d < long[k] && open(at[i], at[k])) [long[k], from[k]] = [d, i];
+      }
     }
     return null;
   }
@@ -368,6 +462,13 @@ export class KillerCam {
 // The plate is on the left of the picture: they stand a little right of the middle. How far
 // to turn the lens for that, `near` 0 to 1.
 export const aside = (fov: number, aspect: number, near: number) => Math.atan(0.16 * Math.tan(rad(fov) / 2) * aspect) * ramp(aspect, 0.8, 1.6) * near;
+
+// Does the line from `a` to `b` come closer to somebody (`c`, their chest) than `m`?
+function passes(c: Vec3, a: Vec3, b: Vec3, m: number): boolean {
+  const d = v(b.x - a.x, b.y - a.y, b.z - a.z);
+  const k = ramp((c.x - a.x) * d.x + (c.y - a.y) * d.y + (c.z - a.z) * d.z, 0, Math.max(1e-6, d.x * d.x + d.y * d.y + d.z * d.z));
+  return far(between(a, b, k), c) < m;
+}
 
 // Only the walls near `p`.
 function around(all: readonly AABB[], p: Vec3, m: number): AABB[] {

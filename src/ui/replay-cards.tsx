@@ -14,6 +14,7 @@ import './replay-cards.css';
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { botShortName } from '../game/bot-name';
 import { cardPicture } from '../game/card-look';
+import type { PartingKind } from '../game/parting';
 import type { KillcamState, PomState, ReplayBeat, ReplayStar } from '../game/types';
 import { Head } from '../kit/bits';
 import { Cap } from '../kit/fields';
@@ -30,14 +31,14 @@ import { PlayerName } from './PlayerName';
 const ENTER_MS = 1300;
 
 // The moment itself: whoever looked away for it still knows, and by whom, until the plate is there.
-function Hurt({ star, calm }: { star: ReplayStar; calm: boolean }) {
-  const name = botShortName(star.card.name) ?? star.card.name;
+export function Hurt({ by, font, color, screen, calm, low, bent }: { by: string; font?: string; color: string; screen: PartingKind; calm: boolean; low?: boolean; bent?: boolean }) {
+  const name = botShortName(by) ?? by;
   return (
     <>
-      <KillScreen calm={calm} />
-      <div className='rc-by' role='status' style={{ '--c': slabColor(star.color) } as CSSProperties}>
+      <KillScreen kind={screen} color={color} calm={calm} low={low} bent={bent} />
+      <div className='rc-by' role='status' style={{ '--c': slabColor(color) } as CSSProperties}>
         <small>Killed by</small>
-        <b data-long={name.length > 9 || undefined}><PlayerName name={name} font={star.card.font} /></b>
+        <b data-long={name.length > 9 || undefined}><PlayerName name={name} font={font} /></b>
       </div>
     </>
   );
@@ -53,7 +54,7 @@ export function KillcamInfo({ cam, remaining, total, leaving, calm, hint }: { ca
   }, [cam.killerId]);
   return (
     <div className='k rc-over rc-killcam' data-beat={beat} data-calm={calm || undefined}>
-      <Hurt star={cam.killer} calm={calm} />
+      <Hurt by={card.name} font={card.font} color={color} screen={cam.screen} calm={calm} low={cam.low} bent={!cam.low} />
       <div className='rc-foot'>
         <Pins card={card} />
         <div className='rc-line'>

@@ -2,6 +2,7 @@
 // turns down always comes back.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { PARTING_KINDS } from '../src/game/parting';
 import { SfxEngine } from '../src/game/sfx/engine';
 
 // Just enough of an AudioContext to follow a sound to the speakers and a knob through time.
@@ -95,4 +96,33 @@ test('a fight cannot cut it short', () => {
   const hit = e.death();
   for (let i = 0; i < 12; i++) { ctx.currentTime += 0.02; e.railShot(); e.kill(true); }
   assert.ok(hit.end > ctx.currentTime + 0.5);
+});
+
+test('a Parting Shot: every kind but the red border, over the death sound, until the end', () => {
+  const { ctx, e, m } = start();
+  for (const kind of PARTING_KINDS) {
+    const live = (e.mixer as unknown as { live: { srcs: unknown[]; out: unknown; end: number }[] }).live;
+    live.length = 0;
+    e.parting(kind);
+    assert.equal(live.length, kind === 'red' ? 0 : 1, kind);
+    if (kind === 'red') continue;
+    const [v] = live;
+    const way = through(v.out as Node);
+    assert.ok(v.srcs.length > 0 && way.has(m.blow) && !way.has(m.sfxBus) && !way.has(m.medium), kind);
+    ctx.currentTime += 0.3;
+    e.killcam('end');
+    assert.ok(v.srcs.every((s) => (s as Node).stopped <= ctx.currentTime + 0.3), `${kind} ends`);
+  }
+});
+
+test('on a weak machine too, nothing of the killcam cuts the hit short', () => {
+  const { ctx, e } = start();
+  e.setLowSpec(true);
+  const hit = e.death();
+  const before = hit.srcs.map((s) => (s as unknown as Node).stopped);
+  e.parting('shattered');
+  ctx.currentTime += 0.35;
+  e.killcam('zoom', 0.6);
+  e.killcam('burst');
+  assert.deepEqual(hit.srcs.map((s) => (s as unknown as Node).stopped), before);
 });

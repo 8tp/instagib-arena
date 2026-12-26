@@ -10,6 +10,7 @@ import { useStreet } from '../ui/sharp-street';
 import './stage.css';
 
 const IntroFilm = lazy(() => import('./IntroFilm'));
+const PartingFilm = lazy(() => import('./PartingFilm'));
 
 const UPRIGHT = '(max-aspect-ratio: 4/5)'; // the same shape the stage drops the crowd at
 
@@ -27,7 +28,7 @@ export type StageHandle = {
   taunt: (id: string) => void;
   play: (slot: ItemSlot, id: string, look?: Look) => void;
   react: (part: string) => void; // just equipped
-  film: (f: Film | null) => void; // an intro over the whole window; null: it is called off
+  film: (f: Film | null) => void; // an intro or a Parting Shot over the whole window; null: it is called off
 };
 export type Film = { id: string; look: RobotLook; name: string };
 
@@ -51,6 +52,7 @@ export function StageView({ place, you, stand, taunt, live = true, low = false, 
   const [shown, setShown] = useState(false);
   const street = useStreet(place === 'street' && !live && !low && !flat); // else the live one lies over it, or the machine is weak
   const [film, setFilm] = useState<{ n: number; f: Film; stage: Stage } | null>(null);
+  const ended = (n: number) => setFilm((f) => (f?.n === n ? null : f));
   const now = useRef({ place, you, taunt, active, onHead });
   useEffect(() => { now.current = { place, you, taunt, active, onHead }; });
   useImperativeHandle(ref, () => ({ taunt: (id) => stage.current?.playTaunt(id), play: (slot, id, look) => stage.current?.play(slot, id, look), react: (part) => stage.current?.react(part),
@@ -165,7 +167,9 @@ export function StageView({ place, you, stand, taunt, live = true, low = false, 
         <img src={place === 'street' ? street : '/ui/room.webp'} alt='' draggable={false} fetchPriority='high' />
       </picture>
       {!flat && <canvas key={`${live}${low}${plain}`} ref={canvas} className={shown ? 'on' : ''} />}
-      {film && <Suspense fallback={null}><IntroFilm key={film.n} {...film.f} stage={film.stage} onEnd={() => setFilm((f) => (f?.n === film.n ? null : f))} /></Suspense>}
+      {film && <Suspense fallback={null}>{film.f.id.startsWith('parting.')
+        ? <PartingFilm key={film.n} {...film.f} stage={film.stage} low={low} onEnd={() => ended(film.n)} />
+        : <IntroFilm key={film.n} {...film.f} stage={film.stage} onEnd={() => ended(film.n)} />}</Suspense>}
     </div>
   );
 }

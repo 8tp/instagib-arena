@@ -111,6 +111,7 @@ export const DEFAULT_SETTINGS: Settings = {
   hideChat: false,
   holdToHop: true,
   gamesCorner: true,
+  partingShots: true,
 };
 
 // Enemy outline thickness range (CSS px) — "within reason": thick enough to

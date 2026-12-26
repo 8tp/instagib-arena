@@ -10,7 +10,7 @@ import { usePicture, type Picture, type PictureSpec } from './pictures';
 // take, in units.
 const FRAME: Partial<Record<string, readonly [number, number]>> = {
   face: [290, 290], finish: [196, 98], beam: [196, 98], finisher: [187, 150], spawn: [187, 150], emote: [187, 150],
-  body: [327, 327], dye: [192, 115], intro: [174, 98], car: [186, 116],
+  body: [327, 327], dye: [192, 115], intro: [174, 98], parting: [174, 98], car: [186, 116],
 };
 const MOST: Record<Shape, readonly [number, number]> = { stand: [176, 98], tall: [184, 210], bust: [150, 84], sheet: [184, 80], flat: [0, 0], paint: [0, 0], dot: [0, 0], wide: [0, 0] };
 
@@ -55,7 +55,7 @@ export function Art({ t, shape, you, seen, stand }: { t: Thing; shape: Shape; yo
   if (t.art) return <span className='l-art'><img className='is-own' src={t.art} alt='' draggable={false} /></span>;
   return (
     <span className='l-art'>
-      {pic ? <img className={t.part === 'intro' ? 'is-film' : undefined} src={pic.src} style={fit(t, shape, pic)} alt='' draggable={false} decoding='async' /> : <Sym name={stand} />}
+      {pic ? <img className={t.part === 'intro' || t.part === 'parting' ? 'is-film' : undefined} src={pic.src} style={fit(t, shape, pic)} alt='' draggable={false} decoding='async' /> : <Sym name={stand} />}
     </span>
   );
 }

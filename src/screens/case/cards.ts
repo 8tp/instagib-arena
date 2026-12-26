@@ -3,7 +3,7 @@
 // before anything moves.
 import * as THREE from 'three';
 import { nameColorById } from '../../game/cosmetics';
-import { FILM, introFilm } from '../../game/intros/still';
+import { FILM, filmOf, filmSec } from '../../game/intros/still';
 import { getThumbnail } from '../../game/thumbs';
 import type { ItemSlot } from '../../game/items/types';
 import { itemDef } from '../../game/items/catalog';
@@ -72,9 +72,10 @@ export class Pictures {
     return Promise.all([...new Set(keys)].map((k) => this.load(k))).then(() => undefined);
   }
 
-  // An intro's picture begins to move, wherever it is shown.
+  // The picture of an intro or a Parting Shot begins to move, wherever it is shown.
   async film(key: string): Promise<void> {
-    const url = introFilm(parseLookKey(key).d);
+    const { d } = parseLookKey(key);
+    const url = filmOf(d);
     if (!url) return;
     await this.load(key);
     const img = new Image();
@@ -87,7 +88,7 @@ export class Pictures {
     tex.generateMipmaps = false; // (a small one would mix neighbours)
     tex.minFilter = THREE.LinearFilter;
     tex.repeat.setScalar(1 / FILM.grid);
-    tex.userData.film = performance.now();
+    tex.userData.film = { from: performance.now(), sec: filmSec(d) };
     turn(tex);
     tex.needsUpdate = true;
     this.renderer.initTexture(tex);
@@ -142,8 +143,9 @@ export class Pictures {
 
 // The moment of a film that is on now.
 function turn(tex: THREE.Texture): void {
-  const { grid, sec, stay } = FILM;
-  const t = ((performance.now() - (tex.userData.film as number)) / 1000) % (sec + stay);
+  const { grid, stay } = FILM;
+  const { from, sec } = tex.userData.film as { from: number; sec: number };
+  const t = ((performance.now() - from) / 1000) % (sec + stay);
   const i = Math.min(grid * grid - 1, Math.floor((t / sec) * grid * grid));
   tex.offset.set((i % grid) / grid, 1 - (Math.floor(i / grid) + 1) / grid);
 }

@@ -174,6 +174,9 @@ import { makeReplaySfx } from './replay-audio';
 import { HIT_SEC, KillerCam, aside, type Quarry } from './replay-chase';
 import { killcamClock, mayGloat, newPress, runKillcam as runClock, waysHeld, type KillcamClock } from './replay-clock';
 import { DeathGrade } from './replay-grade';
+import { partingBlow, partingOf, type PartingKind } from './parting';
+import { readyParting } from './parting-art';
+import { Swallow } from './swallow';
 import { emoteClip, type AnyEmoteKind } from './emotes';
 import type { ItemSlot, Loadout, Look } from './items/types';
 import {
@@ -584,6 +587,8 @@ export class Game {
   private killcam: KillcamState | null = null;
   private dying: Dying | null = null; // what it draws
   private readonly grade: DeathGrade;
+  private swallow: Swallow | null = null; // (made for the first of them)
+  private readonly partingsHere = new Set<PartingKind>(); // worn in this room so far: their art is loaded
   private wakeSec = 0; // the picture is still coming back after a respawn
   private heldDead: boolean[] = []; // which ways you hold down, a tick ago (wakesYou)
   // Where the match-ending shot dropped you: you stay down for the recording
@@ -688,6 +693,7 @@ export class Game {
   private readonly carView = new CarView(); // the picture of a car while its window is open
   private spotNear: number | null = null; // the spot of the market before you
   private gamesCorner = true; // the setting
+  private partingShots = true; // the setting
   private cornerOpen: boolean | null = null; // as the hall stands there; null: look again
   private corner: Corner | null = null; // what changes in it, a download of its own
   private readonly signs = new Signs();
@@ -2165,6 +2171,9 @@ export class Game {
   setGamesCorner(on: boolean) {
     this.gamesCorner = on;
   }
+  setPartingShots(on: boolean) {
+    this.partingShots = on;
+  }
   // You at the machine. As in a trade, the camera is where it would be without that.
   private seatPicture() {
     const { camera: c, player: p, tauntBody: body, frameDt: dt, seatView: view } = this;
@@ -2451,7 +2460,8 @@ export class Game {
     const killer = starOf(this.recorder, killerId, killerName);
     const side = this.teamColorHex(this.teamOf(killerId));
     if (side) killer.color = side;
-    this.killcam = { killerId, killer, deathPos, remaining: KILLCAM_DURATION_SEC, total: KILLCAM_DURATION_SEC };
+    const screen = this.reducedEffects || !this.partingShots ? 'red' : partingOf(this.recorder.profiles.get(killerId)?.looks);
+    this.killcam = { killerId, killer, screen, low: this.lowSpec, deathPos, remaining: KILLCAM_DURATION_SEC, total: KILLCAM_DURATION_SEC };
     wantCard(killer.card, killer.color, this.lowSpec);
     const eyeOf = (p: Vec3) => ({ x: p.x, y: p.y + EYE_HEIGHT, z: p.z });
     const live = this.quarry(killerId);
@@ -2474,6 +2484,22 @@ export class Game {
       };
     }
     this.starInKillcam(killerId, true);
+  }
+
+  private swallower(): Swallow {
+    return (this.swallow ??= new Swallow(this.scene));
+  }
+
+  // What the others put on your screen is there before they do.
+  private readyPartings() {
+    if (this.reducedEffects || !this.partingShots) return;
+    for (const [id, { looks }] of this.recorder.profiles) {
+      const kind = id === 'you' ? 'red' : partingOf(looks);
+      if (kind === 'red' || this.partingsHere.has(kind)) continue;
+      this.partingsHere.add(kind);
+      void readyParting(kind);
+      if (kind === 'swallowed' && !this.lowSpec) void this.postFx.prewarm(this.swallower().group, 'world', () => !this.disposed).catch(() => undefined);
+    }
   }
 
   // Whoever the killcam follows, now.
@@ -2508,13 +2534,15 @@ export class Game {
     const step = d.sec < 0 ? 0 : dt; // (the first picture is the moment itself)
     const before = d.sec;
     d.sec += d.sec < 0 ? 1 : dt;
+    if (before < 0) this.audio.parting(k.screen);
     if (before < HIT_SEC && d.sec >= HIT_SEC) this.audio.killcam('zoom', d.cam.there - HIT_SEC);
     if (d.standIn && d.pose) d.standIn.snap(d.pose, step);
     const them = d.pose ? { feet: d.pose, yaw: d.pose.yaw, alive: true, taunting: false } : this.quarry(k.killerId);
     d.cam.update(step, them);
     const { at, yaw, pitch, roll, fov } = d.cam;
     this.camera.position.set(at.x, at.y, at.z);
-    this.camera.rotation.set(pitch, yaw + aside(fov, this.camera.aspect, d.cam.closeness), roll, 'YXZ');
+    const blow = partingBlow(k.screen, d.sec);
+    this.camera.rotation.set(pitch + 0.02 * blow, yaw + aside(fov, this.camera.aspect, d.cam.closeness), roll + 0.03 * blow, 'YXZ');
     this.setLens(fov);
     this.fallApart(d, k, step);
     // The colours go out of the world and come back on the way; your robot and its pieces keep
@@ -2523,6 +2551,7 @@ export class Game {
     const gone = this.lowSpec ? 0 : ramp01(d.sec / 0.16) * (1 - ramp01((d.sec - 0.4) / 0.4));
     const fly = ramp01((d.sec - Math.min(0.44, d.burst || 1) - 0.06) / 0.1) * (1 - ramp01((d.sec - d.cam.there + 0.15) / 0.2));
     this.grade.set(gone, fly, d.you?.group ?? null);
+    if (k.screen === 'swallowed' && !k.low) this.swallower().set(d.sec);
     this.light(ramp01(k.remaining / 0.1));
   }
 
@@ -2565,6 +2594,7 @@ export class Game {
     this.starInKillcam(this.killcam.killerId, false);
     this.killcam = null;
     this.grade.clear();
+    this.swallow?.clear();
     for (const body of [this.dying?.you, this.dying?.standIn]) if (body) this.releaseReplayActor(body);
     this.dying = null;
     this.wakeSec = WAKE_SEC;
@@ -2971,6 +3001,7 @@ export class Game {
     window.removeEventListener('keydown', this.skipKeyHandler, true);
     this.stage.dispose();
     this.grade.dispose();
+    this.swallow?.dispose();
     this.forgetHeads();
     // (After the replay above hands its bodies back.) Parked bodies are off
     // the scene graph, so disposeScene() below would miss them.
@@ -3895,6 +3926,7 @@ export class Game {
         };
       }
     }
+    this.readyPartings();
 
     return poses;
   }

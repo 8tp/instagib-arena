@@ -476,6 +476,7 @@ export function settingGroups(d: SettingsDeps): SettingGroup[] {
         flip('enemyOutline', 'Outline', 'enemy enemies players visibility colorblind cant see find spot'),
         paint('enemyOutlineColor', 'Outline color', 'enemy enemies players', !s.enemyOutline),
         slide('enemyOutlineWidth', 'Outline width', 'enemy enemies players thickness', ENEMY_OUTLINE_MIN, ENEMY_OUTLINE_MAX, 0.5, undefined, { off: !s.enemyOutline }),
+        flip('partingShots', 'Parting Shots', 'parting shot killcam death screen effect cosmetic killed kill crack', { note: 'Off: a red edge', off: s.reducedEffects }),
       ],
     },
 

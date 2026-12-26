@@ -11,7 +11,8 @@ import { LETTER_PICS } from '../src/game/letters';
 import { VERSION } from '../src/game/version';
 import { newsPage, WHATS_NEW } from '../src/game/whats-new';
 
-const { now, since } = newsPage(true);
+const { now, since, before } = newsPage(true);
+const big = WHATS_NEW.find((v) => v.id === '2.0')!; // the one that speaks of the games hall
 const [newest, ...older] = WHATS_NEW;
 const lines = WHATS_NEW.flatMap((v) => [...(v.added ?? []), ...(v.changed ?? []), ...(v.fixed ?? [])]);
 
@@ -34,25 +35,28 @@ test('every entry is newer than the one below it', () => {
 test('the page and the dot are for the last update with pictures, a patch after it is only a line', () => {
   assert.equal(now.id, VERSION);
   for (const v of since) assert.ok(v.id.startsWith(`${VERSION}.`) && !v.tiles, v.id);
+  for (const v of before) assert.ok(!v.id.startsWith(`${VERSION}.`), v.id);
+  assert.deepEqual([...since, now, ...before].map((v) => v.id), WHATS_NEW.map((v) => v.id), 'each once, newest first');
 });
 
 test('tiles have a picture of the size they say and three to six words', () => {
-  assert.ok(now.tiles && now.tiles.length > 8);
-  for (const t of now.tiles) {
+  assert.ok(now.tiles);
+  for (const t of WHATS_NEW.flatMap((v) => v.tiles ?? [])) {
     assert.deepEqual(sizeOf(t.pic.src), [t.pic.width, t.pic.height], t.name);
     const words = t.line.split(' ').length;
     assert.ok(words >= 3 && words <= 6, `${t.name}: ${words}`);
     assert.ok(t.pic.alt.length > 10, t.name);
   }
-  // Five columns, the first is 2 x 2: mail.css lets the last one fill one or two free places.
-  for (const { tiles } of [now, newsPage(false).now]) assert.ok([0, 1, 2].includes(tiles!.length % 5), `${tiles!.length} tiles leave a hole`);
+  // Three: one big and two beside it. Else five columns, the first is 2 x 2: mail.css lets the last one fill one or two free places.
+  for (const { tiles } of [now, newsPage(false).now]) assert.ok(tiles!.length === 3 || (tiles!.length > 6 && [0, 1, 2].includes(tiles!.length % 5)), `${tiles!.length} tiles leave a hole`);
 });
 
 test('while the games hall is closed nothing speaks of it or of case battles', () => {
   const closed = newsPage(false);
-  assert.match(JSON.stringify(now), /games hall/i);
+  const quiet = [closed.now, ...closed.before].find((v) => v.id === big.id)!;
+  assert.match(JSON.stringify(big), /games hall/i);
   assert.doesNotMatch(JSON.stringify(closed), /games hall|battle/i);
-  assert.deepEqual([now.tiles!.length - closed.now.tiles!.length, now.added!.length - closed.now.added!.length], [2, 2]);
+  assert.deepEqual([big.tiles!.length - quiet.tiles!.length, big.added!.length - quiet.added!.length], [2, 2]);
   const pages = `const { SITE, wordsOf } = await import('./server/seo-pages.ts'); console.log(JSON.stringify(SITE.filter((p) => /games hall|case battle/i.test(wordsOf(p) ?? '')))); process.exit(0)`;
   const dir = mkdtempSync(join(tmpdir(), 'instagib-news-'));
   const speak = (CASINO: string) => JSON.parse(execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', pages], { env: { ...process.env, DATA_DIR: dir, CASINO }, encoding: 'utf8' }).trim().split('\n').at(-1)!) as string[];

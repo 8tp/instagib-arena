@@ -38,6 +38,7 @@ export const TOP_SHELF: readonly ShelfThing[] = [
   T('back.windup', 600, 'matches', 100, '100 matches'),
   T('hat.beehive', 1200, 'hillSeconds', 3600, 'An hour on the hill'),
   T('dye.kintsugi', 1500, 'comebacks', 3, '3 comeback wins'),
+  T('parting.curtains', 2000, 'enders', 25, 'End 25 streaks'),
   T('hat.laurels', 2500, 'rankedTier', 3, 'Reach Gold in ranked'),
   T('gun.rosewindow', 4000, 'perfect', 1, 'A perfect match'),
   T('gun.shipinabottle', 5000, 'mapsWon3', 8, '3 wins on each of 8 maps'),

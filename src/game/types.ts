@@ -1,4 +1,5 @@
 import type { TrainingHud } from './training/hud';
+import type { PartingKind } from './parting';
 import type { AimKind } from './aim-kind';
 import type { Twice } from './events';
 import type { GameMode } from './constants';
@@ -218,6 +219,8 @@ export type ReplayBeat = 'enter' | 'hold' | 'clip' | 'leave';
 export type KillcamState = {
   killerId: string;
   killer: ReplayStar;
+  screen: PartingKind; // what they put on yours
+  low: boolean; // lowest graphics
   deathPos: Vec3;
   remaining: number;
   total: number;

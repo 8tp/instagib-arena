@@ -14,7 +14,7 @@ import { WornHat } from './hats';
 import { HAS_GEAR, WornGearCtor, wearLook, type GearSlot } from '../economy/gear';
 import { legacyUnusualFor } from '../economy/display';
 import { parseLookKey } from '../economy/look';
-import { introStill } from './intros/still';
+import { stillOf } from './intros/still';
 import { itemDef, type ItemDef } from './items/catalog';
 import type { Look } from './items/types';
 import { compiled } from './warm';
@@ -136,7 +136,7 @@ function renderable(c: CatalogEntry | undefined): boolean {
 
 // Synchronous cache peek (null until getThumbnail has resolved once).
 export function peekThumbnail(id: string): string | null {
-  const still = introStill(id);
+  const still = stillOf(id);
   if (still) return still;
   const hit = cache.get(id);
   if (hit !== undefined) return hit;
@@ -151,7 +151,7 @@ export function peekThumbnail(id: string): string | null {
 // Rendered thumbnail for a cosmetic id, or null when it has no 3D subject (or
 // rendering failed / WebGL is unavailable).
 export function getThumbnail(id: string): Promise<string | null> {
-  const still = introStill(id); // (made already)
+  const still = stillOf(id); // (made already)
   if (still) return Promise.resolve(still);
   const hit = cache.get(id);
   if (hit !== undefined) return Promise.resolve(hit);

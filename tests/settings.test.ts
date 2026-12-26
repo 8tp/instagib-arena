@@ -65,7 +65,7 @@ const BEFORE = {
   bloom: false, bloomIntensity: 0.3, shadows: false, antialias: false, vignette: false, uiScale: 1.2, killBadge: 'low', hudTheme: 'own-1', hudThemes: [{ id: 'own-1', name: 'Mine', bg: '#101010', text: '#ffffff', mark: null, opacity: 60 }], showSpeed: true,
   crosshair: { style: 'dot', color: '#ffffff', size: 3, thickness: 3, gap: 1, dotSize: 2, outline: false, outlineThickness: 2, outlineColor: '#111111' },
   worldColor: '#ffeedd', worldBrightness: 0.35, enemyColor: '#00ff00', enemyBright: true, enemyOutline: false, enemyOutlineColor: '#00ff00', enemyOutlineWidth: 3, outlineOffered: true,
-  reducedEffects: true, hideChat: true, holdToHop: false, gamesCorner: false, playerName: 'Somebody', mapId: 'causeway', difficulty: 'hard', soloPlayers: 5,
+  reducedEffects: true, hideChat: true, holdToHop: false, gamesCorner: false, partingShots: false, playerName: 'Somebody', mapId: 'causeway', difficulty: 'hard', soloPlayers: 5,
 };
 test('settings saved before all this stay as they are, every key too', () => {
   for (const [way, read] of ways) {

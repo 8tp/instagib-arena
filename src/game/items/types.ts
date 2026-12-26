@@ -41,11 +41,12 @@ export type ItemSlot =
   | 'trail' // behind you at speed (src/game/earned-looks.ts)
   | 'mark' // what your frags left on the gun (same file)
   | 'intro' // how your play of the game opens (src/game/intros/)
+  | 'parting' // what your kills put on the screen of whoever they hit (src/game/parting.ts)
   | 'car'; // your booth at the Drive-in (src/game/hub/cars.ts). Never in anybody's looks
 
 export const ITEM_SLOTS: readonly ItemSlot[] = [
   'hat', 'face', 'back', 'dye', 'finish', 'beam', 'finisher', 'spawn', 'emote', 'card', 'nameColor', 'title',
-  'cardBorder', 'cardFx', 'emblem', 'nameFont', 'body', 'trail', 'mark', 'intro', 'car',
+  'cardBorder', 'cardFx', 'emblem', 'nameFont', 'body', 'trail', 'mark', 'intro', 'parting', 'car',
 ];
 // Slots filled by what an account has reached (level, achievements), never by an
 // item: nothing in them can be traded, sold or dropped.
@@ -104,6 +105,7 @@ export const SLOT_ATTRS: Record<ItemSlot, readonly SlotAttr[]> = {
   trail: [],
   mark: [],
   intro: [],
+  parting: [],
   car: [],
 };
 export const slotAllows = (slot: ItemSlot, attr: SlotAttr): boolean => SLOT_ATTRS[slot].includes(attr);
@@ -154,10 +156,10 @@ export const CASES: readonly CaseDef[] = [
   { id: 'hat', name: 'Hat Case', blurb: 'Hats, sometimes an Anomalous one.', cost: CASE_COST, slots: ['hat'], odds: CASE_ODDS },
   { id: 'weapon', name: 'Gun Case', blurb: 'Railgun finishes and rail beams. Tracked and Hot Streak variants.', cost: CASE_COST, slots: ['finish', 'beam'], odds: CASE_ODDS },
   { id: 'accessory', name: 'Gear Case', blurb: 'Face gear, backpacks, wings, capes, dyes and name colors.', cost: CASE_COST, slots: ['face', 'back', 'dye', 'nameColor'], odds: CASE_ODDS },
-  { id: 'taunt', name: 'Moves Case', blurb: 'Emotes, finishers, spawn effects and intros. Anomalous taunts drop here.', cost: CASE_COST, slots: ['emote', 'finisher', 'spawn', 'intro'], odds: CASE_ODDS },
+  { id: 'taunt', name: 'Moves Case', blurb: 'Emotes, finishers, spawn effects, intros and Parting Shots. Anomalous taunts drop here.', cost: CASE_COST, slots: ['emote', 'finisher', 'spawn', 'intro', 'parting'], odds: CASE_ODDS },
   {
     id: 'vault', name: 'Vault Case', blurb: 'Everything, weighted up.', cost: VAULT_COST, premium: true,
-    slots: ['hat', 'face', 'back', 'dye', 'finish', 'beam', 'finisher', 'spawn', 'emote', 'intro'],
+    slots: ['hat', 'face', 'back', 'dye', 'finish', 'beam', 'finisher', 'spawn', 'emote', 'intro', 'parting'],
     odds: VAULT_ODDS,
   },
 ];

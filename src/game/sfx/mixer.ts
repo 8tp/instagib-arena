@@ -32,14 +32,14 @@ const CAPS: Record<VoiceCat, number> = {
   // other players' frags can never steal them (oldest-first stealing would
   // otherwise pick your 1.2 s rail tail first).
   self: 3,
-  death: 4, // your death and the killcam's own sounds: nothing else may cut them short
+  death: 4, // your death, a Parting Shot, the killcam's burst and flight: nothing may cut them short
   local: 7, // own movement
   hud: 5, // hit tick, ready cue, charge hum, medal stings
   rail: 5, // other players' rail shots (3D)
   impact: 5, // kill confirm / gibs / death
   remote: 8, // other players' + bots' footsteps / jumps / landings (3D)
 };
-const CAPS_LOW: Record<VoiceCat, number> = { self: 2, death: 3, local: 4, hud: 4, rail: 3, impact: 3, remote: 4 };
+const CAPS_LOW: Record<VoiceCat, number> = { self: 2, death: 4, local: 4, hud: 4, rail: 3, impact: 3, remote: 4 };
 
 export type RoomProfile = {
   /** RT60 of the generated impulse response, seconds. */

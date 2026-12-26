@@ -779,6 +779,7 @@ const LEGACY_SLOT_KEY: Record<ItemSlot, string> = {
   trail: 'trail',
   mark: 'mark',
   intro: 'intro',
+  parting: 'parting',
   car: 'car',
 };
 function legacyEquipped(looks: Loadout): Record<string, string> {

@@ -21,7 +21,7 @@ export const goodOf = (i: ItemInstanceWire): Good => {
 const BEST: readonly Quality[] = ['admin', 'founder', 'unusual', 'professional', 'killstreak', 'strange', 'festive'];
 
 // ── The small symbols over the shelf ──
-const KIND_OF: Partial<Record<ItemSlot, Kind>> = { hat: 'hat', face: 'face', back: 'back', dye: 'color', finish: 'gun', beam: 'beam', finisher: 'finisher', spawn: 'spawn', emote: 'taunt', intro: 'intro', nameColor: 'name' };
+const KIND_OF: Partial<Record<ItemSlot, Kind>> = { hat: 'hat', face: 'face', back: 'back', dye: 'color', finish: 'gun', beam: 'beam', finisher: 'finisher', spawn: 'spawn', emote: 'taunt', intro: 'intro', parting: 'parting', nameColor: 'name' };
 export const KINDS = [
   { id: 'hat', sym: 'hat', label: 'Hats' },
   { id: 'face', sym: 'face', label: 'Faces' },
@@ -33,6 +33,7 @@ export const KINDS = [
   { id: 'spawn', sym: 'spawn', label: 'Spawns' },
   { id: 'taunt', sym: 'taunt', label: 'Taunts' },
   { id: 'intro', sym: 'intro', label: 'Intros' },
+  { id: 'parting', sym: 'parting', label: 'Parting Shots' },
   { id: 'name', sym: 'name', label: 'Names' },
   { id: 'more', sym: 'crate', label: 'More' },
 ] as const satisfies readonly { id: string; sym: SymbolName; label: string }[];

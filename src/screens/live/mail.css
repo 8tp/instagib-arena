@@ -57,6 +57,8 @@
 .nw-tiles > :last-child:nth-child(5n + 1) { grid-column: span 2; }
 .nw-tiles > :last-child:nth-child(5n) { grid-column: span 3; }
 .nw-tiles > :last-child:not(:nth-child(5n + 2)) img { object-position: 50% 26%; }
+/* Only three: one big, two beside it. */
+.nw-tiles:has(> :last-child:nth-child(3)) { grid-template-columns: repeat(3, 1fr); grid-auto-rows: calc(212 * var(--u)); }
 .nw-tiles img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .nw-tiles span { position: absolute; inset: auto 0 0; display: grid; gap: calc(3 * var(--u)); padding: calc(46 * var(--u)) calc(16 * var(--u)) calc(13 * var(--u)); background: linear-gradient(rgba(var(--k-ink-rgb), 0), rgba(var(--k-ink-rgb), 0.86)); font: var(--k-bold) var(--k-control) / 1.15 var(--k-font); }
 .nw-tiles b { font: var(--k-big-w) calc(30 * var(--u)) / 1 var(--k-font-big); }
@@ -72,7 +74,7 @@
   .ml-page .p-main, .ml-page .nw.p-main, .ml-page.is-out .nw.p-main { left: 0; top: 0; }
   .ml-line small { display: none; }
   .ml-line .ml-pic { width: 76px; }
-  .nw-tiles { grid-template-columns: 1fr 1fr; grid-auto-rows: 118px; }
+  .nw-tiles, .nw-tiles:has(> :last-child:nth-child(3)) { grid-template-columns: 1fr 1fr; grid-auto-rows: 118px; }
   .nw-tiles > :last-child:nth-child(n) { grid-column: auto; }
   .nw-tiles > :last-child:nth-child(2n) { grid-column: span 2; }
 }

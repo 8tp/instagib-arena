@@ -23,20 +23,23 @@ test('bots are the three free robots in an even mix, no two in one color, half w
   assert.equal(new Set(BOTS.map((b) => b.name)).size, BOTS.length, 'a name twice');
   assert.equal(new Set(BOTS.map((b) => b.looks.dye?.d)).size, BOTS.length, 'two bots in one color');
   let worn = 0;
+  let shots = 0;
   for (const { name, looks } of BOTS) {
-    const { body, dye, hat, face, ...rest } = looks;
-    assert.deepEqual(rest, {}, `${name} wears more than a robot, a color, a hat and a face item`);
+    const { body, dye, hat, face, parting, ...rest } = looks;
+    assert.deepEqual(rest, {}, `${name} wears more than a robot, a color, a hat, a face item and a Parting Shot`);
     assert.ok(FREE_COLORS.some((c) => c.id === dye?.d), `${name}: ${dye?.d} is no free color`);
     assert.deepEqual(Object.keys(body ?? {}), ['d']);
     const things = [hat, face].filter((l) => l !== undefined);
     if (things.length) worn += 1;
-    for (const l of things) {
+    if (parting) shots += 1;
+    for (const l of parting ? [...things, parting] : things) {
       assert.deepEqual(Object.keys(l), ['d'], `${name}: an effect, lights or a tint`);
       const tier = itemDef(l.d)?.tier;
       assert.ok(tier === 'common' || tier === 'uncommon', `${name} wears ${l.d}, which is ${tier}`);
     }
   }
   assert.equal(worn, BOTS.length / 2);
+  assert.ok(shots > 0 && shots <= BOTS.length / 2, `${shots} with a Parting Shot`);
 });
 
 test('any three bots together are three robots', () => {

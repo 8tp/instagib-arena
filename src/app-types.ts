@@ -112,6 +112,7 @@ export type Settings = Partial<Play> & {
   hideChat: boolean; // hide the in-game chat log + disable opening the composer
   holdToHop: boolean; // holding jump hops on every landing
   gamesCorner: boolean; // the games hall of the Plaza; off: its shutters are down
+  partingShots: boolean; // the killers' own (game/parting.ts) on your screen; off: always the red border
 };
 
 export type InstagibStats = {

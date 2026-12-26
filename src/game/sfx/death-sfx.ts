@@ -17,11 +17,11 @@ function drive(v: Voice, to: AudioNode = v.out): WaveShaperNode {
   return s;
 }
 
-function lay(v: Voice, l: Layer, at: number, to: AudioNode, gain = 1) {
+export function lay(v: Voice, l: Layer, at: number, to: AudioNode, gain = 1) {
   if (l) v.sample(l.buf, at, l.rate).connect(v.gain(l.gain * gain, to));
 }
 
-function tone(v: Voice, to: AudioNode, type: OscillatorType, at: number, f0: number, f1: number, fall: number, amp: number, d: number, attack = 0.002) {
+export function tone(v: Voice, to: AudioNode, type: OscillatorType, at: number, f0: number, f1: number, fall: number, amp: number, d: number, attack = 0.002) {
   const o = v.osc(type, f0, at, at + d + 0.06);
   glide(o.frequency, at, f0, f1, fall);
   const g = v.gain(0, to);
@@ -29,7 +29,7 @@ function tone(v: Voice, to: AudioNode, type: OscillatorType, at: number, f0: num
   perc(g.gain, at, amp, attack, d);
 }
 
-function puff(v: Voice, to: AudioNode, buf: AudioBuffer, kind: BiquadFilterType, at: number, f0: number, f1: number, q: number, amp: number, d: number, attack = 0.001) {
+export function puff(v: Voice, to: AudioNode, buf: AudioBuffer, kind: BiquadFilterType, at: number, f0: number, f1: number, q: number, amp: number, d: number, attack = 0.001) {
   const n = v.noise(buf, at, at + d + 0.08);
   const fl = v.filter(kind, f0, q);
   if (f1 !== f0) glide(fl.frequency, at, f0, f1, d);

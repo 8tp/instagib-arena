@@ -5,7 +5,7 @@
 import type { ItemSlot, Look, Tier } from '../game/items/types';
 import type { RobotLook } from './look';
 
-export type LockerTab = 'robot' | 'name' | 'card' | 'hat' | 'face' | 'back' | 'gun' | 'beam' | 'finisher' | 'spawn' | 'taunt' | 'intro' | 'car' | 'voice';
+export type LockerTab = 'robot' | 'name' | 'card' | 'hat' | 'face' | 'back' | 'gun' | 'beam' | 'finisher' | 'spawn' | 'taunt' | 'intro' | 'parting' | 'car' | 'voice';
 
 export type Part = ItemSlot | 'body' | 'trail' | 'mark' | 'nameFont' | 'announcer' | 'cardBorder' | 'cardFx' | 'emblem' | 'pin' | 'stat';
 

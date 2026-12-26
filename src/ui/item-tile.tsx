@@ -546,4 +546,5 @@ const SLOT_GLYPH: Partial<Record<ItemSlot, string>> = {
   spawn: 'M-10 12h20M-6 12V-8M6 12V-8M-6 -8a6 3 0 0 0 12 0a6 3 0 0 0-12 0',
   emote: 'M0 -11l3.2 6.8 7.4 1-5.4 5.1 1.4 7.4L0 5.7l-6.6 3.6 1.4-7.4-5.4-5.1 7.4-1z',
   intro: 'M-14 -9h28v18h-28zM-4 -5v10l8-5z',
+  parting: 'M-14 -9h28v18h-28zM-2 -9l4 7-7 3 6 8M2 -2l12 3',
 };

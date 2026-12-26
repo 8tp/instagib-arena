@@ -7,8 +7,6 @@
 // The lines under `added`, `fixed` and `changed` are for reading: one thing each,
 // only what a player can notice, nothing they had before.
 
-import { VERSION } from './version';
-
 export type NewsPic = { src: string; width: number; height: number; alt: string };
 export type NewsTile = { name: string; line: string; pic: NewsPic };
 export type NewsEntry = {
@@ -17,7 +15,7 @@ export type NewsEntry = {
   title: string;
   headline?: string; // for shops that show one line about it
   summary?: string;
-  tiles?: readonly NewsTile[]; // the first one is shown big, the last one fills its row
+  tiles?: readonly NewsTile[]; // three, or eleven and more: the first one is shown big, the last one fills its row
   also?: string; // under them: the small ones, in one line
   added?: readonly string[];
   fixed?: readonly string[];
@@ -48,6 +46,27 @@ export function newsPage(hallOpen: boolean): { now: NewsEntry; since: readonly N
 
 export const WHATS_NEW: readonly NewsEntry[] = [
   {
+    id: '2.1',
+    date: '2026-12-25', // set it to the day of the release
+    title: 'Parting Shots',
+    headline: 'Your kill, all over their screen',
+    summary: 'Pick what a player sees when you get them: paint, ducks, a black hole and more.',
+    tiles: [
+      { name: 'Parting Shots', line: 'Your kill, all over their screen', pic: full('/news/parting-shots.webp', 'A dozen yellow rubber ducks bob across the screen, with a robot behind them') },
+      { name: 'Eight in cases', line: 'Paint, frost, a black hole', pic: drawn('/news/parting-cases.webp', 'A street and a robot twisted into a black hole') },
+      { name: 'Curtains', line: 'Earn it on the Top Shelf', pic: drawn('/news/parting-curtains.webp', 'A red stage curtain opens on a robot with its arms up') },
+    ],
+    also: 'You can trade and sell them, see and hear each one in the Locker first, or turn them off in Settings.',
+    added: [
+      'Parting Shots: what a player sees for a moment when you get them. Nine to find, each with its own sound',
+      'Eight of them come in Moves and Vault cases, and you can trade and sell them',
+      'Curtains has to be earned: end 25 streaks, then get it on the Top Shelf',
+      'Watch and hear every one in the Locker before you wear it',
+      "Don't want to see them? Turn Parting Shots off in Settings",
+    ],
+    fixed: ['The camera goes round whoever got you when they stand behind a corner, not through them'],
+  },
+  {
     id: '2.0.2',
     date: '2026-12-25',
     title: 'Music in Firefox',
@@ -68,7 +87,7 @@ export const WHATS_NEW: readonly NewsEntry[] = [
     ],
   },
   {
-    id: VERSION,
+    id: '2.0',
     date: '2026-12-25',
     title: 'The big update',
     headline: 'The Drive-in, King of the Hill and three new maps',

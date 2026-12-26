@@ -233,6 +233,7 @@ Both were rendered through the game's mixer and compared (loudness, attack, spec
 | Others' rails | synth, untouched | how far and loud they carry is gameplay |
 | Kill | recorded splat over the synth's thump | the synth alone is two thirds bass |
 | Your own death, the killcam | recorded blow, pieces and burst over a synth | one sound of 0.25 s, mostly below 120 Hz: on a laptop it was quieter than your own shot |
+| Parting Shots | recorded | glass, paint, ice, a stamp, ducks: a synth only hints at them |
 | Wall impact, near miss | recorded | the synth is 6 to 11 dB thinner and reads as a click |
 | Hit, headshot, rail ready | synth | the recorded ones hiss and start late |
 | Jump, land, dash, wall-jump, boost, footsteps | synth | instant, by surface, and footsteps must carry exactly as before |
@@ -261,8 +262,16 @@ Hit ticks and the announcer stay as they are; the music goes down with the world
 audio.death(1, wet);          // wet: your head was under water (left out: it is now)
 audio.killcam('burst');       // your robot, in front of the camera
 audio.killcam('zoom', 0.6);   // the flight to your killer, arriving after 0.6 s
+audio.parting('shattered');   // what your killer put on your screen, with its first picture
 audio.killcam('end');         // you are back, or it was cut short: safe at any moment
 ```
+
+A Parting Shot is one recorded mix per kind (`parting-<kind>` in `sfx/samples.ts`; Splat, Bite and
+Ducks have three), timed to its picture: a new keyframe in `ui/kill-screen.css` needs a new mix. It
+stays about 10 dB under the death sound, leaves the bass to it, comes through the burst and the
+flight, and ends with the killcam. `sfx/parting-sfx.ts` holds what stands in while a file is
+missing, on the same moments. Red Edge is the death sound alone. The menu plays the same through
+`hearParting(kind)`; `preparePartingSounds()` fetches the files where one can be picked.
 
 ## Where the files are
 

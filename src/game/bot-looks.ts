@@ -1,10 +1,10 @@
 // Who the bots are: eight names, each with one look, the same in public rooms
 // (server/bots.ts) and solo (bots.ts). They show what everybody has from the first
 // visit: the three free robots in an even mix, each in a free color of its own, about
-// half with a plain Common or Uncommon hat or face item. No effects, nothing that
-// glows or changes the outline much, so a bot is as easy to see as a bare robot and
-// rare things stay rare (tests/bot-looks.test.ts holds the list to that). Data only,
-// client + server.
+// half with a plain Common or Uncommon hat or face item, and a few with such a Parting
+// Shot. No effects, nothing that glows or changes the outline much, so a bot is as easy
+// to see as a bare robot and rare things stay rare (tests/bot-looks.test.ts holds the
+// list to that). Data only, client + server.
 import { BOT_PREFIX, botShortName } from './bot-name';
 import { bodyOf } from './bodies';
 import { random } from './chance';
@@ -17,11 +17,11 @@ const DART = { d: 'body.dart' };
 
 export const BOTS: readonly BotLook[] = [
   { name: 'Vex', looks: { body: CLASSIC, dye: { d: 'skin.volt' } } },
-  { name: 'Vandal', looks: { body: CLASSIC, dye: { d: 'skin.magenta' }, hat: { d: 'hat.bandana' } } },
-  { name: 'Pulse', looks: { body: CLASSIC, dye: { d: 'skin.sky' }, hat: { d: 'hat.headphones' } } },
+  { name: 'Vandal', looks: { body: CLASSIC, dye: { d: 'skin.magenta' }, hat: { d: 'hat.bandana' }, parting: { d: 'parting.splat' } } },
+  { name: 'Pulse', looks: { body: CLASSIC, dye: { d: 'skin.sky' }, hat: { d: 'hat.headphones' }, parting: { d: 'parting.signal' } } },
   { name: 'Pyro', looks: { body: CHUNK, dye: { d: 'skin.amber' } } },
-  { name: 'Echo', looks: { body: CHUNK, dye: { d: 'skin.blaze' } } },
-  { name: 'Frost', looks: { body: CHUNK, dye: { d: 'skin.cobalt' }, hat: { d: 'hat.beanie' } } },
+  { name: 'Echo', looks: { body: CHUNK, dye: { d: 'skin.blaze' }, parting: { d: 'parting.shattered' } } },
+  { name: 'Frost', looks: { body: CHUNK, dye: { d: 'skin.cobalt' }, hat: { d: 'hat.beanie' }, parting: { d: 'parting.frostbite' } } },
   { name: 'Strafe', looks: { body: DART, dye: { d: 'skin.jade' } } },
   { name: 'Razor', looks: { body: DART, dye: { d: 'skin.violet' }, face: { d: 'face.aviators' } } },
 ];

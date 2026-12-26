@@ -16,6 +16,7 @@ import { railColorById, spawnEffectById, type KillEffectStyle } from '../../game
 import { getFxContext } from '../../game/fx-pool';
 import type { ItemSlot, Look } from '../../game/items/types';
 import { large } from '../../game/shine';
+import { Swallow } from '../../game/swallow';
 import type { RobotLook } from '../look';
 import { lendLive, lendPictures } from '../pictures';
 import '../../game/fx-level';
@@ -97,6 +98,8 @@ export class Stage {
   private intro: StageIntro | null = null;
   private filming = 0; // which film() is the last one
   private hear: FilmHear | null = null; // whoever asked for it
+  private gulp: Swallow | null = null; // the Parting Shot "Swallowed"
+  private gulped = Infinity; // seconds of it so far
   private jobs: (() => void)[] = []; // for the next frame, before it is drawn
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly o: StageOptions) {
@@ -279,6 +282,20 @@ export class Stage {
     })().catch(() => alive() && this.cut(true));
     return () => { if (alive()) this.cut(); };
   }
+  get live(): boolean {
+    return this.o.live;
+  }
+  // The Parting Shot "Swallowed" on the whole picture, from its beginning.
+  swallow(on: boolean) {
+    this.gulp?.clear();
+    if (on) this.gulp ??= new Swallow(this.scene);
+    this.gulped = on ? 0 : Infinity;
+    this.post.setSamples(this.samples());
+  }
+  // (A picture with smoothed edges can't be copied, and swallow.ts copies it: none for that second.)
+  private samples(): number {
+    return this.smooth && this.gulped === Infinity ? smoothSamples(this.canvas.clientHeight * this.renderer.getPixelRatio()) : 0;
+  }
   // Back to the stage, whether it had begun or not.
   private cut(tell = false) {
     const { hear } = this;
@@ -382,7 +399,7 @@ export class Stage {
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
     this.post.setPixelRatio(pr);
-    this.post.setSamples(this.smooth ? smoothSamples(h * pr) : 0);
+    this.post.setSamples(this.samples());
     this.post.setSize(w, h);
     aim(this.cam, PLACES[this.place], w / h);
     this.life?.layout(this.cam);
@@ -416,6 +433,7 @@ export class Stage {
   }
 
   private step(dt: number) {
+    if (this.gulped < Infinity) this.gulp?.set((this.gulped += dt));
     const r = this.robot;
     if (r && this.over > 0) {
       r.anim.updateStatic(dt);
@@ -514,6 +532,7 @@ export class Stage {
     this.studio.dispose();
     this.life?.dispose();
     this.robot?.dispose();
+    this.gulp?.dispose();
     this.lamp.dispose();
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;

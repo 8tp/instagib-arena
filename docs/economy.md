@@ -29,7 +29,7 @@ per-tier odds each ~4–5× rarer). Research notes: see the PR description.
 
 ### Slots
 `hat · face · back · dye · finish (railgun skin) · beam (rail colour) · finisher · spawn · emote ·
-intro · card · nameColor · title · car`. A `car` is parked at the Drive-in (docs/hub.md): always bound, in no case, no Salvage, and in nobody's Looks. The old `unusual` slot is **gone**: an unusual effect is an
+intro · parting · card · nameColor · title · car`. A `car` is parked at the Drive-in (docs/hub.md): always bound, in no case, no Salvage, and in nobody's Looks. The old `unusual` slot is **gone**: an unusual effect is an
 **attribute of a hat (or emote) instance** (TF2 style). Face = visor/mask/goggles/moustache on the
 head bone's front; back = backpacks, jetpacks, wings, quivers, **capes** (spring-simulated).
 
@@ -118,7 +118,7 @@ Vault 400 ⛁. Families:
 | Hat Case | hats (Anomalous chance) |
 | Gun Case (`weapon`) | finishes + beams |
 | Gear Case (`accessory`) | face + back + dye + name colour |
-| Moves Case | emotes + finishers + spawn effects + intros |
+| Moves Case | emotes + finishers + spawn effects + intros + Parting Shots |
 | Vault Case (premium) | everything; tier odds shifted up |
 Roll = tier (fixed odds) → def uniformly among that tier in the pool → qualities → mint. RNG:
 `crypto.randomInt`. Every open is logged (`item_events` + audit).
@@ -337,6 +337,35 @@ Picking one in the Locker or the Market plays it with your own robot. A new one:
 its item in `catalog.ts`, its pictures with `scripts/intro-pictures.mjs`, its sounds in `sounds/intro/`;
 look at it with `?introlab=`.
 Six more items moved nothing in `scripts/economy-sim.mts` beyond its own noise (20 h: 248 / 287 / 160 opens).
+
+## 8c. Parting Shots
+What your kill puts on the screen of whoever it hit (`parting` slot, `Look` with only an id). Only they see
+and hear it, over the first 0.95 s of their killcam and never in live play; a finisher is how the body
+bursts, for everybody. The name of who it was stands above all of them, and none is longer than the default.
+
+| Parting Shot | Tier | From |
+|---|---|---|
+| Red Edge (`parting.red`) | Common | everybody has it |
+| Shattered, Splat | Common | Moves and Vault case |
+| Frostbite, Bad Signal | Uncommon | Moves and Vault case |
+| Denied, Bite | Rare | Moves and Vault case |
+| Ducks | Epic | Moves and Vault case |
+| Swallowed | Relic | Moves and Vault case |
+| Curtains | Legendary | Top Shelf: end 25 streaks, 2,000 coins; bound |
+
+Tier odds are what they were. Nine more items moved nothing in `scripts/economy-sim.mts` beyond its own
+noise (20 h: 238 / 284 / 160 opens). The killer's looks come from the server with the room's `meta`, so
+nothing about it is reported by a page; an account that never chose one has nothing saved and shows Red
+Edge. Bots wear one now and then (`bot-looks.ts`). Whoever has reduced effects on, or "Parting Shots" off
+(Settings, Comfort), always gets Red Edge. On the lowest graphics they do without filters, blending and the
+shader of Swallowed (`src/game/swallow.ts`), which is a drawn spiral there. Flashing stays under the limit
+for a quarter of the picture; measure a new one.
+
+The pictures they are made of are drawn by `scripts/parting-art.mjs` into `src/assets/parting/art/` and
+fetched once somebody in the room wears that one (`src/game/parting-art.ts`). A new one: a kind in
+`src/game/parting.ts`, its item in `catalog.ts`, its look in `src/ui/kill-screen.tsx`, its pictures for
+Locker, Market and case with `scripts/parting-pictures.mjs`, its sound as in docs/audio.md; look at it with
+`?uilab=parting&kind=ducks`, and `&low` for the light version.
 
 ## 9. Tables (server)
 - `instagib_items(uid PK, owner_id, def, mint, quality TEXT(json array), attrs TEXT(json),

@@ -1,13 +1,14 @@
-// Picking an intro plays it over the whole window, with your own robot, and picking it again
-// once more. With less motion only its picture stands there.
+// Picking an intro or a Parting Shot plays it over the whole window, with your own robot, and
+// picking it again once more. With less motion only its picture stands there.
 import { useCallback, useEffect } from 'react';
+import { preparePartingSounds } from '../game/audio';
 import { level } from '../juice/level';
 import type { Thing } from './locker-data';
 import type { RobotLook } from './look';
 import type { StageHandle } from './StageView';
 
 const PLAIN = 'intro.plain'; // the opening everybody has is no film
-export const filmed = (t: Thing | null | undefined): boolean => t?.part === 'intro' && t.id !== PLAIN;
+export const filmed = (t: Thing | null | undefined): boolean => t?.part === 'parting' || (t?.part === 'intro' && t.id !== PLAIN);
 
 export function useFilm(stage: { current: StageHandle | null } | undefined, picked: Thing | null, you: RobotLook, name: string): () => void {
   const id = picked && filmed(picked) ? picked.id : null;
@@ -16,6 +17,7 @@ export function useFilm(stage: { current: StageHandle | null } | undefined, pick
     if (id && level() !== 'off') stage?.current?.film({ id, look: JSON.parse(look) as RobotLook, name });
   }, [id, look, name, stage]);
   const key = picked?.key;
+  useEffect(preparePartingSounds, []);
   useEffect(() => {
     if (!id) return;
     play();

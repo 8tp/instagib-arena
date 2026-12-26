@@ -30,6 +30,7 @@ const TABS: readonly { id: LockerTab; label: string; sym: SymbolName; gap?: bool
   { id: 'spawn', label: 'Spawn', sym: 'spawn', gap: true },
   { id: 'taunt', label: 'Taunt', sym: 'taunt' },
   { id: 'intro', label: 'Intro', sym: 'intro' },
+  { id: 'parting', label: 'Parting', sym: 'parting' },
   { id: 'car', label: 'Car', sym: 'car' },
   { id: 'voice', label: 'Voice', sym: 'sound' },
 ];

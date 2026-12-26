@@ -2,6 +2,8 @@ import { Announcer, realClock, type SayOptions } from './announcer/announcer';
 import { DEFAULT_ANNOUNCER_PACK, announcerPackId, type AnnouncerPackId } from './announcer/packs';
 import { WebVoiceOut, downloadPack } from './announcer/voice-out';
 import type { AnnouncerClip } from './announcer/clips';
+import type { PartingKind } from './parting';
+import { partingShot } from './sfx/parting-sfx';
 import { SfxEngine, type Ears, type KillcamCue, type LocalMoveKind, type LoopHandle } from './sfx/engine';
 import { playTitleSting } from './replay-sting';
 import { NoiseBank, Voice } from './sfx/core';
@@ -77,6 +79,7 @@ export class SoundManager {
       this.updateAnnouncer();
       void engine.samples.load('match');
       void engine.samples.load('feat');
+      void engine.samples.load('parting');
       setLive(this);
     } catch {
       // No audio context available — manager becomes a no-op
@@ -262,6 +265,11 @@ export class SoundManager {
   killcam(what: KillcamCue, sec?: number) {
     if (what === 'end') this.engine?.killcam('end');
     else if (this.awake()) this.engine!.killcam(what, sec);
+  }
+
+  // What your killer put on your screen, with its first picture.
+  parting(kind: PartingKind) {
+    if (this.awake()) this.engine!.parting(kind);
   }
 
   // Rail recharge hum over `seconds` (the cooldown just set by a shot).
@@ -653,6 +661,19 @@ class UiSoundBank {
     return this.always * this.sfx;
   }
 
+  /** A Parting Shot alone, as in the killcam. */
+  parting(kind: PartingKind): () => void {
+    const { ctx, out, loud } = this;
+    if (!ctx || !out || kind === 'red' || loud <= 0) return () => {};
+    this.noise ??= new NoiseBank(ctx);
+    const v = new Voice(ctx, ctx.currentTime + 0.02, 0.5 * loud);
+    const name = `parting-${kind}` as const;
+    const buf = this.bank?.pick(name);
+    partingShot(v, this.noise, kind, buf ? { buf, gain: sampleOf(name).gain, rate: 1 } : undefined);
+    v.out.connect(out);
+    return () => v.out.disconnect();
+  }
+
   /** One hit or kill (settings page). Also with the menu's own sounds switched off. */
   hit(kind: HitSound | 'kill', kill: number) {
     const { ctx, out } = this;
@@ -705,6 +726,10 @@ export const menuContext = (): AudioContext | null => uiSounds.context;
 
 /** For an intro shown in the menu; null before the first press. */
 export const menuFilm = (): IntroSound | null => uiSounds.film;
+/** For a Parting Shot shown in the menu. Call the result to end it. */
+export const hearParting = (kind: PartingKind): (() => void) => uiSounds.parting(kind);
+/** Call where one can be picked, so its sound is there with the first picture. */
+export const preparePartingSounds = (): void => uiSounds.prepare('parting');
 export const effectsLevel = (): number => uiSounds.loud;
 
 /** Call when the Locker or a case screen opens, so its sounds are there for the first click. */

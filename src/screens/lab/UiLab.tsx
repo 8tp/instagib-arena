@@ -26,6 +26,7 @@ const LABS: Record<string, () => Promise<{ default: ComponentType }>> = {
   live: () => import('./LiveLab'), // the first visit, Locker and sign in on the real server
   game: () => import('./GameLab'), // a real match, straight away
   plaza: () => import('./PlazaLab'), // the Plaza's cards and the trade window, over a picture of a street
+  parting: () => import('./PartingLab'), // what kills put on the screen of whoever they hit
   bake: () => import('./BakeLab'),
   casino: () => import('./CasinoLab'), // the machines of the casino corner with made-up results, over a picture of the Drive-in
   casinobake: () => import('./CasinoBake'), // draws the machines' pictures

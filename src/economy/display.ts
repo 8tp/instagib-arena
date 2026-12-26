@@ -42,6 +42,7 @@ export const SLOT_LABEL: Record<ItemSlot, string> = {
   trail: 'Trail',
   mark: 'Coil Marks',
   intro: 'Intro',
+  parting: 'Parting Shot',
   car: 'Car',
 };
 export const SLOT_SHORT: Record<ItemSlot, string> = {
@@ -65,6 +66,7 @@ export const SLOT_SHORT: Record<ItemSlot, string> = {
   trail: 'Trail',
   mark: 'Marks',
   intro: 'Intro',
+  parting: 'Parting',
   car: 'Car',
 };
 

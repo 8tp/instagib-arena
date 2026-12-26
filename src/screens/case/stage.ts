@@ -44,6 +44,7 @@ const AT = new THREE.Vector3(2.85, 0, 17.6); // the case
 const MID = 1.05; // x of the shelf
 const HERO = new THREE.Vector3(2.2, 1.45, 18.2);
 const LOW = 0.56; // a wide picture on the shelf: no wider than its place
+const FILMS: ReadonlySet<ItemSlot> = new Set<ItemSlot>(['intro', 'parting']); // nothing to put on: a picture that moves
 const BESIDE = new THREE.Vector3(2.5, 1.38, 17.8); // where a picture stays
 
 // Upright, robot and case stand in the middle and there is nothing at the sides.
@@ -389,7 +390,7 @@ export class CaseStage {
     }
     const seat = new THREE.Vector3();
     const from = new THREE.Vector3();
-    if (got.slot === 'intro') {
+    if (FILMS.has(got.slot)) {
       // Nothing to put on: it goes on playing beside the robot, which looks on.
       tl.at(hop, () => {
         this.burst.hide();
@@ -502,7 +503,7 @@ export class CaseStage {
       });
       tl.tween(t0, 0.36, (k) => {
         card.mesh.position.lerpVectors(from, S.spots[i], k);
-        card.mesh.position.y = lerp(0.5, S.spots[i].y + gap * 0.42 * (g.slot === 'intro' ? LOW * 1.1 : 1), k) + Math.sin(k * Math.PI) * 0.75;
+        card.mesh.position.y = lerp(0.5, S.spots[i].y + gap * 0.42 * (FILMS.has(g.slot) ? LOW * 1.1 : 1), k) + Math.sin(k * Math.PI) * 0.75;
         card.roll = (1 - k) * -2.6;
       }, ease.linear);
       tl.at(t0 + 0.36, () => {

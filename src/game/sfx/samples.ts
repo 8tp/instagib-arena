@@ -7,7 +7,7 @@ import type { SpatialOpts } from './mixer';
 import type { VoiceCat } from './core';
 
 /** Files are fetched a set at a time, when something is about to need them. */
-export type SampleSet = 'match' | 'menu' | 'feat' | 'case' | 'hill' | 'water' | 'cars';
+export type SampleSet = 'match' | 'menu' | 'feat' | 'case' | 'hill' | 'water' | 'cars' | 'parting';
 
 export type Sample = {
   set: SampleSet;
@@ -35,6 +35,9 @@ const ARENA: SpatialOpts = { ref: 12, rolloff: 0.7, max: 220, send: 0.3 };
 const CASE: SpatialOpts = { ref: 4, rolloff: 1.2, max: 25, send: 0.2 };
 const CAR: SpatialOpts = { ref: 5, rolloff: 1.2, max: 40, send: 0.2 };
 const MACHINE: SpatialOpts = { ref: 4, rolloff: 1.4, max: 45, send: 0.12 };
+/** What a killer puts on your screen: whole mixes, stereo, in time with the picture (parting-sfx.ts). */
+const parting = (n: number) =>
+  ({ set: 'parting', n, gain: 2.2, vary: 0.012, bus: 'body', cat: 'death', space: NEAR }) as const;
 /** Menu sounds have no place in the world. */
 const menu = <S extends SampleSet>(set: S, n: number, gain: number, vary: number) =>
   ({ set, n, gain, vary, bus: 'hud', cat: 'hud', space: NEAR }) as const;
@@ -50,6 +53,15 @@ export const SAMPLES = {
   'death-parts':    { set: 'match', n: 4, gain: 0.95, vary: 0.05, bus: 'body', cat: 'death', space: NEAR },
   'death-water':    { set: 'match', n: 2, gain: 0.85, vary: 0.05, bus: 'body', cat: 'death', space: NEAR },
   'cam-burst':      { set: 'match', n: 3, gain: 0.9, vary: 0.05, bus: 'body', cat: 'death', space: NEAR },
+  'parting-shattered': parting(1),
+  'parting-splat':     parting(3),
+  'parting-frostbite': parting(1),
+  'parting-signal':    parting(1),
+  'parting-denied':    parting(1),
+  'parting-bite':      parting(3),
+  'parting-ducks':     parting(3),
+  'parting-swallowed': parting(1),
+  'parting-curtains':  parting(1),
   'impact':         { set: 'match', n: 3, gain: 0.4, vary: 0.06, bus: 'body', cat: 'impact', space: NEAR },
   'near-miss':      { set: 'match', n: 3, gain: 0.55, vary: 0.04, bus: 'body', cat: 'impact', space: WHIP },
   'potg':           { set: 'match', n: 1, gain: 0.7, vary: 0, bus: 'hud', cat: 'hud', space: ARENA },

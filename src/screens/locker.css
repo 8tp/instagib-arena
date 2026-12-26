@@ -31,10 +31,10 @@
 .l-tabs { position: absolute; left: calc(100% - var(--l-right) - var(--l-wide) - 162 * var(--u)); top: calc(112 * var(--u)); }
 .l-tabs .k-slab { width: calc(138 * var(--u)); min-height: 0; height: calc(40 * var(--u)); padding: 0 calc(11 * var(--u)); }
 .l-tabs .k-slab.has-gap { margin-top: calc(13 * var(--u)); }
-/* Room for 14 of them, and the window's edge stays free. (Not on phones.) */
+/* Room for 15 of them, and the window's edge stays free. (Not on phones.) */
 @media (min-width: 701px) and (min-height: 481px) {
   .l-tabs .k-tabs { gap: calc(9 * var(--u)); } /* (5 of it is the slab's lip) */
-  .l-tabs .k-slab { height: calc(37 * var(--u)); }
+  .l-tabs .k-slab { height: calc(35 * var(--u)); }
   .l-tabs .k-slab.has-gap { margin-top: calc(6 * var(--u)); }
 }
 

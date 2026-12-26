@@ -159,6 +159,7 @@ function applySettingsToGame(game: Game, s: Settings) {
   game.setReducedEffects?.(s.reducedEffects);
   game.setHideChat?.(s.hideChat);
   game.setGamesCorner?.(s.gamesCorner);
+  game.setPartingShots?.(s.partingShots);
   game.setHoldToHop?.(s.holdToHop);
   game.setFpsLimit?.(s.fpsLimit);
 }

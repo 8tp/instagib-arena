@@ -71,6 +71,7 @@ const BASE: Record<LockerTab, Shelf[]> = {
   spawn: [shelf('spawn', box('taunt', 'Moves case'))],
   taunt: [shelf('emote', box('taunt', 'Moves case'))],
   intro: [shelf('intro', box('taunt', 'Moves case'))],
+  parting: [shelf('parting', box('taunt', 'Moves case'))],
   car: [shelf('car')],
   voice: [{ id: 'announcer', shape: 'flat', things: [plain('announcer', 'announcer.legacy', 'Classic', 'common', undefined, { keep: true }), plain('announcer', 'announcer.kuon', 'Kuon', 'epic', 'Level 18', { keep: true })] }],
 };

@@ -11,7 +11,7 @@ import { FlatArt, isFlat } from './ItemArt';
 import '../locker.css';
 import './goods.css';
 
-const STAND: Partial<Record<string, SymbolName>> = { hat: 'hat', face: 'face', back: 'wings', finish: 'gun', beam: 'beam', finisher: 'finisher', spawn: 'spawn', emote: 'taunt', intro: 'intro', car: 'car' };
+const STAND: Partial<Record<string, SymbolName>> = { hat: 'hat', face: 'face', back: 'wings', finish: 'gun', beam: 'beam', finisher: 'finisher', spawn: 'spawn', emote: 'taunt', intro: 'intro', parting: 'parting', car: 'car' };
 
 export function Ware({ t, you, name, on, line, say, onPick, children }: {
   t: Thing;

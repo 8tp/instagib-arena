@@ -6,7 +6,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { WebGLRenderer } from 'three';
-import { introStill } from '../game/intros/still';
+import { stillOf } from '../game/intros/still';
 import type { CaseId, ItemSlot, Look } from '../game/items/types';
 import type { RobotLook } from './look';
 
@@ -65,10 +65,10 @@ async function work() {
   working = false;
 }
 
-// Made long ago: an intro is a picture already.
+// Made long ago: an intro and a Parting Shot are pictures already.
 const shipped = new Map<string, Picture>();
 function shippedOf(spec: PictureSpec | null): Picture | null {
-  const src = spec?.kind === 'item' && spec.slot === 'intro' ? introStill(spec.look.d) : null;
+  const src = spec?.kind === 'item' ? stillOf(spec.look.d) : null;
   if (!src) return null;
   const pic = shipped.get(src) ?? { src, w: 1, h: 1 };
   shipped.set(src, pic);

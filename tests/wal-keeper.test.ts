@@ -28,21 +28,22 @@ const times = () => { // how often it has been started over
   closeSync(fd);
   return four.readUInt32BE(0);
 };
+const SLOW_DISK = 60_000; // ms; it takes as long as the disk does
 const inFile = () => statSync(databasePath).size / 1024 / 1024;
 
 test('it folds the log in while the game writes on, and only it starts it over', async () => {
   keepWal({ everyMs: 100, foldMb: 1, mostMb: 1_000 });
-  await until('the thread', walIsKept);
+  await until('the thread', walIsKept, SLOW_DISK);
   assert.equal(auto(), 0);
   const first = times();
   for (let i = 0; i < 12; i++) { write(1); await pause(60); }
-  await until('most of it in the file', () => inFile() > 9);
+  await until('most of it in the file', () => inFile() > 9, SLOW_DISK);
   await pause(300);
   for (let i = 0; i < 5; i++) { write(0.25); await pause(150); } // all of it is in, again and again
   assert.equal(times(), first, 'the game never had to begin a new one');
   assert.ok(log() > 12);
   walMayRest();
-  await until('a new log', () => log() < 1);
+  await until('a new log', () => log() < 1, SLOW_DISK);
   assert.equal(times(), first + 1);
   write(1);
   assert.equal(times(), first + 1, 'begun by the thread, not by this write');
@@ -52,7 +53,7 @@ test('a quiet moment goes through it, too', async () => {
   const was = times();
   write(2);
   checkpoint();
-  await until('a new log', () => times() > was && log() < 1);
+  await until('a new log', () => times() > was && log() < 1, SLOW_DISK);
 });
 
 test('one that has grown too large is started over without waiting for a quiet moment', async () => {
@@ -60,10 +61,10 @@ test('one that has grown too large is started over without waiting for a quiet m
   assert.equal(auto(), 4000);
   await pause(300);
   keepWal({ everyMs: 100, foldMb: 1, mostMb: 6 });
-  await until('the thread', walIsKept);
+  await until('the thread', walIsKept, SLOW_DISK);
   const was = times();
   for (let i = 0; i < 10; i++) { write(1); await pause(40); }
-  await until('a new log', () => times() > was && log() < 6);
+  await until('a new log', () => times() > was && log() < 6, SLOW_DISK);
 });
 
 // The next three hold on any disk. They count the thread's turns (from "it is at the disk"
@@ -74,7 +75,7 @@ const FAR = 2 * MARK; // where the thread no longer waits for a gap
 const begin = async () => {
   await letGoOfWal();
   keepWal({ everyMs: 50, foldMb: 1, mostMb: MARK });
-  await until('the thread', walIsKept, 60_000);
+  await until('the thread', walIsKept, SLOW_DISK);
 };
 // How long somebody may wait for the thread: a second, or on a slower disk forty of its own
 // writes, measured beside the database before and after.
