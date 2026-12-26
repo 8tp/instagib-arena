@@ -48,6 +48,12 @@ export function newsPage(hallOpen: boolean): { now: NewsEntry; since: readonly N
 
 export const WHATS_NEW: readonly NewsEntry[] = [
   {
+    id: '2.0.2',
+    date: '2026-12-25',
+    title: 'Music in Firefox',
+    fixed: ['Changing the song quickly in Firefox no longer leaves the old one playing'],
+  },
+  {
     id: '2.0.1',
     date: '2026-12-25', // set it to the day of the release
     title: 'Who got you',

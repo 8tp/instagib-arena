@@ -47,8 +47,11 @@ function makeDeck(ctx: AudioContext, out: AudioNode): Deck & { unlock(): void } 
       to = goal;
       t0 = t;
       dur = Math.max(0.01, seconds);
+      // In small steps, not as one curve: Firefox won't take a running curve back.
+      const heard = (k: number) => Math.sin((from + ((to - from) * k) / POINTS) * (Math.PI / 2));
       g.gain.cancelScheduledValues(0);
-      g.gain.setValueCurveAtTime(Float32Array.from({ length: POINTS + 1 }, (_, k) => Math.sin((from + ((to - from) * k) / POINTS) * (Math.PI / 2))), t, dur);
+      g.gain.setValueAtTime(heard(0), t);
+      for (let k = 1; k <= POINTS; k++) g.gain.linearRampToValueAtTime(heard(k), t + (dur * k) / POINTS);
     },
     get at() { return el.currentTime; },
     get long() { return el.duration > 0 ? el.duration : Infinity; },
