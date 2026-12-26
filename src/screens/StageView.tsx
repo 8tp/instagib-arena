@@ -2,6 +2,7 @@
 // it when the page has settled. The 3D code is only downloaded here.
 
 import { lazy, Suspense, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { PLAIN_INTRO } from '../game/items/catalog';
 import type { ItemSlot, Look } from '../game/items/types';
 import type { RobotLook } from './look';
 import type { Stage, Stand } from './stage/stage';
@@ -11,6 +12,7 @@ import './stage.css';
 
 const IntroFilm = lazy(() => import('./IntroFilm'));
 const PartingFilm = lazy(() => import('./PartingFilm'));
+const PlainFilm = lazy(() => import('./PlainFilm'));
 
 const UPRIGHT = '(max-aspect-ratio: 4/5)'; // the same shape the stage drops the crowd at
 
@@ -169,6 +171,7 @@ export function StageView({ place, you, stand, taunt, live = true, low = false, 
       {!flat && <canvas key={`${live}${low}${plain}`} ref={canvas} className={shown ? 'on' : ''} />}
       {film && <Suspense fallback={null}>{film.f.id.startsWith('parting.')
         ? <PartingFilm key={film.n} {...film.f} stage={film.stage} low={low} onEnd={() => ended(film.n)} />
+        : film.f.id === PLAIN_INTRO ? <PlainFilm key={film.n} {...film.f} onEnd={() => ended(film.n)} />
         : <IntroFilm key={film.n} {...film.f} stage={film.stage} onEnd={() => ended(film.n)} />}</Suspense>}
     </div>
   );

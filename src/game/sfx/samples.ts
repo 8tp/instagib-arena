@@ -64,7 +64,7 @@ export const SAMPLES = {
   'parting-curtains':  parting(1),
   'impact':         { set: 'match', n: 3, gain: 0.4, vary: 0.06, bus: 'body', cat: 'impact', space: NEAR },
   'near-miss':      { set: 'match', n: 3, gain: 0.55, vary: 0.04, bus: 'body', cat: 'impact', space: WHIP },
-  'potg':           { set: 'match', n: 1, gain: 0.7, vary: 0, bus: 'hud', cat: 'hud', space: ARENA },
+  'potg':           { set: 'parting', n: 1, gain: 0.7, vary: 0, bus: 'hud', cat: 'hud', space: ARENA },
   'case-open':      menu('menu', 1, 0.3, 0),
   'level-up':       menu('menu', 1, 0.225, 0),
   'achievement':    menu('feat', 1, 0.3, 0), // earned in a match or in the menu: both load it

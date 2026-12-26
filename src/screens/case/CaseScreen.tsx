@@ -102,6 +102,11 @@ export default function CaseScreen(p: CaseScreenProps) {
   const [all, setAll] = useState<CaseResult[]>([]);
   const [spots, setSpots] = useState<{ x: number; y: number }[]>([]);
   const [left, setLeft] = useState(p.waiting);
+  const [told, setTold] = useState(p.waiting);
+  if (told !== p.waiting && phase !== 'busy') { // the server knew better
+    setTold(p.waiting);
+    setLeft(p.waiting);
+  }
   const [equipped, setEquipped] = useState(false);
   const first = useRef({ me, host: p.host, low: !!p.low, onStage });
   const kind = useRef(caseId);

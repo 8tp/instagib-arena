@@ -674,6 +674,23 @@ class UiSoundBank {
     return () => v.out.disconnect();
   }
 
+  /** The title of the play of the game, as loud as in a match. The result ends it. */
+  title(): () => void {
+    const { ctx, out, loud } = this;
+    if (!ctx || !out || loud <= 0) return () => {};
+    const g = ctx.createGain();
+    const buf = this.bank?.pick('potg');
+    g.gain.value = loud * (buf ? sampleOf('potg').gain * 0.8 : 1);
+    g.connect(out);
+    if (buf) {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(g);
+      src.start();
+    } else playTitleSting(ctx, g);
+    return () => g.disconnect();
+  }
+
   /** One hit or kill (settings page). Also with the menu's own sounds switched off. */
   hit(kind: HitSound | 'kill', kill: number) {
     const { ctx, out } = this;
@@ -728,6 +745,8 @@ export const menuContext = (): AudioContext | null => uiSounds.context;
 export const menuFilm = (): IntroSound | null => uiSounds.film;
 /** For a Parting Shot shown in the menu. Call the result to end it. */
 export const hearParting = (kind: PartingKind): (() => void) => uiSounds.parting(kind);
+/** For the opening everybody has, shown in the menu. Call the result to end it. */
+export const hearTitle = (): (() => void) => uiSounds.title();
 /** Call where one can be picked, so its sound is there with the first picture. */
 export const preparePartingSounds = (): void => uiSounds.prepare('parting');
 export const effectsLevel = (): number => uiSounds.loud;

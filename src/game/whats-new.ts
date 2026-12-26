@@ -46,6 +46,19 @@ export function newsPage(hallOpen: boolean): { now: NewsEntry; since: readonly N
 
 export const WHATS_NEW: readonly NewsEntry[] = [
   {
+    id: '2.1.1',
+    date: '2026-12-25',
+    title: 'Free cases',
+    added: [
+      'Mark everything in your Locker as seen with one button',
+      'A play sign on every intro and Parting Shot, and Portrait plays too',
+    ],
+    fixed: [
+      'Free cases you saved up open again after the one of the day',
+      'No black screen when the game updates while you have it open',
+    ],
+  },
+  {
     id: '2.1',
     date: '2026-12-25', // set it to the day of the release
     title: 'Parting Shots',

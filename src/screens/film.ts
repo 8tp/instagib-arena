@@ -7,8 +7,8 @@ import type { Thing } from './locker-data';
 import type { RobotLook } from './look';
 import type { StageHandle } from './StageView';
 
-const PLAIN = 'intro.plain'; // the opening everybody has is no film
-export const filmed = (t: Thing | null | undefined): boolean => t?.part === 'parting' || (t?.part === 'intro' && t.id !== PLAIN);
+export const filmed = (t: Thing | null | undefined): boolean => t?.part === 'parting' || t?.part === 'intro';
+export const plays = (t: Thing): boolean => filmed(t) && level() !== 'off'; // its tile has a play sign
 
 export function useFilm(stage: { current: StageHandle | null } | undefined, picked: Thing | null, you: RobotLook, name: string): () => void {
   const id = picked && filmed(picked) ? picked.id : null;

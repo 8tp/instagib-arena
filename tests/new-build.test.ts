@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildOf, firstTry, safeToReload, type Moment } from '../src/game/new-build';
+import { buildOf, firstTry, keepNext, safeToReload, takeNext, type Moment } from '../src/game/new-build';
 
 const quiet: Moment = { inMenu: true, open: false, typing: false, busy: false, handsOffMs: 60_000 };
 
@@ -30,4 +30,17 @@ test('a build is named after the page’s entry file; a dev page has none', () =
   assert.equal(buildOf('<script type="application/ld+json">{}</script><script type="module" crossorigin src="/assets/index-Bd_K6-c2.js"></script>'), 'index-Bd_K6-c2.js');
   assert.equal(buildOf('<script type="module" crossorigin="" src="/assets/index-Bd_K6-c2.js"></script>'), 'index-Bd_K6-c2.js');
   assert.equal(buildOf('<script type="module" src="/src/main.tsx"></script>'), null);
+});
+
+test('where somebody was going is taken once, and only right after the reload', () => {
+  const kept = new Map<string, string>();
+  const store = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
+  keepNext({ mode: 'hub' }, store, 1_000);
+  assert.deepEqual(takeNext(store, 4_000), { mode: 'hub' });
+  assert.equal(takeNext(store, 4_000), null);
+  keepNext({ mode: 'hub' }, store, 1_000);
+  assert.equal(takeNext(store, 90_000), null); // they have long gone elsewhere
+  kept.set('instagib-next', 'no json');
+  assert.equal(takeNext(store), null);
+  assert.doesNotThrow(() => keepNext({}, { setItem: () => { throw new Error('full'); } }));
 });

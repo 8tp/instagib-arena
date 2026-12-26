@@ -3,6 +3,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import type { ItemSlot } from '../../game/items/types';
 import { Slab, type SymbolName } from '../../kit';
+import { plays } from '../film';
 import { Art, useSeen } from '../locker-art';
 import { LIP, TIER_WORD, type Thing } from '../locker-data';
 import type { RobotLook } from '../look';
@@ -13,13 +14,14 @@ import './goods.css';
 
 const STAND: Partial<Record<string, SymbolName>> = { hat: 'hat', face: 'face', back: 'wings', finish: 'gun', beam: 'beam', finisher: 'finisher', spawn: 'spawn', emote: 'taunt', intro: 'intro', parting: 'parting', car: 'car' };
 
-export function Ware({ t, you, name, on, line, say, onPick, children }: {
+export function Ware({ t, you, name, on, line, say, play, onPick, children }: {
   t: Thing;
   you: RobotLook;
   name: string; // the player's, for a name in its font
   on?: boolean;
   line?: ReactNode; // under the name: a price
   say?: string; // the line, read out
+  play?: boolean; // picking it shows what it does, when that is a film
   onPick?: () => void;
   children?: ReactNode; // while it is chosen
 }) {
@@ -28,7 +30,7 @@ export function Ware({ t, you, name, on, line, say, onPick, children }: {
   const lip = LIP[t.tier];
   return (
     <div ref={el} className={`l-item is-${flat ? 'sheet' : 'stand'} ${on ? 'is-open' : ''}`}>
-      {flat ? <span className='l-art'>{seen && <FlatArt slot={t.part} id={t.id} name={t.name} you={name} />}</span> : <Art t={t} shape='stand' you={you} seen={seen} stand={STAND[t.part] ?? 'crate'} />}
+      {flat ? <span className='l-art'>{seen && <FlatArt slot={t.part} id={t.id} name={t.name} you={name} />}</span> : <Art t={t} shape='stand' you={you} seen={seen} stand={STAND[t.part] ?? 'crate'} play={play && plays(t)} />}
       <div className={`l-slab k-${on ? 'paper' : 'plum'}`} style={(lip ? { '--l': lip } : {}) as CSSProperties}>
         {onPick && <button type='button' className='l-hit' aria-pressed={!!on} aria-label={[t.name, t.note, TIER_WORD[t.tier], say].filter(Boolean).join(', ')} onClick={onPick} />}
         <span className='l-line'><span className='l-name'>{t.name}</span></span>

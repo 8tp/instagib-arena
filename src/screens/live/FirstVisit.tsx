@@ -17,6 +17,7 @@ import { FREE_COLORS } from '../../game/free-colors';
 import { itemDef } from '../../game/items/catalog';
 import type { ItemInstanceWire, ItemSlot, Loadout } from '../../game/items/types';
 import { askForStart, letMouseGo } from '../../game/kept-mouse';
+import { forgetShop } from '../case/ahead';
 import type { CaseResult } from '../case/CaseScreen';
 import { lookColor, slabColor, type RobotLook } from '../look';
 import { GuestNote, Privacy } from '../SignIn';
@@ -106,6 +107,7 @@ export function FirstVisit({ auth, settings, onSettings, wavedash = false, onSig
     // Today's free one first: the others keep.
     let r = await econ.openCase(offer.box.id, 'daily');
     if (!r.ok && r.reason === 'daily_used') r = await econ.openCase(offer.box.id, 'roll');
+    forgetShop();
     return r.ok ? { item: r.item, coins: r.credits, waiting: r.freeRolls } : null;
   };
   const equip = (item: ItemInstanceWire) => void wear(instSlot(item), item.uid, instLook(item));

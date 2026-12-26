@@ -7,7 +7,7 @@ import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type K
 import { Ask, Coins, Page, Slab, Sym, Tabs, type SymbolName } from '../kit';
 import { slabColor } from './look';
 import { inOrder, isPrecious, LIP, TIER_WORD, tryOn, type LockerData, type LockerTab, type Shape, type Shelf, type Thing } from './locker-data';
-import { useFilm } from './film';
+import { plays, useFilm } from './film';
 import { KillGun } from './KillGun';
 import { Art, specOf, topsOf, useSeen } from './locker-art';
 import { drawAhead, usePicture, type PictureSpec } from './pictures';
@@ -35,6 +35,7 @@ const TABS: readonly { id: LockerTab; label: string; sym: SymbolName; gap?: bool
   { id: 'voice', label: 'Voice', sym: 'sound' },
 ];
 
+const isNew = (t: Thing): boolean => !!t.fresh && !t.on;
 const SURE_FROM = 800; // coins; below it Buy buys at once
 const SURE_MS = 3000;
 
@@ -50,6 +51,7 @@ export type LockerProps = {
   trade?: (t: Thing) => void; // start a trade with this in it
   salvage: (t: Thing) => void; // one copy into coins
   salvageSpares: () => void;
+  seenAll?: () => void; // nothing is new any more
   hear?: (t: Thing) => void; // play a voice
   onTry: (look: RobotLook) => void; // what the robot on the stage wears now
   stage?: { current: StageHandle | null };
@@ -146,13 +148,13 @@ function Item({ t, shape, you, stand, chosen, coins, say, face, sheet, pick, equ
   const words = shape === 'flat' && t.part === 'nameFont' ? <span className='l-name'><span style={face(t.id)}>{say}</span></span> : <span className='l-name'>{t.name}</span>;
   return (
     <div ref={el} className={`l-item is-${shape} ${open ? 'is-open' : ''} ${t.own ? '' : 'is-locked'} ${fresh ? 'is-fresh' : ''}`}>
-      {shape === 'sheet' ? <span className='l-art'>{seen && sheet?.(t)}</span> : !bare && <Art t={t} shape={shape} you={you} seen={seen} stand={stand} />}
+      {shape === 'sheet' ? <span className='l-art'>{seen && sheet?.(t)}</span> : !bare && <Art t={t} shape={shape} you={you} seen={seen} stand={stand} play={plays(t)} />}
       <div className={`l-slab k-${tone}`} style={style}>
         <button
           type='button'
           className='l-hit'
           aria-pressed={chosen}
-          aria-label={[t.name, t.on ? 'equipped' : t.own ? '' : forSale ? `${t.price} coins` : t.lock, TIER_WORD[t.tier]].filter(Boolean).join(', ')}
+          aria-label={[t.name, plays(t) ? 'play it' : '', t.on ? 'equipped' : t.own ? '' : forSale ? `${t.price} coins` : t.lock, TIER_WORD[t.tier]].filter(Boolean).join(', ')}
           onClick={pick}
           onDoubleClick={() => t.own && !t.on && equip()}
         />
@@ -161,7 +163,7 @@ function Item({ t, shape, you, stand, chosen, coins, say, face, sheet, pick, equ
           {words}
           {(t.copies ?? 1) > 1 && <span className='l-copies'>x{t.copies}</span>}
           {t.on && !open && <Sym name='check' />}
-          {t.fresh && !t.on && !open && <span className='l-new'>New</span>}
+          {isNew(t) && !open && <span className='l-new'>New</span>}
         </span>
         {t.ranks && (
           <span className='l-ranks'>
@@ -230,7 +232,7 @@ function arrows(e: KeyboardEvent<HTMLElement>) {
   best?.scrollIntoView({ block: 'nearest' });
 }
 
-export function Locker({ data, at = 'hat', onBack, go, equip, takeOff, buy, sell, trade, salvage, salvageSpares, hear, onTry, stage, face, card, sheet, corner }: LockerProps) {
+export function Locker({ data, at = 'hat', onBack, go, equip, takeOff, buy, sell, trade, salvage, salvageSpares, seenAll, hear, onTry, stage, face, card, sheet, corner }: LockerProps) {
   const [tab, setTab] = useState<LockerTab>(at);
   const [chosen, setChosen] = useState<Thing | null>(null);
   const [part, setPart] = useState<string | null>(null); // the open shelf, where they are shown one at a time
@@ -324,8 +326,9 @@ export function Locker({ data, at = 'hat', onBack, go, equip, takeOff, buy, sell
         </Slab>
         <i className='l-stand' />
       </div>
+      {seenAll && Object.values(data.shelves).some((all) => all.some((s) => s.things.some(isNew))) && <Slab small mid className='l-seen' onClick={seenAll}>Mark all seen</Slab>}
       <div className='l-tabs'>
-        <Tabs side label='Locker' controls={panel} value={tab} onChange={openTab} tabs={TABS.filter((x) => data.shelves[x.id].length).map((x) => ({ ...x, isNew: data.shelves[x.id].some((s) => s.things.some((t) => t.fresh && !t.on)) }))} />
+        <Tabs side label='Locker' controls={panel} value={tab} onChange={openTab} tabs={TABS.filter((x) => data.shelves[x.id].length).map((x) => ({ ...x, isNew: data.shelves[x.id].some((s) => s.things.some(isNew)) }))} />
       </div>
       <div className={`l-list k-more is-${tab}`} ref={list} id={panel} role='tabpanel' aria-label={TABS.find((x) => x.id === tab)?.label} onKeyDown={arrows} key={tab}>
         {tab === 'card' && (

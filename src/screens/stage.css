@@ -6,4 +6,7 @@
 .k-stage.turns { cursor: grab; touch-action: pan-y; }
 .k-stage.turns:active { cursor: grabbing; }
 /* An intro (IntroFilm.tsx) or a Parting Shot (PartingFilm.tsx) has the window to itself. */
+/* The opening everybody has (PlainFilm.tsx): the robot stands in front of the picture, cut off by the window. */
+.pf-robot { position: absolute; z-index: 35; right: 1.5%; bottom: -78%; height: 172%; animation: pf-rise 0.34s cubic-bezier(0.2, 1.25, 0.4, 1) 0.28s both; }
+@keyframes pf-rise { from { transform: translateY(100%); } }
 .k-stage:has(.k-film.on) { z-index: 65; background: #000; cursor: pointer; }

@@ -15,7 +15,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { botShortName } from '../game/bot-name';
 import { cardPicture } from '../game/card-look';
 import type { PartingKind } from '../game/parting';
-import type { KillcamState, PomState, ReplayBeat, ReplayStar } from '../game/types';
+import type { CardPayload, KillcamState, PomState, ReplayBeat, ReplayStar } from '../game/types';
 import { Head } from '../kit/bits';
 import { Cap } from '../kit/fields';
 import { IntroName } from './IntroName';
@@ -109,6 +109,16 @@ function Pictures({ pom, calm, onDown }: { pom: PomState; calm: boolean; onDown:
       </div>
     </div>
   ));
+}
+
+// The title of the play as the menu shows it (screens/PlainFilm.tsx).
+export function TitlePicture({ card, color, state }: { card: CardPayload; color: string; state: 'hold' | 'lift' }) {
+  return (
+    <div className='k rc-pic' data-kind='intro' data-state={state}>
+      <div className='rc-pic-in'><CardArt card={card} color={color} around='window' /><div className='rc-dark' /></div>
+      <div className='rc-words'><Words lines={['Play of', 'the game']} /></div>
+    </div>
+  );
 }
 
 function Words({ lines }: { lines: string[] }) {

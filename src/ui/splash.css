@@ -2,6 +2,8 @@
 .q-street { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .q-logo { position: absolute; left: var(--k-edge); top: calc(24 * var(--u)); width: calc(330 * var(--u)); height: auto; }
 .q-busy { position: absolute; left: var(--k-edge); bottom: calc(64 * var(--u)); display: flex; gap: calc(12 * var(--u)); }
+.q-broken { position: absolute; left: var(--k-edge); bottom: calc(56 * var(--u)); display: grid; justify-items: start; gap: calc(18 * var(--u)); color: var(--k-cream); }
+.q-broken p { margin: 0; font: 400 calc(64 * var(--u)) / 1 var(--k-font-big); text-shadow: 0 0.06em 0 var(--k-ink), 0 0 0.6em rgba(36, 22, 48, 0.6); }
 .q-busy i { width: calc(16 * var(--u)); height: calc(16 * var(--u)); border-radius: 50%; background: var(--k-cream); animation: q-busy 900ms ease-in-out infinite; }
 .q-busy i:nth-child(2) { animation-delay: 120ms; }
 .q-busy i:nth-child(3) { animation-delay: 240ms; }

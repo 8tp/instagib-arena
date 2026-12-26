@@ -30,6 +30,7 @@ export default function LockerLab() {
     // Once, for pictures.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const [seen, setSeen] = useState(false);
   const wear = (part: Part, id: string | undefined) => set((x) => ({ ...x, worn: { ...x.worn, [part]: id } }));
   const own = (t: Thing) => set((x) => ({ ...x, coins: x.coins - (t.price ?? 0), bought: new Set([...x.bought, t.key]) }));
   return (
@@ -55,6 +56,7 @@ export default function LockerLab() {
           for (const t of all) if ((t.copies ?? 1) > 1 && t.salvage !== undefined) gone[t.key] = (gone[t.key] ?? 0) + (t.copies ?? 1) - 1;
           return { ...x, coins: x.coins + (data.spares?.coins ?? 0), gone };
         })}
+        seenAll={seen ? undefined : () => setSeen(true)}
         onTry={setLook}
         stage={stage}
         face={nameFace}

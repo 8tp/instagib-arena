@@ -166,7 +166,7 @@ export default function MarketPage({ auth, name, you, what, stage, onSpot, go }:
     const own = l.seller === mine;
     const poor = coins < l.price;
     return (
-      <Ware key={l.id} t={t} you={you} name={name} on={picked === l.item.uid} onPick={() => pick(l.item.uid)} say={`${l.price} coins`}
+      <Ware key={l.id} t={t} you={you} name={name} on={picked === l.item.uid} play={picked !== l.item.uid} onPick={() => pick(l.item.uid)} say={`${l.price} coins`}
         line={picked === l.item.uid ? (
           <>
             <span className='l-note mk-from'><span>{own ? 'Yours' : l.seller}</span></span>
@@ -215,7 +215,7 @@ export default function MarketPage({ auth, name, you, what, stage, onSpot, go }:
           <div className='mk-scroll p-scroll'>
             <div className='l-shelf'>
               {owned.map((i) => (
-                <Ware key={i.uid} t={thingOf(i)} you={you} name={name} on={picked === i.uid} onPick={() => pick(i.uid)}>
+                <Ware key={i.uid} t={thingOf(i)} you={you} name={name} on={picked === i.uid} play={picked !== i.uid} onPick={() => pick(i.uid)}>
                   <Slab small mid wide tone='yellow' onClick={() => setSelling(i.uid)}>Sell</Slab>
                 </Ware>
               ))}

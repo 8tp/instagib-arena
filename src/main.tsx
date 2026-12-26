@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, MemoryRouter, Routes, Route } from 'react-router-dom';
 import './index.css';
 import Landing from './pages/Landing';
+import { Broken } from './ui/Broken';
 import { Splash } from './ui/Splash';
 import { watchErrors } from './telemetry';
 import { wavedashBuild } from './wavedash';
@@ -37,8 +38,9 @@ watchPads();
 // context, pointer-lock, and a WebSocket; React 18/19 StrictMode double-invokes
 // effects in dev, which would spin up two GL contexts / two sockets. Production
 // builds never run StrictMode anyway, so we keep dev and prod identical here.
-createRoot(document.getElementById('root')!).render(
-  introLab ? <Suspense fallback={null}><IntroLab /></Suspense> : juiceLab ? <Suspense fallback={null}><JuiceLab /></Suspense> : uiLab ? <Suspense fallback={null}><UiLab /></Suspense> : <Router>
+// (What <Broken> catches is still counted: reportError() leads to watchErrors.)
+createRoot(document.getElementById('root')!, { onCaughtError: (e) => reportError(e) }).render(
+  introLab ? <Suspense fallback={null}><IntroLab /></Suspense> : juiceLab ? <Suspense fallback={null}><JuiceLab /></Suspense> : uiLab ? <Suspense fallback={null}><UiLab /></Suspense> : <Broken><Router>
     <Routes>
       <Route
         path="/"
@@ -111,5 +113,5 @@ createRoot(document.getElementById('root')!).render(
         }
       />
     </Routes>
-  </Router>,
+  </Router></Broken>,
 );

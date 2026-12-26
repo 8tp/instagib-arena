@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { backendOrigin } from './backend';
-import { buildOf, firstTry, safeToReload, servedBuild } from './game/new-build';
+import { buildOf, firstTry, heardBuild, keepNext, safeToReload, servedBuild } from './game/new-build';
 import { wavedashBuild } from './wavedash';
 
 const own = (): string | null => buildOf([...document.scripts].map((s) => s.outerHTML).join(''));
@@ -10,6 +10,39 @@ const typing = (): boolean => {
   // A chat line left half written. With no dialog open the menu has no other field.
   return [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input:not([type]), input[type=text], textarea')].some((f) => f.value !== '');
 };
+
+// The build the server has, when this page is an older one.
+function newer(): string | null {
+  const mine = wavedashBuild || backendOrigin ? null : own();
+  const build = servedBuild();
+  return mine && build && build !== mine ? build : null;
+}
+function load(build: string | null, to?: object | null): boolean {
+  try {
+    if (!build || !firstTry(build, window.sessionStorage)) return false;
+    if (to) keepNext(to, window.sessionStorage);
+  } catch {
+    return false; // nothing can be remembered here
+  }
+  window.location.reload();
+  return true;
+}
+
+// On the way into a match. True: this page is an old one, and the new one goes on there.
+const JUST_MS = 20_000;
+let going: { to: object; at: number } | null = null;
+export function goesNew(to: object): boolean {
+  going = { to, at: performance.now() };
+  return load(newer(), to);
+}
+// A part of this page couldn't be fetched, or broke. True: it went with a release, and the
+// new page is on its way.
+export async function renew(): Promise<boolean> {
+  if (wavedashBuild || backendOrigin || !own()) return false;
+  const page = await fetch('/play', { cache: 'no-store' }).then((r) => (r.ok ? r.text() : ''), () => '');
+  heardBuild(buildOf(page));
+  return load(newer(), going && performance.now() - going.at < JUST_MS ? going.to : null);
+}
 
 // Reloads an old tab after a release (game/new-build.ts), without a word. A portal's
 // files come from the portal, so there a reload would change nothing.

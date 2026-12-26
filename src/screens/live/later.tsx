@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { toast } from '../../deck-core';
 import { Page } from '../../kit';
+import { renew } from '../../use-new-build';
 import { missed } from './missed';
 
 export type Later<P> = {
@@ -36,7 +37,8 @@ export function later<P extends object>(load: () => Promise<{ default: Component
     useEffect(() => {
       if (It) return;
       let here = true;
-      ask().then(() => here && setIt(() => got), () => here && missed(back));
+      // Gone with a release: the new page is loaded.
+      ask().then(() => here && setIt(() => got), () => void renew().then((on) => on || (here && missed(back))));
       return () => { here = false; };
     }, [It, back]);
     return It ? <It {...(p as unknown as P)} /> : <Page title={title} onBack={back}>{null}</Page>;

@@ -7,16 +7,22 @@ import { door } from '../door';
 
 export const cases = door(() => import('./Cases'));
 
+const FRESH_MS = 30_000; // older than that, other pages may have changed it
 let ahead: ReturnType<typeof econ.cases> | null = null;
+let askedAt = 0;
+const fresh = (): boolean => ahead !== null && performance.now() - askedAt < FRESH_MS;
 export function prepareCases(): () => void {
   let wanted = true;
-  ahead ??= econ.cases();
+  if (!fresh()) {
+    ahead = econ.cases();
+    askedAt = performance.now();
+  }
   void prepareScenery('nuketown', () => wanted, true);
   void cases.ready().catch(() => {});
   return () => { wanted = false; };
 }
 export function shopAhead(): ReturnType<typeof econ.cases> {
-  const a = ahead ?? econ.cases();
+  const a = fresh() ? ahead! : econ.cases();
   ahead = null; // coins and waiting cases change: asked again next time
   return a;
 }

@@ -170,7 +170,7 @@ export class Studio {
         r.pitch = -0.05;
         if (kind) r.pose(kind, spec.at ?? 0.8);
         else r.settle();
-        view = { w: 460, h: 460, look: [0, 1, 0], dist: 6.4, up: 0.32, turn: spec.turn ?? -0.5 };
+        view = { w: spec.px ?? 460, h: spec.px ?? 460, look: [0, 1, 0], dist: 6.4, up: 0.32, turn: spec.turn ?? -0.5 };
         break;
       }
       case 'podium': {

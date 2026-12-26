@@ -13,7 +13,7 @@ import type { RobotLook } from './look';
 export type PictureSpec =
   | { kind: 'head'; look: RobotLook; turn?: number }
   | { kind: 'bust'; look: RobotLook } // head and shoulders, cut off straight
-  | { kind: 'robot'; look: RobotLook; taunt?: string; at?: number; turn?: number }
+  | { kind: 'robot'; look: RobotLook; taunt?: string; at?: number; turn?: number; px?: number } // px: of the whole frame, 460 for a page
   | { kind: 'podium'; looks: readonly (RobotLook | null)[]; beat?: number } // beat: seconds of the pose further on
   | { kind: 'item'; slot: ItemSlot; look: Look; color: string; on?: string } // on: the gun its marks are on
   | { kind: 'case'; id: CaseId };

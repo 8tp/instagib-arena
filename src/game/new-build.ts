@@ -40,3 +40,24 @@ export function firstTry(build: string, store: Pick<Storage, 'getItem' | 'setIte
     return false;
   }
 }
+
+// Where somebody was going when the page had to load again: the new one goes on there.
+// Taken once, and only right after it.
+const NEXT = 'instagib-next';
+const NEXT_MS = 30_000;
+export function keepNext(to: object, store: Pick<Storage, 'setItem'>, now = Date.now()): void {
+  try {
+    store.setItem(NEXT, JSON.stringify({ to, at: now }));
+  } catch {
+    /* it opens on Home */
+  }
+}
+export function takeNext<T extends object>(store: Pick<Storage, 'getItem' | 'removeItem'>, now = Date.now()): T | null {
+  try {
+    const kept = JSON.parse(store.getItem(NEXT) ?? 'null') as { to: T; at: number } | null;
+    store.removeItem(NEXT);
+    return kept && typeof kept.to === 'object' && now - kept.at < NEXT_MS ? kept.to : null;
+  } catch {
+    return null;
+  }
+}

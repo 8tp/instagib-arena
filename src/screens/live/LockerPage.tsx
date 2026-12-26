@@ -204,6 +204,7 @@ export default function LockerPage({ me, low = false, still = false, at, onBack,
           data={data} at={at} onBack={onBack} go={go} equip={equip} takeOff={takeOff} buy={buy}
           sell={doors ? (t) => go('market', t.sells) : undefined} trade={doors ? (t) => go('trades', t.sells) : undefined}
           salvage={(t) => t.spare && void turnIn([t.spare])} salvageSpares={() => data.spares?.uids && void turnIn(data.spares.uids)}
+          seenAll={() => { saveSeen(me.name, new Set(inv?.items.map((i) => i.uid))); setFresh(new Set()); }}
           hear={(t) => previewAnnouncerPack(t.id as AnnouncerPackId)} onTry={onTry} stage={stage?.handle ?? handle} face={face}
           card={(t) => <PlayerCard card={patch({ ...ed.card, nameColor: inv!.looks.nameColor?.d }, t)} />}
           sheet={(t) => <Sheet part={t.part} id={t.id} />} corner={corner}

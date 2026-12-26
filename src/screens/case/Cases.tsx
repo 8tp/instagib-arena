@@ -1,16 +1,17 @@
 // Cases with the server behind them: what there is, what it costs, what the odds
 // are, how many are waiting and what was in it are all its word. For the results,
 // the Locker, wherever cases are opened.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SymbolName } from '../../kit';
 import { toast } from '../../deck-core';
-import { econ, reasonText, type CaseInfo, type CasePay, type CasesResp } from '../../economy/api';
+import { econ, reasonText, type CaseInfo } from '../../economy/api';
 import { instSlot } from '../../economy/display';
 import { equipNow } from '../../economy/equip-bus';
 import type { CaseId, ItemInstanceWire } from '../../game/items/types';
 import type { ActorLook } from '../../juice/stage/actor';
 import { shopAhead } from './ahead';
 import CaseScreen, { type CaseKind, type CaseResult } from './CaseScreen';
+import { openWith, purseOf, waitingFor, type Purse } from './purse';
 
 const SYMS: Partial<Record<CaseId, SymbolName>> = { hat: 'hat', weapon: 'gun', accessory: 'wings', taunt: 'taunt', vault: 'vault' };
 const LAST = 'instagib-case'; // the kind opened last is there first
@@ -22,10 +23,7 @@ const last = (): string | null => {
   }
 };
 
-type Shop = { cases: readonly CaseInfo[]; coins: number; rolls: number; daily: boolean };
-const shopOf = (r: CasesResp): Shop => ({ cases: r.cases, coins: r.credits, rolls: r.freeRolls, daily: !!r.dailyAvailable });
-// Free ones are for the usual cases, never for the Vault.
-const waitingFor = (c: CaseInfo, s: Shop): number => (c.premium ? 0 : s.rolls + (s.daily ? 1 : 0));
+type Shop = Purse & { cases: readonly CaseInfo[] };
 
 export default function Cases({ me, low, start, onDone, closing, onUp, onBack }: {
   me: ActorLook;
@@ -40,22 +38,26 @@ export default function Cases({ me, low, start, onDone, closing, onUp, onBack }:
   const [id, setId] = useState<CaseId | null>(start ?? null);
   const [coins, setCoins] = useState(0); // on arrival; the page counts from there
 
+  // Taken in once. (The page around this is drawn again with a new `onBack`: the first answer
+  // then came a second time, with what had been opened since still in it.)
   const [asked] = useState(shopAhead);
+  const back = useRef(onBack);
+  useEffect(() => { back.current = onBack; });
   useEffect(() => {
     let here = true;
     void asked.then((r) => {
       if (!here) return;
       if (!r.ok) {
         toast(reasonText(r), { tone: 'err' });
-        return onBack();
+        return back.current();
       }
-      const s = shopOf(r);
+      const s: Shop = { cases: r.cases, ...purseOf(r) };
       setCoins(s.coins);
       setShop(s);
       setId((had) => had ?? s.cases.find((c) => c.id === last())?.id ?? s.cases[0].id);
     });
     return () => { here = false; };
-  }, [asked, onBack]);
+  }, [asked]);
 
   const equip = useCallback((it: ItemInstanceWire) => {
     void equipNow(instSlot(it), it.uid, it).then((ok) => !ok && toast('Could not equip it', { tone: 'err' }));
@@ -66,16 +68,13 @@ export default function Cases({ me, low, start, onDone, closing, onUp, onBack }:
   const box = shop?.cases.find((c) => c.id === id);
   if (!shop || !box) return null;
 
-  // What costs nothing first, today's before the ones that keep.
   const now = { ...shop };
   const one = async (): Promise<CaseResult | null> => {
-    const pay: CasePay = box.premium ? 'credits' : now.daily ? 'daily' : now.rolls > 0 ? 'roll' : 'credits';
-    const r = await econ.openCase(box.id, pay);
+    const r = await openWith(box, now, econ);
     if (!r.ok) {
       toast(reasonText(r), { tone: 'err' });
       return null;
     }
-    Object.assign(now, { coins: r.credits, rolls: r.freeRolls, daily: pay === 'daily' ? false : now.daily });
     return { item: r.item, coins: r.credits, waiting: waitingFor(box, now) };
   };
   const open = async () => {

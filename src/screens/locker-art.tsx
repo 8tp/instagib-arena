@@ -50,12 +50,14 @@ export function useSeen<T extends HTMLElement = HTMLDivElement>(): [RefObject<T 
   return [el, seen];
 }
 
-export function Art({ t, shape, you, seen, stand }: { t: Thing; shape: Shape; you: RobotLook; seen: boolean; stand: SymbolName }) {
+// `play`: a press on it plays it.
+export function Art({ t, shape, you, seen, stand, play }: { t: Thing; shape: Shape; you: RobotLook; seen: boolean; stand: SymbolName; play?: boolean }) {
   const pic = usePicture(seen ? specOf(t, you) : null);
   if (t.art) return <span className='l-art'><img className='is-own' src={t.art} alt='' draggable={false} /></span>;
   return (
     <span className='l-art'>
       {pic ? <img className={t.part === 'intro' || t.part === 'parting' ? 'is-film' : undefined} src={pic.src} style={fit(t, shape, pic)} alt='' draggable={false} decoding='async' /> : <Sym name={stand} />}
+      {play && <i className='l-play'><Sym name='play' /></i>}
     </span>
   );
 }

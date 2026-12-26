@@ -36,7 +36,8 @@ import { setCardsStill } from './ui/card/use-art';
 import { LoadingScreen, type LoadStep } from './ui/LoadingScreen';
 import { mapStill } from './ui/map-stills';
 import { Splash } from './ui/Splash';
-import { useNewBuild } from './use-new-build';
+import { goesNew, useNewBuild } from './use-new-build';
+import { takeNext } from './game/new-build';
 import { useFriendDuel, useRanked, useRankedCalls, watchRanked } from './use-ranked';
 import { finishWavedashLoading, wavedashBuild, wavedashInviteCode } from './wavedash';
 
@@ -83,6 +84,15 @@ function invited(): string | null {
   return code.toUpperCase();
 }
 
+// Pressed on a page from before a release, which had to load again (use-new-build.ts).
+function wasGoing(): MatchConfig | null {
+  try {
+    return takeNext<MatchConfig>(window.sessionStorage);
+  } catch {
+    return null;
+  }
+}
+
 function fromHere(): Settings {
   const s = loadSettings();
   if (!s.serverUrl) s.serverUrl = gameServerUrl();
@@ -124,6 +134,7 @@ export default function Shell() {
   }, [settings.reducedEffects, settings.lowSpec]);
 
   const startMatch = useCallback((cfg: MatchConfig) => {
+    if (!(cfg.mode === 'multiplayer' && cfg.two) && goesNew(cfg)) return; // (nobody waits for a duel twice)
     if (cfg.mode !== 'hub') trackStep(
       'match_start',
       cfg.mode === 'multiplayer' ? 'online'
@@ -154,8 +165,9 @@ export default function Shell() {
   useRankedCalls(view === 'playing' && config?.mode === 'local', settings.serverUrl, toRanked);
   useEffect(() => {
     const roomId = invited();
-    if (!roomId) return;
-    startMatch({ mode: 'multiplayer', mapId: FIRST_MAP_ID, serverUrl: server.current, roomId, pendingMap: true });
+    const to: MatchConfig | null = roomId ? { mode: 'multiplayer', mapId: FIRST_MAP_ID, serverUrl: server.current, roomId, pendingMap: true } : wasGoing();
+    if (!to) return;
+    startMatch(to);
     keepOnPress();
   }, [startMatch]);
   useEffect(() => { saveSettings(settings); }, [settings]);
