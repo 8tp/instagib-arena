@@ -18,13 +18,10 @@ import { HILL } from './pages/hill';
 import { LEGAL_PAGES } from './pages/legal';
 import { MAP_PAGES } from './pages/maps';
 import { MOVEMENT } from './pages/movement';
-import { changedOn, longDate, ORIGIN, pageWords, type Page } from './pages/page';
+import { changedOn, esc, longDate, ORIGIN, pageWords, type Page } from './pages/page';
 import { RANKED } from './pages/ranked';
 import { SHELL_WORDS } from './pages/shell';
 import { TRAINING } from './pages/training';
-
-const esc = (s: string): string =>
-  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 const CHIP = 'Sec-CH-UA-Arch, Sec-CH-UA-Bitness';
 
@@ -111,7 +108,7 @@ summary small{margin-left:.5em;font-size:18px;opacity:.85}
 .get{display:flex;align-items:baseline;justify-content:space-between;gap:18px;max-width:520px;padding:14px 18px 13px;border-radius:5px;background:#432d57;color:#fbf0dc;box-shadow:0 5px 0 #23142f;text-decoration:none;font-size:24px;line-height:1}
 .get:hover{background:#5f447a}
 .get small{font-size:18px;opacity:.85;white-space:nowrap}
-.get.play{margin:0;padding:18px 18px 15px;background:#ffc71f;color:#241630;box-shadow:0 7px 0 #c67c00;font-size:38px}
+.get.play{flex-wrap:wrap;margin:0;padding:18px 18px 15px;background:#ffc71f;color:#241630;box-shadow:0 7px 0 #c67c00;font-size:38px}
 .get.play:hover{background:#ffd95c}
 .get.play small{font:800 22px/1 'Sofia Sans Condensed','Arial Narrow',sans-serif}
 .gap{background:#ff5a3c;color:#241630;padding:0 .3em}
@@ -263,7 +260,7 @@ export function mountSeoPages(app: Express): void {
   app.get('/leaderboard', (_req, res) => send(res, leaderboardPage(), 60));
   // Another one for every system, and a new one with every release of the desktop game.
   if (appOffered) {
-    app.get(DOWNLOAD_PATH, async (req, res) => {
+    app.get(DOWNLOAD_PATH, (req, res, next) => void (async () => {
       const said = (name: string) => req.get(`sec-ch-ua-${name}`)?.replace(/"/g, '').toLowerCase();
       const mine = systemOf({ platform: said('platform'), chip: said('arch'), bits: said('bitness'), mobile: said('mobile') === '?1', agent: req.get('user-agent') });
       const out = await appRelease();
@@ -272,7 +269,7 @@ export function mountSeoPages(app: Express): void {
       res.setHeader('Critical-CH', CHIP);
       res.setHeader('Vary', `User-Agent, Sec-CH-UA-Platform, Sec-CH-UA-Mobile, ${CHIP}`);
       send(res, render(downloadPage(out, mine, appSigned)), out.keep);
-    });
+    })().catch(next));
   }
   const map = sitemap();
   app.get('/sitemap.xml', (_req, res) => {

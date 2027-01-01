@@ -140,7 +140,7 @@ describe('the site', () => {
     assert.match(html, /<b>Soon\.<\/b>/);
     assert.doesNotMatch(html, /class="(play )?get/);
     assert.equal(app.appSizes(), undefined);
-    assert.ok(keep >= 1 && keep <= 60, `until the next look, not longer: ${keep}`);
+    assert.ok(keep >= 0 && keep <= 60, `until the next look, not longer: ${keep}`);
     await page();
     assert.equal(asked, 1);
   });
@@ -207,7 +207,15 @@ describe('the site', () => {
       await look(body ? 200 : 500, Buffer.from(body));
       assert.deepEqual(await has(), [true, true]);
     }
-    later += 11 * 60_000;
+    // Only a plain answer is one.
+    await look(201, spare.seal(release(3, { paused: true })));
+    assert.deepEqual(await has(), [true, true]);
+    // Nobody goes by the page for longer than it counts.
+    later += 9 * 60_000 + 55_000;
+    await look(503);
+    assert.deepEqual(await has(), [true, true]);
+    assert.ok((await load()).keep <= 5);
+    later += 65_000;
     await look(500);
     assert.deepEqual(await has(), [false, false]);
     const { html, keep } = await load();
@@ -216,7 +224,82 @@ describe('the site', () => {
     // The same file as before is as good as a newer one.
     await look(200, spare.seal(release(2)));
     assert.deepEqual(await has(), [true, true]);
+    // A pause counts at once, whether or not the database takes it.
+    const { q } = await import('../server/economy');
+    q(`CREATE TRIGGER app_full BEFORE UPDATE ON instagib_meta BEGIN SELECT RAISE(ABORT, 'full'); END`).run();
+    await look(200, spare.seal(release(4, { paused: true })));
+    q('DROP TRIGGER app_full').run();
+    assert.deepEqual(await has(), [false, false]);
   });
+});
+
+describe('the newest file', () => {
+  const list = JSON.parse(readFileSync(new URL('./fixtures/app-channel.json', import.meta.url), 'utf8')) as { channel: string; keys: string[]; cases: { what: string; file: string }[] };
+  const known = () => ({ keys: app.keysOf(list.keys.join(' ')), kept: () => row() && JSON.parse(row()!) as { key: string; serial: number } });
+  let economy: typeof import('../server/economy');
+  const row = () => economy.pluck(`SELECT v FROM instagib_meta WHERE k = 'app_channel'`).get() as string | undefined;
+  const write = (v: string) => economy.q(`INSERT INTO instagib_meta (k, v) VALUES ('app_channel', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v`).run(v);
+  before(async () => { economy = await import('../server/economy'); });
+
+  test('a later key is kept although it signs the same words', () => {
+    economy.q(`DELETE FROM instagib_meta WHERE k = 'app_channel'`).run();
+    const { keys, kept } = known();
+    const of = (what: string) => app.readChannel(Buffer.from(list.cases.find((c) => c.what === what)!.file), from, keys, list.channel);
+    const [early, late] = [of('signed by the chip'), of('signed by the spare')].sort((a, b) => keys.findIndex((k) => k.id === a.key) - keys.findIndex((k) => k.id === b.key));
+    assert.equal(early.digest, late.digest);
+    const seen = app.memory();
+    for (const channel of [early, late]) {
+      seen.inOrder(channel, keys);
+      seen.save();
+      assert.equal(kept()?.key, channel.key);
+    }
+    // After a new start too, and by a list that has lost the last key nothing is offered.
+    assert.throws(() => app.memory().inOrder(early, keys), /followed by another/);
+    assert.throws(() => app.memory().inOrder(early, keys.slice(0, 1)), /lacks the key/);
+  });
+
+  test('what the database does not take counts all the same, and is kept later', () => {
+    const keys = app.keysOf(KEYS);
+    const of = (serial: number) => app.readChannel(first.seal(release(serial)), from, keys);
+    economy.q(`DELETE FROM instagib_meta WHERE k = 'app_channel'`).run();
+    const seen = app.memory();
+    seen.inOrder(of(1), keys);
+    seen.save();
+    economy.q(`CREATE TRIGGER app_full BEFORE UPDATE ON instagib_meta BEGIN SELECT RAISE(ABORT, 'full'); END`).run();
+    seen.inOrder(of(2), keys);
+    assert.throws(() => seen.save(), /full/);
+    assert.throws(() => seen.inOrder(of(1), keys), /older/);
+    economy.q('DROP TRIGGER app_full').run();
+    seen.inOrder(of(2), keys);
+    seen.save();
+    assert.equal((JSON.parse(row()!) as { serial: number }).serial, 2);
+  });
+
+  test('a note nobody can read is no first start', () => {
+    const keys = app.keysOf(KEYS);
+    const say = console.error;
+    console.error = () => {};
+    try {
+      for (const odd of ['{', '{}', 'null', '{"key":"a","serial":"2","digest":"b"}']) {
+        write(odd);
+        const seen = app.memory();
+        assert.equal(seen.ever(), true);
+        assert.throws(() => seen.inOrder(app.readChannel(first.seal(release(1)), from, keys), keys), /nobody can say/);
+        seen.save();
+        assert.equal(row(), odd);
+      }
+    } finally {
+      console.error = say;
+    }
+  });
+});
+
+test('an address is written the way HTML wants it', async () => {
+  const { downloadPage } = await import('../server/pages/download');
+  const { release: out } = app.readChannel(first.seal(release(1)), new URL('https://dl.example/builds&amp;apps/channel.json'), app.keysOf(KEYS));
+  const { body } = downloadPage({ release: out, ever: true, keep: 1 }, { system: null, sure: false }, false);
+  assert.equal(body.match(/href="https:\/\/dl\.example\/builds&amp;amp;apps\//g)?.length, 3);
+  assert.doesNotMatch(body, /builds&amp;apps/);
 });
 
 test('which system it is, and whether the program runs there', () => {
@@ -232,7 +315,8 @@ test('which system it is, and whether the program runs there', () => {
   };
   const all: [Visitor, string | null, boolean][] = [
     [{ agent: agents.windows }, 'windows-x64', true],
-    [{ platform: 'Windows', agent: agents.windows }, 'windows-x64', true],
+    [{ platform: 'Windows', agent: agents.windows }, 'windows-x64', false], // one with an ARM chip writes the same
+    [{ platform: 'Windows', chip: 'x86', bits: '64', agent: agents.windows }, 'windows-x64', true],
     [{ platform: 'Windows', chip: 'arm', bits: '64', agent: agents.windows }, null, false],
     [{ platform: 'Windows', chip: 'x86', bits: '32', agent: agents.windows32 }, null, false],
     [{ agent: agents.windows32 }, null, false],
@@ -241,6 +325,7 @@ test('which system it is, and whether the program runs there', () => {
     [{ platform: 'macOS', chip: 'x86', bits: '64', agent: agents.mac }, null, false],
     [{ agent: agents.mac, fingers: 5 }, null, false], // an iPad
     [{ agent: agents.linux }, 'linux-x64', true],
+    [{ platform: 'Linux', agent: agents.linux }, 'linux-x64', false],
     [{ platform: 'Linux', chip: 'arm', agent: agents.linux }, null, false],
     [{ agent: agents.linuxArm }, null, false],
     [{ agent: agents.bsd }, null, false],

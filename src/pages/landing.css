@@ -65,10 +65,10 @@
   .y-sub { left: 16px; right: 16px; bottom: 14px; }
   .y-low { left: var(--k-edge); right: auto; bottom: 24px; display: grid; grid-template-columns: repeat(4, auto); justify-items: start; gap: 16px 20px; }
 }
-/* A small window on a computer, or one zoomed far in: as wide as above, only smaller. */
+/* A small window on a computer, or one zoomed far in: with a button more it is as wide as above, only smaller. */
 @media (max-width: 700px) and (min-height: 481px) and (orientation: landscape) {
-  .k.y-page { --u: clamp(0.6px, min(100vw / 900, 100vh / 700), 1px); }
-  .y-low { bottom: 5px; } /* below Play, not beside it */
+  .k.y-with-app { --u: clamp(0.6px, min(100vw / 900, 100vh / 700), 1px); }
+  .y-with-app .y-low { bottom: 5px; } /* below Play, not beside it */
 }
 @media (max-height: 480px) and (orientation: landscape) {
   .y-say { bottom: calc(262 * var(--u)); font-size: calc(70 * var(--u)); }

@@ -3,10 +3,11 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiFetch } from '../backend';
-import { megabytes, SYSTEM_NAMES, systemOf, SYSTEMS, type AppSizes } from '../game/app-release';
+import { megabytes, SYSTEM_NAMES, systemOf, SYSTEMS, type AppSizes, type Visitor } from '../game/app-release';
 import { known, type EventsNow } from '../game/events';
 import { useLiveCount } from '../live';
 import { DISCORD_URL, GITHUB_URL, PRIVACY_URL, TERMS_URL } from '../links';
+import { isTouch } from '../pad/touch';
 import { useTouchOnly } from '../pad/use';
 import { EventTab, useEventSays } from '../screens/Event';
 import { mapName } from '../screens/live/map-names';
@@ -33,10 +34,23 @@ function useEvent() {
   return says?.on || says?.soon ? says : null;
 }
 
+type Hints = { platform?: string; mobile?: boolean; getHighEntropyValues?(names: string[]): Promise<{ architecture?: string; bitness?: string }> };
+
+/** What the browser says of this computer. Which chip it has, some say only when asked. */
+function useVisitor(): Visitor {
+  const hints = (navigator as { userAgentData?: Hints }).userAgentData;
+  const [asked, setAsked] = useState<Pick<Visitor, 'chip' | 'bits'>>({});
+  useEffect(() => {
+    let here = true;
+    void hints?.getHighEntropyValues?.(['architecture', 'bitness']).then((h) => { if (here) setAsked({ chip: h.architecture?.toLowerCase(), bits: h.bitness }); }).catch(() => {});
+    return () => { here = false; };
+  }, [hints]);
+  return { platform: hints?.platform, mobile: hints?.mobile, agent: navigator.userAgent, fingers: navigator.maxTouchPoints, ...asked };
+}
+
 /** "For Windows, 24 MB", or the systems there are where nobody can say which of them it is. */
-function forWhom(app: AppSizes): string {
-  const hint = (navigator as { userAgentData?: { platform?: string; mobile?: boolean } }).userAgentData;
-  const { system, sure } = systemOf({ platform: hint?.platform, mobile: hint?.mobile, agent: navigator.userAgent, fingers: navigator.maxTouchPoints });
+function forWhom(app: AppSizes, visitor: Visitor): string {
+  const { system, sure } = systemOf(visitor);
   const size = system && sure && app[system];
   return size ? `For ${SYSTEM_NAMES[system]}, ${megabytes(size)}` : SYSTEMS.filter((s) => app[s]).map((s) => SYSTEM_NAMES[s]).join(', ');
 }
@@ -46,7 +60,8 @@ export default function Landing() {
   const live = useLiveCount();
   const event = useEvent();
   const street = useStreet();
-  const app = touch ? undefined : live?.app; // phones and tablets have nothing to do with it
+  const visitor = useVisitor();
+  const app = isTouch() ? undefined : live?.app; // phones and tablets have nothing to do with it, a controller or not
   const [writing, setWriting] = useState(false);
   const navigate = useNavigate();
 
@@ -63,7 +78,7 @@ export default function Landing() {
   }, [touch, writing, navigate]);
 
   return (
-    <div className='k y-page'>
+    <div className={app ? 'k y-page y-with-app' : 'k y-page'}>
       <picture>
         <source media='(max-aspect-ratio: 4/5)' srcSet='/ui/street-tall.webp' />
         <img className='y-street' src={street} alt='' draggable={false} fetchPriority='high' />
@@ -83,7 +98,7 @@ export default function Landing() {
         {app && (
           <a href='/download' className='k-slab k-paper y-app'>
             <span className='y-app-word'>Download</span>
-            <span className='y-app-sub'>{forWhom(app)}</span>
+            <span className='y-app-sub'>{forWhom(app, visitor)}</span>
           </a>
         )}
       </main>

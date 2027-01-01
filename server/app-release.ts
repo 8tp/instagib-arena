@@ -11,8 +11,9 @@
 //
 // Whoever can change that server can change the file, so nothing of it is believed before the
 // signature was checked. What the game refuses is refused here too (engine/update/src/channel.rs):
-// tests/fixtures/app-channel.json, which the game's own tests write, holds both to it. An older
-// file, signed as it is, does not come back either: the newest one we saw is kept (`inOrder`).
+// tests/fixtures/app-channel.json, which the game's own tests write, holds both to it. Two things are
+// stricter here: a serial has to fit into a number, and a date has to have a month. An older file,
+// signed as it is, does not come back either: the newest one we saw is kept (`inOrder`).
 
 import { createHash, createPublicKey, verify, type KeyObject } from 'node:crypto';
 import { fileFor, INSTALLERS, SYSTEMS, type AppRelease, type AppSizes } from '../src/game/app-release';
@@ -98,13 +99,15 @@ export function readChannel(bytes: Buffer, from: URL, keys: readonly Key[], name
 
   const said = jsonOf(payload);
   must(said?.schema === 1 && said.channel === name, 'it is of another kind');
-  const { serial, version, date, notes, share, paused, least = '', packages } = said;
+  const { serial, version, date, notes, share, paused, least = '', keys: leadsTo = [], packages } = said;
   must(isWhole(serial, 1, Number.MAX_SAFE_INTEGER), 'it has no serial');
   must(isText(date) && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(date), 'the date is none');
   must(isWhole(share, 0, 100), 'the share is none');
   const { en, ja = [] } = (notes ?? {}) as { en?: unknown; ja?: unknown };
   must(isShort(en) && isShort(ja), 'the notes are too long');
   must(typeof paused === 'boolean', 'nobody can say whether it is paused');
+  // For the release tool. Nobody takes a key from there.
+  must(Array.isArray(leadsTo) && leadsTo.every(isText), 'its keys are no list');
   const number = versionOf(version);
   must(least === '' || !isBefore(number, versionOf(least)), 'it is itself too old for the server');
 
@@ -127,25 +130,52 @@ export function readChannel(bytes: Buffer, from: URL, keys: readonly Key[], name
 
 // ── Which one is the newest ──────────────────────────────────────────────────
 type Seen = Pick<Channel, 'key' | 'serial' | 'digest'>;
-const seen = (): Seen | null => {
-  const said = pluck(`SELECT v FROM instagib_meta WHERE k = 'app_channel'`).get() as string | undefined;
-  return said ? JSON.parse(said) as Seen : null;
-};
 
-/** As in the game: a later key ends those before it, whatever their serials, and under one key the
- *  serial only rises. Kept, a pause too, so that a new start of the server forgets nothing. */
-export function inOrder(channel: Channel, keys: readonly Key[]): Channel {
-  const last = seen();
-  const rank = (id: string | undefined) => keys.findIndex((k) => k.id === id);
-  const ahead = rank(channel.key) - rank(last?.key);
-  must(ahead >= 0, 'its key was followed by another one');
-  if (last && ahead === 0) {
-    must(channel.serial >= last.serial, 'it is older than the one before');
-    must(channel.serial > last.serial || channel.digest === last.digest, 'two of them have one number');
+/** The newest file we saw. It counts from the moment it is known, a pause above all, and is kept in
+ *  the database, so that a new start of the server forgets nothing. What the database does not take
+ *  is offered to it again with the next look. */
+export function memory() {
+  const at = `k = 'app_channel'`;
+  let seen: Seen | null = null;
+  let saved: Seen | null = null;
+  let damaged = false;
+  try {
+    const said = pluck(`SELECT v FROM instagib_meta WHERE ${at}`).get() as string | undefined;
+    const { key, serial, digest } = (said === undefined ? {} : JSON.parse(said)) as Partial<Seen>;
+    if (said !== undefined) {
+      must(isText(key) && isWhole(serial, 1, Number.MAX_SAFE_INTEGER) && isText(digest), 'it is not what we wrote');
+      saved = seen = { key, serial, digest };
+    }
+  } catch (e) {
+    // An older file would pass for the newest one. Somebody has to look at it.
+    damaged = true;
+    console.error(`[app] no download page's files: nobody can say which channel was the last (instagib_meta, ${at}):`, e);
   }
-  const { key, serial, digest } = channel;
-  if (digest !== last?.digest) q(`INSERT INTO instagib_meta (k, v) VALUES ('app_channel', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v`).run(JSON.stringify({ key, serial, digest } satisfies Seen));
-  return channel;
+
+  return {
+    /** There was something before, whatever it was. */
+    ever: () => damaged || seen !== null,
+    /** As in the game: a later key ends those before it, whatever their serials, and under one key
+     *  the serial only rises. Throws for one that comes after another one. */
+    inOrder({ key, serial, digest }: Channel, keys: readonly Key[]): void {
+      must(!damaged, 'nobody can say which one was the last');
+      const rank = (id: string) => keys.findIndex((k) => k.id === id);
+      if (seen) {
+        // Which keys that one has ended, only the longer list knew.
+        must(rank(seen.key) >= 0, 'APP_CHANNEL_KEYS lacks the key of the last one');
+        const ahead = rank(key) - rank(seen.key);
+        must(ahead >= 0, 'its key was followed by another one');
+        must(ahead > 0 || serial >= seen.serial, 'it is older than the one before');
+        must(ahead > 0 || serial > seen.serial || digest === seen.digest, 'two of them have one number');
+      }
+      seen = { key, serial, digest };
+    },
+    save(): void {
+      if (!seen || (seen.key === saved?.key && seen.serial === saved.serial && seen.digest === saved.digest)) return;
+      q(`INSERT INTO instagib_meta (k, v) VALUES ('app_channel', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v`).run(JSON.stringify(seen));
+      saved = seen;
+    },
+  };
 }
 
 // ── Where it lies ────────────────────────────────────────────────────────────
@@ -173,12 +203,15 @@ const place = placeOf(process.env);
 export const appOffered = place !== null;
 export const appSigned = process.env.APP_SIGNED?.trim().toLowerCase() === 'on';
 
+// Read once, when the first file has come: this module is there before the tables are.
+let kept: ReturnType<typeof memory> | null = null;
+const seen = () => (kept ??= memory());
 let last: { release: AppRelease | null; at: number } | null = null;
 let next = 0;
 
 async function fetched(url: URL): Promise<Buffer> {
   const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_MS), redirect: 'error' });
-  if (!res.ok || !res.body) {
+  if (res.status !== 200 || !res.body) {
     await res.body?.cancel();
     throw new Error(`HTTP ${res.status}`);
   }
@@ -198,8 +231,10 @@ export async function look(): Promise<void> {
   if (!place) return;
   let wait = RETRY_MS;
   try {
-    const { release } = inOrder(readChannel(await fetched(place.from), place.from, place.keys), place.keys);
-    last = { release, at: Date.now() };
+    const channel = readChannel(await fetched(place.from), place.from, place.keys);
+    seen().inOrder(channel, place.keys);
+    last = { release: channel.release, at: Date.now() };
+    seen().save();
     wait = LOOK_MS;
   } catch (e) {
     console.warn('[app] the channel of the desktop game:', e instanceof Error ? e.message : e);
@@ -218,15 +253,17 @@ if (place) {
 /** `release`: what is out. Else `ever` says whether there was something to have before.
  *  `keep`: how many seconds somebody may go by it. */
 export type Out = { release: AppRelease | null; ever: boolean; keep: number };
-const isFresh = (at: number): boolean => Date.now() - at < STALE_MS;
+const current = (): AppRelease | null => (last && Date.now() - last.at < STALE_MS ? last.release : null);
 export async function appRelease(): Promise<Out> {
   await first;
-  const release = last && isFresh(last.at) ? last.release : null;
-  return { release, ever: seen() !== null, keep: Math.min(300, Math.max(1, Math.ceil((next - Date.now()) / 1000))) };
+  const release = current();
+  // Not beyond the moment in which nobody would offer it any more.
+  const until = Math.min(next, release && last ? last.at + STALE_MS : Infinity);
+  return { release, ever: seen().ever(), keep: Math.min(300, Math.max(0, Math.floor((until - Date.now()) / 1000))) };
 }
 
 /** For the button on the front page, beside how many play: how large it is for each system. Nothing while nothing is out. */
 export function appSizes(): AppSizes | undefined {
-  const release = last && isFresh(last.at) ? last.release : null;
+  const release = current();
   return release ? Object.fromEntries(SYSTEMS.flatMap((s) => { const file = fileFor(release, s); return file ? [[s, file.size]] : []; })) : undefined;
 }

@@ -29,7 +29,8 @@ export function megabytes(bytes: number): string {
 export type Visitor = { platform?: string; chip?: string; bits?: string; mobile?: boolean; agent?: string; fingers?: number };
 /** The visitor's system, or null where there is no program for it or nothing says so. `sure`: the
  *  program runs on this very computer. A Mac seldom tells which chip it has, and every one of them,
- *  like an iPad, calls itself an Intel Mac. */
+ *  like an iPad, calls itself an Intel Mac. A browser that speaks of its platform writes the same
+ *  name for every chip, and has to be asked for that. */
 export type Mine = { system: System | null; sure: boolean };
 
 const NOBODY: Mine = { system: null, sure: false };
@@ -40,5 +41,5 @@ export function systemOf({ platform, chip, bits, mobile, agent = '', fingers = 0
   if (said === 'macos') return other('arm') || fingers > 1 ? NOBODY : { system: 'macos-arm64', sure: chip === 'arm' };
   const system = said === 'windows' ? 'windows-x64' : said === 'linux' ? 'linux-x64' : null;
   // Without a word of its own about the chip, it stands in the name: "Win64; x64", "WOW64", "Linux x86_64".
-  return system && !other('x86') && (chip || /x64|WOW64|x86_64/i.test(agent)) ? { system, sure: true } : NOBODY;
+  return system && !other('x86') && (chip || /x64|WOW64|x86_64/i.test(agent)) ? { system, sure: !!chip || !platform } : NOBODY;
 }

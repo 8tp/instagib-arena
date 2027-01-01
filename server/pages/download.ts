@@ -3,7 +3,7 @@
 
 import { CHIPS, fileFor, INSTALLERS, megabytes, SYSTEM_NAMES, SYSTEMS, type AppFile, type AppRelease, type Mine, type System } from '../../src/game/app-release';
 import type { Out } from '../app-release';
-import { longDate, type Page } from './page';
+import { esc, longDate, type Page } from './page';
 
 const NEEDS: Record<System, string> = {
   'windows-x64': 'Windows 10 or later',
@@ -27,9 +27,10 @@ const SUM_OF: Record<System, (file: string) => string> = {
   'linux-x64': (file) => `sha256sum ${file}`,
 };
 
-// Addresses and names come out of the signed channel, which has no other letters than those of a name.
+// Names come out of the signed channel, which has no other letters than those of a name. Above them
+// lies whatever the address of the channel says.
 const nameOf = (file: AppFile): string => file.url.slice(file.url.lastIndexOf('/') + 1);
-const link = (cls: string, file: AppFile, words: string, chip: string) => `<a class="${cls}" href="${file.url}"><span>${words}</span> <small>${chip}, ${megabytes(file.size)}</small></a>`;
+const link = (cls: string, file: AppFile, words: string, chip: string) => `<a class="${cls}" href="${esc(file.url)}"><span>${words}</span> <small>${chip}, ${megabytes(file.size)}</small></a>`;
 
 function files(out: AppRelease, mine: Mine, signed: boolean): string {
   const own = mine.system && fileFor(out, mine.system) ? mine.system : null;
@@ -41,7 +42,7 @@ function files(out: AppRelease, mine: Mine, signed: boolean): string {
   });
   const zips = order.flatMap((s) => {
     const zip = out.files[s];
-    return zip && out.files[INSTALLERS[s] ?? ''] ? [`<li><a href="${zip.url}">${SYSTEM_NAMES[s]} ZIP</a>, ${megabytes(zip.size)}</li>`] : [];
+    return zip && out.files[INSTALLERS[s] ?? ''] ? [`<li><a href="${esc(zip.url)}">${SYSTEM_NAMES[s]} ZIP</a>, ${megabytes(zip.size)}</li>`] : [];
   });
   const warnings = signed ? [] : SYSTEMS.filter((s) => (own ? s === own : fileFor(out, s))).map((s) => WARNINGS[s] ?? '');
   const all = order.flatMap((s) => [INSTALLERS[s] ?? '', s].flatMap((name) => out.files[name] ?? []));
