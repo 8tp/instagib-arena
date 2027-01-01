@@ -31,6 +31,13 @@
 .y-page .y-play { position: absolute; left: var(--k-edge); bottom: calc(44 * var(--u)); display: block; width: calc(380 * var(--u)); height: calc(166 * var(--u)); padding: 0; }
 .y-word { position: absolute; left: calc(18 * var(--u)); top: calc(2 * var(--u)); font: var(--k-big-w) var(--k-huge) / 1 var(--k-font-big); }
 .y-sub { position: absolute; left: calc(18 * var(--u)); right: calc(16 * var(--u)); bottom: calc(14 * var(--u)); display: flex; justify-content: space-between; font: var(--k-bold) var(--k-mid) / 1.05 var(--k-font); }
+/* The desktop game, at Play's side. It comes once the server has said that there is one. Where a
+   window has no room for it there, it is the first of the guides at the top. */
+.y-page .y-app { position: absolute; left: calc(var(--k-edge) + 396 * var(--u)); bottom: calc(44 * var(--u)); display: block; width: calc(236 * var(--u)); height: calc(92 * var(--u)); padding: 0; animation: y-up 260ms cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+.y-app-word { position: absolute; left: calc(16 * var(--u)); top: calc(11 * var(--u)); font: var(--k-big-w) calc(44 * var(--u)) / 1 var(--k-font-big); }
+.y-app-sub { position: absolute; left: calc(16 * var(--u)); right: calc(12 * var(--u)); bottom: calc(11 * var(--u)); font: var(--k-bold) var(--k-text) / 1.05 var(--k-font); white-space: nowrap; }
+.y-page .y-app-top { display: none; animation: y-up 260ms cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+@media (max-width: 900px) { .y-page .y-app { display: none; } .y-page .y-app-top { display: inline-flex; } }
 .y-top { right: var(--k-edge); top: calc(28 * var(--u)); display: flex; gap: var(--k-gap-s); }
 /* One quiet line, level with the bottom of Play. The words are small, the place to press is not. */
 .y-low { right: var(--k-edge); bottom: calc(44 * var(--u)); display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 calc(24 * var(--u)); }
@@ -41,7 +48,7 @@
 /* The sign of an event comes up from behind Play once the server has said what there is. */
 .y-play > .e-tab { animation: y-up 260ms cubic-bezier(0.2, 0.9, 0.3, 1) both; }
 @keyframes y-up { from { transform: translateY(40%); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .y-play > .e-tab { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .y-play > .e-tab, .y-page :is(.y-app, .y-app-top) { animation: none; } }
 
 @media (pointer: coarse) {
   .y-word { top: calc(14 * var(--u)); font-size: calc(72 * var(--u)); white-space: nowrap; }
@@ -57,6 +64,11 @@
   .y-word { left: 16px; top: 12px; font-size: 58px; }
   .y-sub { left: 16px; right: 16px; bottom: 14px; }
   .y-low { left: var(--k-edge); right: auto; bottom: 24px; display: grid; grid-template-columns: repeat(4, auto); justify-items: start; gap: 16px 20px; }
+}
+/* A small window on a computer, or one zoomed far in: with a button more it is as wide as above, only smaller. */
+@media (max-width: 700px) and (min-height: 481px) and (orientation: landscape) {
+  .k.y-with-app { --u: clamp(0.6px, min(100vw / 900, 100vh / 700), 1px); }
+  .y-with-app .y-low { bottom: 5px; } /* below Play, not beside it */
 }
 @media (max-height: 480px) and (orientation: landscape) {
   .y-say { bottom: calc(262 * var(--u)); font-size: calc(70 * var(--u)); }

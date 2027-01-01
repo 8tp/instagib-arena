@@ -6,22 +6,24 @@
 // /play. The sitemap is made from the same list. What they say is in server/pages.
 
 import type { Express, Response } from 'express';
+import { systemOf } from '../src/game/app-release';
+import { appOffered, appRelease, appSigned } from './app-release';
 import { getLeaderboard, type LeaderboardEntry } from './db';
 import { BASICS } from './pages/basics';
 import { CHANGELOG } from './pages/changelog';
+import { DOWNLOAD_PATH, downloadPage } from './pages/download';
 import { DRIVE_IN } from './pages/drive-in';
 import { FAQ } from './pages/faq';
 import { HILL } from './pages/hill';
 import { LEGAL_PAGES } from './pages/legal';
 import { MAP_PAGES } from './pages/maps';
 import { MOVEMENT } from './pages/movement';
-import { changedOn, longDate, ORIGIN, pageWords, type Page } from './pages/page';
+import { changedOn, esc, longDate, ORIGIN, pageWords, type Page } from './pages/page';
 import { RANKED } from './pages/ranked';
 import { SHELL_WORDS } from './pages/shell';
 import { TRAINING } from './pages/training';
 
-const esc = (s: string): string =>
-  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+const CHIP = 'Sec-CH-UA-Arch, Sec-CH-UA-Bitness';
 
 const NAV: ReadonlyArray<readonly [string, string]> = [
   ['/what-is-instagib', 'What is instagib?'],
@@ -30,6 +32,7 @@ const NAV: ReadonlyArray<readonly [string, string]> = [
   ['/maps', 'Maps'],
   ['/drive-in', 'Drive-in'],
   ['/leaderboard', 'Leaderboard'],
+  ...(appOffered ? [[DOWNLOAD_PATH, 'Download'] as const] : []),
 ];
 
 // At the foot of every page.
@@ -96,7 +99,18 @@ caption{text-align:left;margin-bottom:6px}
 .cards strong{display:block;margin:8px 0 0;font:400 34px/1.05 'Arena Big','Sofia Sans Condensed','Arial Narrow',sans-serif}
 details{margin:12px 0;padding:10px 18px;border-radius:5px;background:rgba(36,22,48,.5)}
 summary{cursor:pointer;font-size:24px}
+code{font:600 16px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.sums{padding:0;list-style:none}
 summary small{margin-left:.5em;font-size:18px;opacity:.85}
+.files{padding:0;list-style:none}
+.files li{margin:0 0 20px}
+.files p{margin:12px 0 0}
+.get{display:flex;align-items:baseline;justify-content:space-between;gap:18px;max-width:520px;padding:14px 18px 13px;border-radius:5px;background:#432d57;color:#fbf0dc;box-shadow:0 5px 0 #23142f;text-decoration:none;font-size:24px;line-height:1}
+.get:hover{background:#5f447a}
+.get small{font-size:18px;opacity:.85;white-space:nowrap}
+.get.play{flex-wrap:wrap;margin:0;padding:18px 18px 15px;background:#ffc71f;color:#241630;box-shadow:0 7px 0 #c67c00;font-size:38px}
+.get.play:hover{background:#ffd95c}
+.get.play small{font:800 22px/1 'Sofia Sans Condensed','Arial Narrow',sans-serif}
 .gap{background:#ff5a3c;color:#241630;padding:0 .3em}
 footer{padding-top:40px;padding-bottom:40px}
 footer nav{margin-top:14px;gap:6px 18px}
@@ -203,7 +217,7 @@ function leaderboardPage(): string {
 }
 
 // Every address a search engine should know, the game's own two first.
-export const SITE: readonly string[] = ['/', '/play', ...PAGES.map((p) => p.path), '/leaderboard'];
+export const SITE: readonly string[] = ['/', '/play', ...PAGES.map((p) => p.path), '/leaderboard', ...(appOffered ? [DOWNLOAD_PATH] : [])];
 
 // What a page says, for the day it last changed. null: a page without a day of its own.
 export function wordsOf(path: string): string | null {
@@ -244,6 +258,19 @@ export function mountSeoPages(app: Express): void {
   // Cul-de-sac's old name keeps working.
   app.get('/maps/nuketown', (_req, res) => res.redirect(301, '/maps/cul-de-sac'));
   app.get('/leaderboard', (_req, res) => send(res, leaderboardPage(), 60));
+  // Another one for every system, and a new one with every release of the desktop game.
+  if (appOffered) {
+    app.get(DOWNLOAD_PATH, (req, res, next) => void (async () => {
+      const said = (name: string) => req.get(`sec-ch-ua-${name}`)?.replace(/"/g, '').toLowerCase();
+      const mine = systemOf({ platform: said('platform'), chip: said('arch'), bits: said('bitness'), mobile: said('mobile') === '?1', agent: req.get('user-agent') });
+      const out = await appRelease();
+      // Which chip it has, a browser says only when asked, and `Critical-CH` has it say so at once.
+      res.setHeader('Accept-CH', CHIP);
+      res.setHeader('Critical-CH', CHIP);
+      res.setHeader('Vary', `User-Agent, Sec-CH-UA-Platform, Sec-CH-UA-Mobile, ${CHIP}`);
+      send(res, render(downloadPage(out, mine, appSigned)), out.keep);
+    })().catch(next));
+  }
   const map = sitemap();
   app.get('/sitemap.xml', (_req, res) => {
     res.setHeader('Cache-Control', 'public, max-age=3600');

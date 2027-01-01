@@ -31,6 +31,9 @@ export const pageWords = (p: Page): string => [p.title, p.description, p.heading
 export const changedOn = (path: string): string | undefined => DATES[path]?.date;
 export const datedHash = (path: string): string | undefined => DATES[path]?.hash;
 
+export const esc = (s: string): string =>
+  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export function longDate(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number);
