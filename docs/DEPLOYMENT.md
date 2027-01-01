@@ -148,6 +148,8 @@ file.
 | `EMAIL_ACCOUNT`, `EMAIL_TOKEN` | _(unset)_ | Cloudflare account ID and an API token that may send email: mail for lost passwords. Also needs an `https` `APP_BASE_URL`, where the links lead. Unset: "Forgot password?" shows the support address. |
 | `EMAIL_FROM`    | `support@instagib.win`     | Sender, and the support address the game shows.                                                  |
 | `EMAIL_PER_DAY` | `300`                      | Most mails a day, all kinds together.                                                             |
+| `APP_CHANNEL_URL`, `APP_CHANNEL_KEYS` | _(unset)_ | The desktop game ([instagib-native](https://github.com/8tp/instagib-native)): the `https` address of its signed `channel.json`, and its public keys (`p256:04…`, `ed25519:…`, a space between them). With both there is a `/download` page, and a Download button on the front page once a version is out. A new version shows within ten minutes, without a release of the site. |
+| `APP_SIGNED`    | _(unset)_                  | `on` once the programs carry a certificate that Windows and macOS know: `/download` no longer explains their warnings. |
 | `ADMIN_USERNAMES` | _(unset)_                | Comma/space-separated admin usernames (case-insensitive). Existing accounts promoted on boot; configured names cannot register.   |
 
 > `DATA_DIR` / `DATABASE_PATH` must resolve to your persistent volume. With the

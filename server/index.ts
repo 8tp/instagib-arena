@@ -20,6 +20,7 @@ import { leaderboardRouter } from './leaderboard';
 import { rankedRouter } from './ranked';
 import { eventsNow } from './events';
 import { weeklyRouter } from './weekly';
+import { tellAppRelease } from './app-release';
 import { feedbackRouter } from './feedback';
 import { telemetryRouter } from './telemetry';
 import { mountSeoPages, NOT_FOUND_HTML } from './seo-pages';
@@ -133,6 +134,7 @@ let liveCounts: () => {
 // `hall: false`: the games hall is closed on the page that asks, so its "What's new" leaves it out.
 app.get('/api/live', (req, res) => res.json({ ...liveCounts(), ...(!openFor(isPortalOrigin(req.get('origin'))) && { hall: false }) }));
 app.get('/api/events', (_req, res) => res.json(eventsNow()));
+app.get('/api/app-release', tellAppRelease);
 app.use('/api', authRouter);
 app.use('/api', passwordRouter);
 app.use('/api', statsRouter);

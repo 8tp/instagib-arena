@@ -3,6 +3,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiFetch } from '../backend';
+import { fileFor, megabytes, SYSTEM_NAMES, systemOf, type AppRelease } from '../game/app-release';
 import { known, type EventsNow } from '../game/events';
 import { useLiveCount } from '../live';
 import { DISCORD_URL, GITHUB_URL, PRIVACY_URL, TERMS_URL } from '../links';
@@ -32,11 +33,32 @@ function useEvent() {
   return says?.on || says?.soon ? says : null;
 }
 
+// The desktop game, once one is out. Phones and tablets have nothing to do with it.
+function useAppRelease(touch: boolean) {
+  const [out, setOut] = useState<AppRelease>();
+  useEffect(() => {
+    if (touch) return;
+    let here = true;
+    void apiFetch('/api/app-release', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((d: Partial<AppRelease> | null) => { if (here && d?.version && d.files) setOut(d as AppRelease); }).catch(() => {});
+    return () => { here = false; };
+  }, [touch]);
+  return touch ? undefined : out;
+}
+
+/** "For Windows, 24 MB", or the systems there are where this one has no program. */
+function forWhom(out: AppRelease): string {
+  const hint = (navigator as { userAgentData?: { platform?: string } }).userAgentData?.platform;
+  const mine = systemOf(hint, navigator.userAgent);
+  const file = mine && fileFor(out, mine);
+  return file ? `For ${SYSTEM_NAMES[mine]}, ${megabytes(file.size)}` : 'Windows, macOS, Linux';
+}
+
 export default function Landing() {
   const touch = useTouchOnly();
   const live = useLiveCount();
   const event = useEvent();
   const street = useStreet();
+  const app = useAppRelease(touch);
   const [writing, setWriting] = useState(false);
   const navigate = useNavigate();
 
@@ -70,6 +92,12 @@ export default function Landing() {
             {!!live?.online && <span className='k-num'>{live.online} online</span>}
           </span>
         </Link>
+        {app && (
+          <a href='/download' className='k-slab k-paper y-app'>
+            <span className='y-app-word'>Download</span>
+            <span className='y-app-sub'>{forWhom(app)}</span>
+          </a>
+        )}
       </main>
       <nav className='y-top' aria-label='Guides'>
         {GUIDES.map(([to, label]) => <a key={to} href={to} className='k-slab k-plum'>{label}</a>)}

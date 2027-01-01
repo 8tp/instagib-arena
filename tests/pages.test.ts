@@ -10,6 +10,8 @@ import express from 'express';
 import { testEnv } from './helpers/server';
 
 testEnv('pages');
+// So that /download is there. Nothing answers: it says "Soon".
+process.env.APP_CHANNEL_URL = 'http://127.0.0.1:1/channel.json';
 const { mountSeoPages, NOT_FOUND_HTML, SITE, wordsOf } = await import('../server/seo-pages');
 const { shellFor, SHELL_WORDS } = await import('../server/pages/shell');
 const { changedOn, datedHash, fingerprint, ORIGIN } = await import('../server/pages/page');
