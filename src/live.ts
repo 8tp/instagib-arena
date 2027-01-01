@@ -1,4 +1,5 @@
 import { apiFetch } from './backend';
+import type { AppSizes } from './game/app-release';
 import { useEffect, useState } from 'react';
 
 // Run `fn` now and every `ms` while the tab is in front. A background tab stops
@@ -23,7 +24,7 @@ export function pollWhileVisible(fn: () => void, ms: number): () => void {
 // Live concurrency for the "N playing now" social-proof readout. Polled gently
 // (once a minute) — it makes an empty alpha feel alive and tells returning
 // players the game has a pulse. Fails closed (null) if the API is unreachable.
-export type LiveCounts = { online: number; inMatch: number; rooms: number; hall?: false };
+export type LiveCounts = { online: number; inMatch: number; rooms: number; hall?: false; app?: AppSizes };
 const LIVE_POLL_MS = 60_000;
 
 // Whether the games hall is open where we play (server/where-open.ts), as last heard.

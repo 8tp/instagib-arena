@@ -26,6 +26,8 @@ import { TRAINING } from './pages/training';
 const esc = (s: string): string =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
+const CHIP = 'Sec-CH-UA-Arch, Sec-CH-UA-Bitness';
+
 const NAV: ReadonlyArray<readonly [string, string]> = [
   ['/what-is-instagib', 'What is instagib?'],
   ['/how-to-play', 'How to play'],
@@ -100,6 +102,8 @@ caption{text-align:left;margin-bottom:6px}
 .cards strong{display:block;margin:8px 0 0;font:400 34px/1.05 'Arena Big','Sofia Sans Condensed','Arial Narrow',sans-serif}
 details{margin:12px 0;padding:10px 18px;border-radius:5px;background:rgba(36,22,48,.5)}
 summary{cursor:pointer;font-size:24px}
+code{font:600 16px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.sums{padding:0;list-style:none}
 summary small{margin-left:.5em;font-size:18px;opacity:.85}
 .files{padding:0;list-style:none}
 .files li{margin:0 0 20px}
@@ -260,9 +264,14 @@ export function mountSeoPages(app: Express): void {
   // Another one for every system, and a new one with every release of the desktop game.
   if (appOffered) {
     app.get(DOWNLOAD_PATH, async (req, res) => {
-      const mine = systemOf(req.get('sec-ch-ua-platform'), req.get('user-agent'));
-      res.setHeader('Vary', 'User-Agent, Sec-CH-UA-Platform');
-      send(res, render(downloadPage(await appRelease(), mine, appSigned)), 300);
+      const said = (name: string) => req.get(`sec-ch-ua-${name}`)?.replace(/"/g, '').toLowerCase();
+      const mine = systemOf({ platform: said('platform'), chip: said('arch'), bits: said('bitness'), mobile: said('mobile') === '?1', agent: req.get('user-agent') });
+      const out = await appRelease();
+      // Which chip it has, a browser says only when asked, and `Critical-CH` has it say so at once.
+      res.setHeader('Accept-CH', CHIP);
+      res.setHeader('Critical-CH', CHIP);
+      res.setHeader('Vary', `User-Agent, Sec-CH-UA-Platform, Sec-CH-UA-Mobile, ${CHIP}`);
+      send(res, render(downloadPage(out, mine, appSigned)), out.keep);
     });
   }
   const map = sitemap();

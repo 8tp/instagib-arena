@@ -2,29 +2,34 @@
 // the game itself asks for a newer version (docs/RELEASES.md in github.com/8tp/instagib-native).
 // So a release shows here by itself, without one of the website.
 //
-//   APP_CHANNEL_URL    where that file lies. Unset: there is no download page, and no button.
-//   APP_CHANNEL_KEYS   the game's public keys as in engine/update/src/names.rs, `p256:04…` and
-//                      `ed25519:…`. Without them nothing counts.
-//   APP_SIGNED=on      Windows and macOS know who made it: the page no longer shows their warnings.
+//   APP_CHANNEL_URL    where that file lies
+//   APP_CHANNEL_KEYS   the game's public keys, all of them and in the order of `KEYS` in its
+//                      engine/update/src/names.rs: a later one ends those before it for good
+//   APP_SIGNED=on      Windows and macOS know who made it: the page no longer shows their warnings
+//
+// Without an address and a key there is no download page, and no button.
 //
 // Whoever can change that server can change the file, so nothing of it is believed before the
-// signature was checked, and a file that lies anywhere but beside the channel is refused.
+// signature was checked. What the game refuses is refused here too (engine/update/src/channel.rs):
+// tests/fixtures/app-channel.json, which the game's own tests write, holds both to it. An older
+// file, signed as it is, does not come back either: the newest one we saw is kept (`inOrder`).
 
-import { createPublicKey, verify, type KeyObject } from 'node:crypto';
-import type { Request, Response } from 'express';
-import { INSTALLERS, SYSTEMS, type AppRelease } from '../src/game/app-release';
+import { createHash, createPublicKey, verify, type KeyObject } from 'node:crypto';
+import { fileFor, INSTALLERS, SYSTEMS, type AppRelease, type AppSizes } from '../src/game/app-release';
+import { pluck, q } from './economy';
 
-const KEEP_MS = 10 * 60_000;
-// After one that failed: not hammered, and not left for ten minutes.
+const LOOK_MS = 10 * 60_000;
+// After a look that failed.
 const RETRY_MS = 60_000;
 const FETCH_MS = 5_000;
-// As the game has them (engine/update/src/channel.rs).
+/** Nobody knows any more whether it is still to be had: then the page says so. */
+const STALE_MS = 60 * 60_000;
 const MOST_BYTES = 64 * 1024;
 const MOST_PACKAGE = 512 * 1024 * 1024;
 const PURPOSE = Buffer.from('instagib update channel 1\n');
 const KNOWN = new Set<string>([...SYSTEMS, ...Object.values(INSTALLERS)]);
 
-type Key = { kind: 'ed25519' | 'p256'; key: KeyObject };
+type Key = { kind: 'ed25519' | 'p256'; id: string; key: KeyObject };
 
 // What stands before the bare key in the form Node reads ("a public key of this kind follows").
 const SPKI = { ed25519: '302a300506032b6570032100', p256: '3059301306072a8648ce3d020106082a8648ce3d030107034200' };
@@ -33,10 +38,12 @@ const HALF_ORDER = Buffer.from('7fffffff800000007fffffffffffffffde737d56d38bcf42
 
 export function keysOf(said: string | undefined): Key[] {
   return (said ?? '').split(/[\s,]+/).filter(Boolean).flatMap((text) => {
-    const [, ed, point] = /^(?:ed25519:([0-9a-f]{64})|p256:(04[0-9a-f]{128}))$/i.exec(text) ?? [];
+    const [, ed, point] = /^(?:ed25519:([0-9a-f]{64})|p256:(04[0-9a-f]{128}))$/.exec(text) ?? [];
     const kind = ed ? 'ed25519' : 'p256';
+    // As the channel names the key it is signed with.
+    const id = ed ? ed.slice(0, 16) : `p256-${point?.slice(2, 18)}`;
     try {
-      if (ed || point) return [{ kind, key: createPublicKey({ key: Buffer.from(SPKI[kind] + (ed ?? point), 'hex'), format: 'der', type: 'spki' }) } satisfies Key];
+      if (ed || point) return [{ kind, id, key: createPublicKey({ key: Buffer.from(SPKI[kind] + (ed ?? point), 'hex'), format: 'der', type: 'spki' }) } satisfies Key];
     } catch {
       // A point that is on no curve is no key.
     }
@@ -50,85 +57,176 @@ function verifies({ kind, key }: Key, signed: Buffer, signature: Buffer): boolea
   return signature.compare(HALF_ORDER, 0, 32, 32, 64) <= 0 && verify('sha256', signed, { key, dsaEncoding: 'ieee-p1363' }, signature);
 }
 
-const isName = (t: unknown): t is string => typeof t === 'string' && /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,119}$/.test(t);
-const isPath = (t: unknown): t is string => typeof t === 'string' && t.split('/').length <= 4 && t.split('/').every(isName);
+function must(fine: boolean, why: string): asserts fine {
+  if (!fine) throw new Error(why);
+}
+const isText = (t: unknown): t is string => typeof t === 'string';
+const isWhole = (n: unknown, least: number, most: number): n is number => Number.isSafeInteger(n) && (n as number) >= least && (n as number) <= most;
+const isName = (t: unknown): t is string => isText(t) && /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,119}$/.test(t);
+// Below the channel's own folder: no way up, no other host.
+const isPath = (t: unknown): t is string => isText(t) && t.split('/').length <= 4 && t.split('/').every(isName);
+const isShort = (lines: unknown) => Array.isArray(lines) && lines.length <= 12 && lines.every((l) => isText(l) && l !== '' && [...l].length <= 240 && !/\p{Cc}/u.test(l));
 
-/** What the file says is out; null while the release is paused. Throws for a file that isn't ours or in order. */
-export function readChannel(bytes: Buffer, from: URL, keys: readonly Key[]): AppRelease | null {
-  const must = (fine: boolean, why: string) => { if (!fine) throw new Error(why); };
+function versionOf(t: unknown): number[] {
+  must(isText(t) && /^(0|[1-9]\d{0,5})(\.(0|[1-9]\d{0,5})){2}$/.test(t), 'a version is three numbers');
+  return t.split('.').map(Number);
+}
+const isBefore = (a: number[], b: number[]): boolean => {
+  const at = a.findIndex((n, i) => n !== b[i]);
+  return at >= 0 && a[at] < b[at];
+};
+
+function bytesOf(t: unknown): Buffer {
+  const bytes = Buffer.from(isText(t) ? t : '', 'base64');
+  must(bytes.length > 0 && bytes.toString('base64') === t, 'it is not a signed file');
+  return bytes;
+}
+// A byte that is no UTF-8 would else pass as a question mark.
+const jsonOf = (bytes: Buffer) => JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)) as Record<string, unknown> | null;
+
+/** One that is signed by us and in order. `release`: null while it is paused, or for no system we know. */
+export type Channel = { key: string; serial: number; digest: string; release: AppRelease | null };
+
+/** Throws for a file that isn't ours, or that the game wouldn't follow. */
+export function readChannel(bytes: Buffer, from: URL, keys: readonly Key[], name = 'public'): Channel {
   must(bytes.length <= MOST_BYTES, 'it is too long');
-  const envelope = JSON.parse(bytes.toString('utf8')) as { payload?: unknown; signature?: unknown };
-  const [payload, signature] = [envelope?.payload, envelope?.signature].map((t) => Buffer.from(typeof t === 'string' ? t : '', 'base64'));
-  must(signature.length === 64 && keys.some((k) => verifies(k, Buffer.concat([PURPOSE, payload]), signature)), 'the signature is not ours');
-  const said = JSON.parse(payload.toString('utf8')) as Record<string, unknown>;
-  const { schema, channel, version, date, paused, packages } = said;
-  must(schema === 1 && channel === 'public', 'it is of another kind');
-  if (typeof version !== 'string' || !/^\d{1,4}\.\d{1,4}\.\d{1,5}$/.test(version)) throw new Error('the version is none');
-  if (typeof date !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(date)) throw new Error('the date is none');
-  if (!Array.isArray(packages) || packages.length > 8) throw new Error('there are no packages');
+  const envelope = jsonOf(bytes);
+  const [payload, signature] = [bytesOf(envelope?.payload), bytesOf(envelope?.signature)];
+  const key = keys.find((k) => k.id === envelope?.keyId);
+  must(key !== undefined, 'it is signed with a key we do not know');
+  must(signature.length === 64 && verifies(key, Buffer.concat([PURPOSE, payload]), signature), 'the signature is not ours');
+
+  const said = jsonOf(payload);
+  must(said?.schema === 1 && said.channel === name, 'it is of another kind');
+  const { serial, version, date, notes, share, paused, least = '', packages } = said;
+  must(isWhole(serial, 1, Number.MAX_SAFE_INTEGER), 'it has no serial');
+  must(isText(date) && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(date), 'the date is none');
+  must(isWhole(share, 0, 100), 'the share is none');
+  const { en, ja = [] } = (notes ?? {}) as { en?: unknown; ja?: unknown };
+  must(isShort(en) && isShort(ja), 'the notes are too long');
+  must(typeof paused === 'boolean', 'nobody can say whether it is paused');
+  const number = versionOf(version);
+  must(least === '' || !isBefore(number, versionOf(least)), 'it is itself too old for the server');
+
+  must(Array.isArray(packages) && packages.length >= 1 && packages.length <= 8, 'there are no packages');
   const files: AppRelease['files'] = {};
-  for (const p of packages as Record<string, unknown>[]) {
-    if (typeof p?.system !== 'string' || !KNOWN.has(p.system)) continue;
-    if (!isPath(p.path)) throw new Error('a package lies somewhere else');
-    if (!Number.isSafeInteger(p.size) || (p.size as number) < 1 || (p.size as number) > MOST_PACKAGE) throw new Error('a package has a strange size');
-    files[p.system] = { url: new URL(p.path, from).href, size: p.size as number };
+  const systems = new Set<string>();
+  for (const p of packages as (Record<string, unknown> | null)[]) {
+    must(isName(p?.system), 'a system has a strange name');
+    must(isPath(p.path), 'a package lies somewhere else');
+    must(isWhole(p.size, 1, MOST_PACKAGE), 'a package has a strange size');
+    must(isText(p.build) && /^[0-9a-fA-F]{7,40}$/.test(p.build), 'a package has no build');
+    must(isText(p.sha256) && /^[0-9a-f]{64}$/.test(p.sha256), 'a package has no SHA-256');
+    must(!systems.has(p.system), 'one package for each system');
+    systems.add(p.system);
+    if (KNOWN.has(p.system)) files[p.system] = { url: new URL(p.path, from).href, size: p.size, sha256: p.sha256 };
   }
-  return paused === false && Object.keys(files).length ? { version, date, files } : null;
+  const release = !paused && Object.keys(files).length ? { version: version as string, date, files } : null;
+  return { key: key.id, serial, digest: createHash('sha256').update(payload).digest('hex'), release };
 }
 
+// ── Which one is the newest ──────────────────────────────────────────────────
+type Seen = Pick<Channel, 'key' | 'serial' | 'digest'>;
+const seen = (): Seen | null => {
+  const said = pluck(`SELECT v FROM instagib_meta WHERE k = 'app_channel'`).get() as string | undefined;
+  return said ? JSON.parse(said) as Seen : null;
+};
+
+/** As in the game: a later key ends those before it, whatever their serials, and under one key the
+ *  serial only rises. Kept, a pause too, so that a new start of the server forgets nothing. */
+export function inOrder(channel: Channel, keys: readonly Key[]): Channel {
+  const last = seen();
+  const rank = (id: string | undefined) => keys.findIndex((k) => k.id === id);
+  const ahead = rank(channel.key) - rank(last?.key);
+  must(ahead >= 0, 'its key was followed by another one');
+  if (last && ahead === 0) {
+    must(channel.serial >= last.serial, 'it is older than the one before');
+    must(channel.serial > last.serial || channel.digest === last.digest, 'two of them have one number');
+  }
+  const { key, serial, digest } = channel;
+  if (digest !== last?.digest) q(`INSERT INTO instagib_meta (k, v) VALUES ('app_channel', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v`).run(JSON.stringify({ key, serial, digest } satisfies Seen));
+  return channel;
+}
+
+// ── Where it lies ────────────────────────────────────────────────────────────
 function addressOf(said: string | undefined): URL | null {
-  if (!said?.trim()) return null;
   try {
-    const url = new URL(said.trim());
+    const url = new URL(said?.trim() ?? '');
     if (url.protocol === 'https:' || (url.protocol === 'http:' && url.hostname === '127.0.0.1')) return url; // or a trial on this machine
   } catch {
-    // Told below.
+    // None.
   }
-  console.warn('[app] APP_CHANNEL_URL is no https address: no download page');
   return null;
 }
 
-const from = addressOf(process.env.APP_CHANNEL_URL);
-const keys = from ? keysOf(process.env.APP_CHANNEL_KEYS) : [];
-export const appOffered = from !== null;
+/** Null, and one line in the log if half of it is there. */
+export function placeOf(env: NodeJS.ProcessEnv): { from: URL; keys: readonly Key[] } | null {
+  const [url, said] = [env.APP_CHANNEL_URL?.trim(), env.APP_CHANNEL_KEYS?.trim()];
+  if (!url && !said) return null;
+  const [from, keys] = [addressOf(url), keysOf(said)];
+  if (from && keys.length) return { from, keys };
+  console.warn(`[app] no download page: ${from ? 'APP_CHANNEL_KEYS holds no key' : 'APP_CHANNEL_URL is no https address'}`);
+  return null;
+}
+
+const place = placeOf(process.env);
+export const appOffered = place !== null;
 export const appSigned = process.env.APP_SIGNED?.trim().toLowerCase() === 'on';
 
-let last: AppRelease | null = null;
+let last: { release: AppRelease | null; at: number } | null = null;
 let next = 0;
-let asking: Promise<void> | null = null;
 
-async function ask(url: URL): Promise<void> {
+async function fetched(url: URL): Promise<Buffer> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_MS), redirect: 'error' });
+  if (!res.ok || !res.body) {
+    await res.body?.cancel();
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  // Leaving the loop early ends the answer too.
+  for await (const part of res.body) {
+    size += part.length;
+    must(size <= MOST_BYTES, 'it is too long');
+    parts.push(part);
+  }
+  return Buffer.concat(parts);
+}
+
+/** Looks what is out. Never throws: one that was good before still counts, for a while. */
+export async function look(): Promise<void> {
+  if (!place) return;
+  let wait = RETRY_MS;
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_MS), redirect: 'error' });
-    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
-    const parts: Uint8Array[] = [];
-    let size = 0;
-    for await (const part of res.body) {
-      size += part.length;
-      if (size > MOST_BYTES) throw new Error('it is too long');
-      parts.push(part);
-    }
-    last = readChannel(Buffer.concat(parts), url, keys);
-    next = Date.now() + KEEP_MS;
+    const { release } = inOrder(readChannel(await fetched(place.from), place.from, place.keys), place.keys);
+    last = { release, at: Date.now() };
+    wait = LOOK_MS;
   } catch (e) {
-    // One that was good before still counts.
-    next = Date.now() + RETRY_MS;
     console.warn('[app] the channel of the desktop game:', e instanceof Error ? e.message : e);
   }
+  next = Date.now() + wait;
 }
 
-/** What is out, or null: nothing yet, or nobody can say. Never throws. */
-export async function appRelease(): Promise<AppRelease | null> {
-  if (!from) return null;
-  if (Date.now() >= next) asking ??= ask(from).finally(() => { asking = null; });
-  // Only who comes first waits for it.
-  if (asking && !last) await asking;
-  return last;
+// The server looks by itself, so nobody who visits has to wait for another host, but for those
+// who come in the first moment.
+const first = look();
+if (place) {
+  const again = (): void => void setTimeout(() => void look().then(again), Math.max(0, next - Date.now())).unref();
+  void first.then(again);
 }
 
-/** /api/app-release, for the button on the front page. {}: nothing is out. */
-export async function tellAppRelease(_req: Request, res: Response): Promise<void> {
-  const out = await appRelease();
-  res.setHeader('Cache-Control', 'public, max-age=300');
-  res.json(out ?? {});
+/** `release`: what is out. Else `ever` says whether there was something to have before.
+ *  `keep`: how many seconds somebody may go by it. */
+export type Out = { release: AppRelease | null; ever: boolean; keep: number };
+const isFresh = (at: number): boolean => Date.now() - at < STALE_MS;
+export async function appRelease(): Promise<Out> {
+  await first;
+  const release = last && isFresh(last.at) ? last.release : null;
+  return { release, ever: seen() !== null, keep: Math.min(300, Math.max(1, Math.ceil((next - Date.now()) / 1000))) };
+}
+
+/** For the button on the front page, beside how many play: how large it is for each system. Nothing while nothing is out. */
+export function appSizes(): AppSizes | undefined {
+  const release = last && isFresh(last.at) ? last.release : null;
+  return release ? Object.fromEntries(SYSTEMS.flatMap((s) => { const file = fileFor(release, s); return file ? [[s, file.size]] : []; })) : undefined;
 }

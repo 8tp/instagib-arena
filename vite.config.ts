@@ -21,6 +21,8 @@ export default defineConfig({
     proxy: {
       '/api': { target: `http://localhost:${SERVER_PORT}`, changeOrigin: true },
       '/ws': { target: `ws://localhost:${SERVER_PORT}`, ws: true },
+      // The page the front page's button leads to. The server draws it.
+      '/download': { target: `http://localhost:${SERVER_PORT}`, changeOrigin: true },
     },
   },
   build: {

@@ -3,7 +3,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiFetch } from '../backend';
-import { fileFor, megabytes, SYSTEM_NAMES, systemOf, type AppRelease } from '../game/app-release';
+import { megabytes, SYSTEM_NAMES, systemOf, SYSTEMS, type AppSizes } from '../game/app-release';
 import { known, type EventsNow } from '../game/events';
 import { useLiveCount } from '../live';
 import { DISCORD_URL, GITHUB_URL, PRIVACY_URL, TERMS_URL } from '../links';
@@ -33,24 +33,12 @@ function useEvent() {
   return says?.on || says?.soon ? says : null;
 }
 
-// The desktop game, once one is out. Phones and tablets have nothing to do with it.
-function useAppRelease(touch: boolean) {
-  const [out, setOut] = useState<AppRelease>();
-  useEffect(() => {
-    if (touch) return;
-    let here = true;
-    void apiFetch('/api/app-release', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((d: Partial<AppRelease> | null) => { if (here && d?.version && d.files) setOut(d as AppRelease); }).catch(() => {});
-    return () => { here = false; };
-  }, [touch]);
-  return touch ? undefined : out;
-}
-
-/** "For Windows, 24 MB", or the systems there are where this one has no program. */
-function forWhom(out: AppRelease): string {
-  const hint = (navigator as { userAgentData?: { platform?: string } }).userAgentData?.platform;
-  const mine = systemOf(hint, navigator.userAgent);
-  const file = mine && fileFor(out, mine);
-  return file ? `For ${SYSTEM_NAMES[mine]}, ${megabytes(file.size)}` : 'Windows, macOS, Linux';
+/** "For Windows, 24 MB", or the systems there are where nobody can say which of them it is. */
+function forWhom(app: AppSizes): string {
+  const hint = (navigator as { userAgentData?: { platform?: string; mobile?: boolean } }).userAgentData;
+  const { system, sure } = systemOf({ platform: hint?.platform, mobile: hint?.mobile, agent: navigator.userAgent, fingers: navigator.maxTouchPoints });
+  const size = system && sure && app[system];
+  return size ? `For ${SYSTEM_NAMES[system]}, ${megabytes(size)}` : SYSTEMS.filter((s) => app[s]).map((s) => SYSTEM_NAMES[s]).join(', ');
 }
 
 export default function Landing() {
@@ -58,7 +46,7 @@ export default function Landing() {
   const live = useLiveCount();
   const event = useEvent();
   const street = useStreet();
-  const app = useAppRelease(touch);
+  const app = touch ? undefined : live?.app; // phones and tablets have nothing to do with it
   const [writing, setWriting] = useState(false);
   const navigate = useNavigate();
 
@@ -100,6 +88,7 @@ export default function Landing() {
         )}
       </main>
       <nav className='y-top' aria-label='Guides'>
+        {app && <a href='/download' className='k-slab k-paper y-app-top'>Download</a>}
         {GUIDES.map(([to, label]) => <a key={to} href={to} className='k-slab k-plum'>{label}</a>)}
       </nav>
       <nav className='y-low k-x' aria-label='More'>
